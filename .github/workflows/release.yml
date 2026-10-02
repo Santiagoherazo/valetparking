@@ -3,6 +3,10 @@ name: Release (web + APK)
 # Construye el APK de Capacitor, lo publica en Supabase Storage (bucket `apk`)
 # y registra la version en `app_releases` para que la web y la app detecten la
 # actualizacion. El contenido web se despliega aparte en Vercel.
+#
+# La version se deriva de la hora del commit (`git log -1 --format=%ct`), que es
+# identica en Vercel y en este runner: asi la version que publica la web y la
+# que compila el APK coinciden para el mismo commit.
 
 on:
   push:
@@ -21,15 +25,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Resolver version
+        id: ver
+        run: echo "VERSION=1.0.$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
       - name: Publicar version web
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          VERSION="1.0.${{ github.run_number }}"
           node scripts/publish-release.mjs \
             --platform web \
-            --version "$VERSION" \
+            --version "${{ steps.ver.outputs.VERSION }}" \
             --notes "Deploy ${{ github.sha }}"
 
   build-android:
@@ -44,6 +50,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Resolver version
+        id: ver
+        run: |
+          echo "VERSION=1.0.$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+          echo "CODE=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
       - name: Instalar plataforma Android
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -58,7 +69,7 @@ jobs:
         run: npm ci
       - name: Compilar web y sincronizar Capacitor
         env:
-          APP_VERSION: 1.0.${{ github.run_number }}
+          APP_VERSION: ${{ steps.ver.outputs.VERSION }}
         run: |
           npm run build:shared
           npm run build -w @valetparking/web
@@ -66,8 +77,8 @@ jobs:
       - name: Construir APK
         run: |
           cd apps/web/android
-          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+          sed -i "s/versionCode 1/versionCode ${{ steps.ver.outputs.CODE }}/" app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"${{ steps.ver.outputs.VERSION }}\"/" app/build.gradle
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/valetparking-latest.apk"
@@ -76,7 +87,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          VERSION="1.0.${{ github.run_number }}"
+          VERSION="${{ steps.ver.outputs.VERSION }}"
           SIZE=$(stat -c %s valetparking-latest.apk)
           curl -sSf -X POST \
             "$SUPABASE_URL/storage/v1/object/apk/valetparking-latest.apk" \
