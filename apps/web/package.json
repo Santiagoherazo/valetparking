@@ -5,18 +5,19 @@
   "type": "module",
   "description": "SPA de operacion y tableros del sistema de Parking & Valet",
   "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc --build --force && vite build",
-    "build:only": "vite build",
+    "dev": "node scripts/write-version.mjs && vite",
+    "build": "node scripts/write-version.mjs && vue-tsc --build --force && vite build",
+    "build:only": "node scripts/write-version.mjs && vite build",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --build --force",
+    "typecheck": "node scripts/write-version.mjs && vue-tsc --build --force",
+    "version:write": "node scripts/write-version.mjs",
     "validate:data": "esbuild scripts/validate-data.ts --bundle --platform=node --format=esm --target=node22 --alias:@valetparking/shared=../../packages/shared/src/index.ts --alias:@=./src --outfile=node_modules/.tmp/validate-data.mjs --log-level=warning && node node_modules/.tmp/validate-data.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
     "cap:ios": "cap open ios",
-    "build:android": "vue-tsc --build --force && vite build && cap sync android"
+    "build:android": "node scripts/write-version.mjs && vue-tsc --build --force && vite build && cap sync android"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.2",

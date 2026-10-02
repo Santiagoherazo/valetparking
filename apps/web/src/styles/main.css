@@ -355,6 +355,12 @@ textarea.input {
   border-color: var(--info-line);
 }
 
+.banner--warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+}
+
 .item-card {
   border: 1px solid var(--border);
   border-radius: 6px;

@@ -1,0 +1,453 @@
+<script setup lang="ts">
+/**
+ * Consola de administracion (solo ADMIN): cuentas de acceso y puntos de trabajo
+ * con su horario de recepcion.
+ *
+ * La creacion/reseteo de contrasenas pasa por la Edge Function `admin-users`
+ * (service_role); el horario es un update normal de `work_points` protegido por
+ * RLS (`work_points.manage` + scope global).
+ */
+
+import { computed, onMounted, reactive, ref } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useDataStore } from '@/stores/data';
+import { useOpsAction } from '@/composables/useOpsAction';
+import {
+  adminUsers,
+  createWorkPoint,
+  listWorkPoints,
+  updateWorkPoint,
+  type WorkPointOption,
+} from '@/core/operations';
+
+const store = useDataStore();
+const { dataset } = storeToRefs(store);
+const { busy, error, notice, run } = useOpsAction();
+
+type Tab = 'users' | 'points';
+const tab = ref<Tab>('users');
+
+const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
+
+const users = computed(() => dataset.value.users);
+const branches = computed(() => dataset.value.branches);
+
+function branchName(id: string | null): string {
+  if (!id) return 'Todas las sedes';
+  return branches.value.find((b) => b.id === id)?.name ?? '—';
+}
+
+/* --------------------------------- Cuentas -------------------------------- */
+
+const userForm = reactive({
+  email: '',
+  password: '',
+  roleCode: 'VALET' as string,
+  name: '',
+  lastName: '',
+  phone: '',
+  branchId: '',
+});
+
+function resetUserForm(): void {
+  userForm.email = '';
+  userForm.password = '';
+  userForm.roleCode = 'VALET';
+  userForm.name = '';
+  userForm.lastName = '';
+  userForm.phone = '';
+  userForm.branchId = '';
+}
+
+async function createAccount(): Promise<void> {
+  if (!userForm.email.trim() || userForm.password.length < 8) {
+    return;
+  }
+  const ok = await run(
+    () =>
+      adminUsers('create', {
+        email: userForm.email.trim(),
+        password: userForm.password,
+        role_code: userForm.roleCode,
+        name: userForm.name.trim() || undefined,
+        last_name: userForm.lastName.trim() || undefined,
+        phone: userForm.phone.trim() || null,
+        branch_id: userForm.branchId || null,
+      }),
+    'Cuenta creada',
+  );
+  if (ok !== undefined) resetUserForm();
+}
+
+const pwdForm = reactive({ userId: '', password: '' });
+
+async function changePassword(): Promise<void> {
+  if (!pwdForm.userId || pwdForm.password.length < 8) return;
+  const ok = await run(
+    () => adminUsers('update_auth', { user_id: pwdForm.userId, password: pwdForm.password }),
+    'Contrasena actualizada',
+  );
+  if (ok !== undefined) pwdForm.password = '';
+}
+
+async function removeAccount(id: string, email: string): Promise<void> {
+  if (!window.confirm(`Eliminar la cuenta ${email}?`)) return;
+  await run(() => adminUsers('delete', { user_id: id }), 'Cuenta eliminada');
+}
+
+/* ----------------------------- Puntos de trabajo --------------------------- */
+
+const points = ref<WorkPointOption[]>([]);
+const pointBusy = ref(false);
+const pointForm = reactive({
+  code: '',
+  name: '',
+  branchId: '',
+  receiveStart: '06:00',
+  receiveEnd: '22:00',
+});
+
+async function loadPoints(): Promise<void> {
+  pointBusy.value = true;
+  try {
+    points.value = await listWorkPoints();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    pointBusy.value = false;
+  }
+}
+
+async function savePoint(p: WorkPointOption): Promise<void> {
+  await run(
+    () =>
+      updateWorkPoint(p.id, {
+        receiveStart: p.receiveStart,
+        receiveEnd: p.receiveEnd,
+        isActive: p.isActive,
+      }),
+    'Horario guardado',
+  );
+  await loadPoints();
+}
+
+async function addPoint(): Promise<void> {
+  if (!pointForm.code.trim() || !pointForm.name.trim() || !pointForm.branchId) return;
+  const ok = await run(
+    () =>
+      createWorkPoint({
+        code: pointForm.code.trim(),
+        name: pointForm.name.trim(),
+        branchId: pointForm.branchId,
+        receiveStart: pointForm.receiveStart,
+        receiveEnd: pointForm.receiveEnd,
+      }),
+    'Punto creado',
+  );
+  if (ok !== undefined) {
+    pointForm.code = '';
+    pointForm.name = '';
+    await loadPoints();
+  }
+}
+
+onMounted(async () => {
+  if (!store.live) return;
+  pointForm.branchId = branches.value[0]?.id ?? '';
+  await loadPoints();
+});
+</script>
+
+<template>
+  <section class="admin">
+    <header class="admin__head">
+      <h1 class="section-title">Administracion</h1>
+      <div class="tabs">
+        <button
+          type="button"
+          class="tabs__btn"
+          :class="{ 'tabs__btn--on': tab === 'users' }"
+          @click="tab = 'users'"
+        >
+          Cuentas
+        </button>
+        <button
+          type="button"
+          class="tabs__btn"
+          :class="{ 'tabs__btn--on': tab === 'points' }"
+          @click="tab = 'points'"
+        >
+          Puntos de trabajo
+        </button>
+      </div>
+    </header>
+
+    <p v-if="!store.live" class="banner banner--warn">
+      La administracion solo funciona en modo en vivo (Supabase).
+    </p>
+    <p v-if="error" class="banner banner--error">{{ error }}</p>
+    <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
+
+    <!-- ------------------------------- Cuentas ------------------------------ -->
+    <template v-if="tab === 'users'">
+      <div class="card">
+        <div class="card__head">
+          <h2>Nueva cuenta</h2>
+          <p class="card__hint">El correo y la contrasena son las credenciales de acceso.</p>
+        </div>
+        <form class="form form-grid" @submit.prevent="createAccount">
+          <label class="field">
+            <span class="field__label">Correo</span>
+            <input v-model="userForm.email" class="input" type="email" required />
+          </label>
+          <label class="field">
+            <span class="field__label">Contrasena (min. 8)</span>
+            <input v-model="userForm.password" class="input" type="password" required minlength="8" />
+          </label>
+          <label class="field">
+            <span class="field__label">Rol</span>
+            <select v-model="userForm.roleCode" class="input">
+              <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Sede</span>
+            <select v-model="userForm.branchId" class="input">
+              <option value="">Todas las sedes</option>
+              <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Nombre</span>
+            <input v-model="userForm.name" class="input" type="text" />
+          </label>
+          <label class="field">
+            <span class="field__label">Apellido</span>
+            <input v-model="userForm.lastName" class="input" type="text" />
+          </label>
+          <label class="field">
+            <span class="field__label">Telefono</span>
+            <input v-model="userForm.phone" class="input" type="tel" />
+          </label>
+          <div class="field field--action">
+            <button class="btn btn--primary" type="submit" :disabled="busy">
+              {{ busy ? 'Creando...' : 'Crear cuenta' }}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <h2>Restablecer contrasena</h2>
+        </div>
+        <form class="form form-grid" @submit.prevent="changePassword">
+          <label class="field">
+            <span class="field__label">Usuario</span>
+            <select v-model="pwdForm.userId" class="input" required>
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="u in users" :key="u.id" :value="u.id">
+                {{ u.email }} · {{ u.role }}
+              </option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Nueva contrasena</span>
+            <input v-model="pwdForm.password" class="input" type="password" minlength="8" required />
+          </label>
+          <div class="field field--action">
+            <button class="btn" type="submit" :disabled="busy">Actualizar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <h2>Usuarios</h2>
+          <span class="card__hint">{{ users.length }} cuentas</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th>Correo</th>
+                <th>Rol</th>
+                <th>Sede</th>
+                <th>Estado</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="u in users" :key="u.id">
+                <td>{{ u.name }} {{ u.lastName }}</td>
+                <td class="mono">{{ u.email }}</td>
+                <td>{{ u.role }}</td>
+                <td>{{ branchName(u.branchId) }}</td>
+                <td>{{ u.status }}</td>
+                <td>
+                  <button
+                    class="btn btn--danger btn--tiny"
+                    type="button"
+                    :disabled="busy"
+                    @click="removeAccount(u.id, u.email)"
+                  >
+                    Eliminar
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+
+    <!-- --------------------------- Puntos de trabajo ------------------------ -->
+    <template v-else>
+      <div class="card">
+        <div class="card__head">
+          <h2>Horarios de recepcion</h2>
+          <p class="card__hint">Fuera de esta ventana el punto solo entrega vehiculos.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Punto</th>
+                <th>Sede</th>
+                <th>Desde</th>
+                <th>Hasta</th>
+                <th>Activo</th>
+                <th>Ahora</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in points" :key="p.id">
+                <td>{{ p.name }}<span class="mono"> · {{ p.code }}</span></td>
+                <td>{{ branchName(p.branchId) }}</td>
+                <td><input v-model="p.receiveStart" class="input input--time" type="time" /></td>
+                <td><input v-model="p.receiveEnd" class="input input--time" type="time" /></td>
+                <td>
+                  <input v-model="p.isActive" type="checkbox" />
+                </td>
+                <td>
+                  <span :class="p.acceptsIntake ? 'pill pill--on' : 'pill'">
+                    {{ p.acceptsIntake ? 'Recibiendo' : 'Cerrado' }}
+                  </span>
+                </td>
+                <td>
+                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="savePoint(p)">
+                    Guardar
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="!pointBusy && points.length === 0">
+                <td colspan="7" class="empty">Sin puntos de trabajo.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <h2>Nuevo punto de trabajo</h2>
+        </div>
+        <form class="form form-grid" @submit.prevent="addPoint">
+          <label class="field">
+            <span class="field__label">Codigo</span>
+            <input v-model="pointForm.code" class="input" type="text" required />
+          </label>
+          <label class="field">
+            <span class="field__label">Nombre</span>
+            <input v-model="pointForm.name" class="input" type="text" required />
+          </label>
+          <label class="field">
+            <span class="field__label">Sede</span>
+            <select v-model="pointForm.branchId" class="input" required>
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Desde</span>
+            <input v-model="pointForm.receiveStart" class="input" type="time" />
+          </label>
+          <label class="field">
+            <span class="field__label">Hasta</span>
+            <input v-model="pointForm.receiveEnd" class="input" type="time" />
+          </label>
+          <div class="field field--action">
+            <button class="btn btn--primary" type="submit" :disabled="busy">Crear punto</button>
+          </div>
+        </form>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.admin {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.admin__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.3rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.2rem;
+}
+
+.tabs__btn {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.8rem;
+  padding: 0.32rem 0.7rem;
+}
+
+.tabs__btn--on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.field--action {
+  display: flex;
+  align-items: flex-end;
+}
+
+.input--time {
+  width: 6.5rem;
+}
+
+.pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.66rem;
+  padding: 0.12rem 0.5rem;
+  color: var(--muted);
+}
+
+.pill--on {
+  color: var(--good);
+  background: var(--good-soft);
+  border-color: var(--good-line);
+}
+</style>

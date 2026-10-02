@@ -12,6 +12,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import FilterBar from '@/components/FilterBar.vue';
+import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
@@ -53,6 +54,10 @@ const ADMIN_NAV: NavGroup[] = [
       { to: '/operar/inspecciones', label: 'Inspecciones' },
       { to: '/operar/asignaciones', label: 'Asignaciones' },
     ],
+  },
+  {
+    section: 'Administracion',
+    items: [{ to: '/admin', label: 'Cuentas y puntos' }],
   },
 ];
 
@@ -177,6 +182,8 @@ async function logout(): Promise<void> {
       </main>
     </div>
   </div>
+
+  <AppUpdateGate />
 </template>
 
 <style scoped>

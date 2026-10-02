@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * Estacion de trabajo del KEY: recibe el vehiculo en el parqueadero.
+ * Estacion de trabajo del KEY: parqueadero.
  *
- * Vista minima: items PARKING sin operacion; al estacionar se crea la operacion
- * de parqueo y se marca PARKED. Abajo, las operaciones activas con su avance.
+ * Administra las llaves y los tickets de salida: recibe el vehiculo del valet,
+ * lo estaciona, organiza su salida y lo marca listo para entrega.
  */
 
 import { computed, reactive } from 'vue';
@@ -15,8 +15,10 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import {
   createParkingOperation,
+  setOrderItemStatus,
   setParkingOperationStatus,
 } from '@/core/operations';
+import { duration, time } from '@/lib/format';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -29,17 +31,13 @@ const branchName = computed(
 );
 
 const NEXT: Partial<Record<ParkingOperationStatus, ParkingOperationStatus>> = {
-  RECEIVED: 'PARKED',
   PARKED: 'EXIT_REQUESTED',
   EXIT_REQUESTED: 'READY_FOR_DELIVERY',
-  READY_FOR_DELIVERY: 'DELIVERED',
   DELIVERED: 'COMPLETED',
 };
 const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
-  RECEIVED: 'Estacionar',
   PARKED: 'Solicitar salida',
-  EXIT_REQUESTED: 'Listo',
-  READY_FOR_DELIVERY: 'Entregar',
+  EXIT_REQUESTED: 'Marcar listo',
   DELIVERED: 'Completar',
 };
 
@@ -50,9 +48,11 @@ const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id
 const orderOf = (id: string) => dataset.value.orders.find((o) => o.id === id);
 const spaceOf = (id: string | null) => (id ? dataset.value.spaces.find((s) => s.id === id) : undefined);
 
-const availableSpaces = computed(() => dataset.value.spaces.filter((s) => s.status === 'AVAILABLE'));
+const availableSpaces = computed(() =>
+  dataset.value.spaces.filter((s) => s.status === 'AVAILABLE'),
+);
 
-/** Items PARKING de ordenes activas sin operacion de parqueo. */
+/** Items PARKING de ordenes activas sin operacion (el valet aun no los trajo). */
 const parkable = computed(() => {
   const used = new Set(dataset.value.parkingOperations.map((o) => o.orderItemId));
   const rows: { itemId: string; orderId: string; orderNumber: string; vehicleId: string; plate: string }[] = [];
@@ -74,26 +74,38 @@ const parkable = computed(() => {
 });
 
 const activeOperations = computed(() =>
-  [...dataset.value.parkingOperations].sort((a, b) => (b.entryAt ?? '').localeCompare(a.entryAt ?? '')),
+  [...dataset.value.parkingOperations]
+    .filter((op) => op.status !== 'COMPLETED' && op.status !== 'CANCELLED')
+    .sort((a, b) => (a.entryAt ?? '').localeCompare(b.entryAt ?? '')),
 );
 
-async function park(row: { itemId: string; vehicleId: string }): Promise<void> {
+async function park(row: { itemId: string; vehicleId: string; orderNumber: string }): Promise<void> {
   const opId = await run(
     () =>
       createParkingOperation({
         orderItemId: row.itemId,
         vehicleId: row.vehicleId,
         parkingSpaceId: spaceFor[row.itemId] || null,
+        ticketCode: row.orderNumber,
       }),
-    'Parqueo registrado',
+    'Vehiculo recibido en parqueadero',
   );
   if (opId) await run(() => setParkingOperationStatus(opId, 'PARKED'), 'Vehiculo estacionado');
 }
 
-async function advance(id: string, current: ParkingOperationStatus): Promise<void> {
-  const next = NEXT[current];
+async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
+  const next = NEXT[op.status];
   if (!next) return;
-  await run(() => setParkingOperationStatus(id, next), `Parqueo: ${next}`);
+  const ok = await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`);
+  if (ok && next === 'COMPLETED') {
+    await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio de parqueo completado');
+  }
+}
+
+function elapsed(entryAt: string | null): string {
+  if (!entryAt) return '—';
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(entryAt).getTime()) / 60000));
+  return duration(minutes);
 }
 </script>
 
@@ -103,11 +115,13 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
       <div>
         <p class="role-head__eyebrow">Key</p>
         <h1>Parqueadero</h1>
-        <p class="role-head__sub">{{ branchName }} · estaciona cada vehiculo y gestiona su salida.</p>
+        <p class="role-head__sub">
+          {{ branchName }} · administra llaves y tickets de salida.
+        </p>
       </div>
       <div class="role-head__stat">
-        <strong>{{ parkable.length }}</strong>
-        <span>por estacionar</span>
+        <strong>{{ activeOperations.length }}</strong>
+        <span>vehiculos en patio</span>
       </div>
     </header>
 
@@ -119,7 +133,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 
     <article class="card">
       <header class="card__head">
-        <h2>Vehiculos por estacionar</h2>
+        <h2>Recibir y estacionar</h2>
         <span class="card__hint">{{ availableSpaces.length }} espacios libres</span>
       </header>
       <div class="table-wrap">
@@ -163,8 +177,8 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 
     <article class="card">
       <header class="card__head">
-        <h2>Operaciones activas</h2>
-        <span class="card__hint">Avance del parqueo</span>
+        <h2>Patio · tickets de salida</h2>
+        <span class="card__hint">Organiza la salida y marca listo</span>
       </header>
       <div class="table-wrap">
         <table>
@@ -174,6 +188,8 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
               <th>Vehiculo</th>
               <th>Orden</th>
               <th>Espacio</th>
+              <th>Ingreso</th>
+              <th>Permanencia</th>
               <th>Estado</th>
               <th>Accion</th>
             </tr>
@@ -184,6 +200,8 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
               <td class="mono">{{ vehicleOf(op.vehicleId)?.plate ?? '—' }}</td>
               <td class="mono">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</td>
               <td>{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</td>
+              <td>{{ time(op.entryAt) }}</td>
+              <td>{{ elapsed(op.entryAt) }}</td>
               <td><StatusBadge :status="op.status" /></td>
               <td>
                 <button
@@ -191,7 +209,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
                   type="button"
                   class="btn btn--tiny"
                   :disabled="busy || !store.live"
-                  @click="advance(op.id, op.status)"
+                  @click="advance(op)"
                 >
                   {{ ACTION[op.status] }}
                 </button>
@@ -199,7 +217,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
             </tr>
           </tbody>
         </table>
-        <p v-if="activeOperations.length === 0" class="empty">Sin operaciones de parqueo.</p>
+        <p v-if="activeOperations.length === 0" class="empty">Sin vehiculos en el parqueadero.</p>
       </div>
     </article>
 

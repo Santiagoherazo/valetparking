@@ -22,5 +22,9 @@ npm-debug.log*
 supabase/.branches/
 supabase/.temp/
 
+# Archivo de version generado por scripts/write-version.mjs
+apps/web/src/version.ts
+
+
 .vercel
 .env*

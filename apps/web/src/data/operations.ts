@@ -10,6 +10,7 @@
 import type {
   AssignmentRole,
   AssignmentStatus,
+  DocumentType,
   InspectionType,
   OrderSource,
   OrderStatus,
@@ -124,6 +125,222 @@ export async function listVehiclesForUser(userId: string): Promise<VehicleOption
   }));
 }
 
+/* -------------------------- Clientes / puntos de trabajo ------------------- */
+
+export async function getRoleIdByCode(code: string): Promise<string | null> {
+  const { data, error } = await requireSupabase()
+    .from('roles')
+    .select('id')
+    .eq('code', code)
+    .maybeSingle();
+  if (error) throw new Error(describeError(error));
+  return (data?.id as string | undefined) ?? null;
+}
+
+export interface CustomerOption {
+  id: string;
+  name: string;
+  lastName: string;
+  phone: string | null;
+  documentNumber: string | null;
+  email: string;
+}
+
+export async function findCustomerByPhone(phone: string): Promise<CustomerOption | null> {
+  const roleId = await getRoleIdByCode('CUSTOMER');
+  if (!roleId) return null;
+  const { data, error } = await requireSupabase()
+    .from('users')
+    .select('id, name, last_name, phone, document_number, email')
+    .eq('role_id', roleId)
+    .eq('phone', phone.trim())
+    .maybeSingle();
+  if (error) throw new Error(describeError(error));
+  if (!data) return null;
+  return {
+    id: data.id as string,
+    name: data.name as string,
+    lastName: data.last_name as string,
+    phone: data.phone as string | null,
+    documentNumber: data.document_number as string | null,
+    email: data.email as string,
+  };
+}
+
+export interface CreateCustomerInput {
+  name: string;
+  lastName?: string;
+  phone: string;
+  documentType?: DocumentType;
+  documentNumber?: string;
+  branchId?: string | null;
+}
+
+export async function createCustomer(input: CreateCustomerInput): Promise<CustomerOption> {
+  const roleId = await getRoleIdByCode('CUSTOMER');
+  if (!roleId) throw new Error('No existe el rol CUSTOMER.');
+  const phone = input.phone.trim();
+  const result = await requireSupabase()
+    .from('users')
+    .insert({
+      role_id: roleId,
+      auth_user_id: null,
+      branch_id: input.branchId ?? null,
+      name: input.name.trim(),
+      last_name: (input.lastName ?? '').trim(),
+      document_type: input.documentNumber ? input.documentType ?? 'CC' : null,
+      document_number: input.documentNumber?.trim() || null,
+      email: `cliente-${phone}@valetparking.local`,
+      phone,
+      status: 'ACTIVE',
+    })
+    .select('id, name, last_name, phone, document_number, email')
+    .single();
+  const row = unwrap(
+    result as DbResult<{
+      id: string;
+      name: string;
+      last_name: string;
+      phone: string | null;
+      document_number: string | null;
+      email: string;
+    }>,
+    'No se pudo crear el cliente',
+  );
+  return {
+    id: row.id,
+    name: row.name,
+    lastName: row.last_name,
+    phone: row.phone,
+    documentNumber: row.document_number,
+    email: row.email,
+  };
+}
+
+export interface WorkPointOption {
+  id: string;
+  code: string;
+  name: string;
+  type: string | null;
+  branchId: string | null;
+  isActive: boolean;
+  receiveStart: string;
+  receiveEnd: string;
+  acceptsIntake: boolean;
+}
+
+/** `HH:MM` de `now` en la zona de operacion (America/Bogota). */
+function bogotaClock(date = new Date()): { hhmm: string } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Bogota',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+  return { hhmm: parts };
+}
+
+function withinWindow(hhmm: string, start: string, end: string): boolean {
+  const a = hhmm.slice(0, 5);
+  const s = start.slice(0, 5);
+  const e = end.slice(0, 5);
+  return s <= e ? a >= s && a <= e : a >= s || a <= e;
+}
+
+export async function listWorkPoints(branchId?: string | null): Promise<WorkPointOption[]> {
+  let query = requireSupabase()
+    .from('work_points')
+    .select('id, code, name, type, branch_id, is_active, receive_start, receive_end')
+    .order('name', { ascending: true });
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) throw new Error(describeError(error));
+  const clock = bogotaClock().hhmm;
+  return (data ?? []).map((w) => {
+    const receiveStart = String(w.receive_start ?? '06:00');
+    const receiveEnd = String(w.receive_end ?? '22:00');
+    return {
+      id: w.id as string,
+      code: w.code as string,
+      name: w.name as string,
+      type: (w.type as string | null) ?? null,
+      branchId: (w.branch_id as string | null) ?? null,
+      isActive: Boolean(w.is_active),
+      receiveStart,
+      receiveEnd,
+      acceptsIntake: Boolean(w.is_active) && withinWindow(clock, receiveStart, receiveEnd),
+    };
+  });
+}
+
+export interface WorkPointInput {
+  code: string;
+  name: string;
+  type?: string | null;
+  branchId: string;
+  receiveStart: string;
+  receiveEnd: string;
+  isActive?: boolean;
+}
+
+export interface WorkPointPatch {
+  name?: string;
+  type?: string | null;
+  branchId?: string;
+  receiveStart?: string;
+  receiveEnd?: string;
+  isActive?: boolean;
+}
+
+export async function createWorkPoint(input: WorkPointInput): Promise<string> {
+  const result = await requireSupabase()
+    .from('work_points')
+    .insert({
+      code: input.code.trim().toUpperCase(),
+      name: input.name.trim(),
+      type: input.type ?? null,
+      branch_id: input.branchId,
+      receive_start: input.receiveStart,
+      receive_end: input.receiveEnd,
+      is_active: input.isActive ?? true,
+    })
+    .select('id')
+    .single();
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el punto de trabajo').id;
+}
+
+export async function updateWorkPoint(id: string, patch: WorkPointPatch): Promise<void> {
+  const row: Record<string, unknown> = {};
+  if (patch.name !== undefined) row.name = patch.name.trim();
+  if (patch.type !== undefined) row.type = patch.type;
+  if (patch.branchId !== undefined) row.branch_id = patch.branchId;
+  if (patch.receiveStart !== undefined) row.receive_start = patch.receiveStart;
+  if (patch.receiveEnd !== undefined) row.receive_end = patch.receiveEnd;
+  if (patch.isActive !== undefined) row.is_active = patch.isActive;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await requireSupabase().from('work_points').update(row).eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+/* ------------------------------ Administracion ----------------------------- */
+
+export type AdminUserAction = 'create' | 'update_auth' | 'delete';
+
+export async function adminUsers<T = unknown>(
+  action: AdminUserAction,
+  payload: Record<string, unknown>,
+): Promise<T> {
+  const { data, error } = await requireSupabase().functions.invoke('admin-users', {
+    body: { action, ...payload },
+  });
+  if (error) throw new Error(error.message || 'No se pudo ejecutar la operacion de administracion');
+  const result = data as { error?: string } & T;
+  if (result && typeof result === 'object' && 'error' in result && result.error) {
+    throw new Error(String(result.error));
+  }
+  return result;
+}
+
 /* -------------------------------- Vehiculos -------------------------------- */
 
 export interface CreateVehicleInput {
@@ -153,6 +370,21 @@ export async function createVehicle(input: CreateVehicleInput): Promise<string> 
   return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el vehiculo').id;
 }
 
+export async function findVehicleByPlate(plate: string): Promise<VehicleOption | null> {
+  const { data, error } = await requireSupabase()
+    .from('vehicles')
+    .select('id, plate, brand, model')
+    .eq('plate', plate.toUpperCase().trim())
+    .maybeSingle();
+  if (error) throw new Error(describeError(error));
+  if (!data) return null;
+  return {
+    id: data.id as string,
+    plate: data.plate as string,
+    label: `${data.plate}${data.brand ? ` · ${data.brand}` : ''}${data.model ? ` ${data.model}` : ''}`,
+  };
+}
+
 /* --------------------------------- Ordenes --------------------------------- */
 
 export interface CreateOrderItemInput {
@@ -166,6 +398,7 @@ export interface CreateOrderInput {
   branchId: string;
   userId: string;
   vehicleId: string;
+  workPointId?: string | null;
   couponId?: string | null;
   source?: OrderSource;
   items: CreateOrderItemInput[];
@@ -187,6 +420,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder
       branch_id: input.branchId,
       user_id: input.userId,
       vehicle_id: input.vehicleId,
+      work_point_id: input.workPointId ?? null,
       coupon_id: input.couponId ?? null,
       status: 'PENDING',
       source: input.source ?? 'WALK_IN',

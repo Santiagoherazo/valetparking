@@ -76,6 +76,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/AssignmentConsoleView.vue'),
     meta: { title: 'Operar asignaciones', adminOnly: true },
   },
+  {
+    path: '/admin',
+    name: 'admin',
+    component: () => import('@/views/AdminView.vue'),
+    meta: { title: 'Administracion', adminOnly: true },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 

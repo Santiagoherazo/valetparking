@@ -1,0 +1,211 @@
+<script setup lang="ts">
+/**
+ * Gate de actualizaciones en tiempo real.
+ *
+ * Consulta `app_releases` al arrancar, cada 5 minutos y al volver a la pestana:
+ *   * Web: si hay una version mas nueva, ofrece recargar (obligatorio si el
+ *     release lo marca o si la version actual quedo por debajo del minimo).
+ *   * Android: ofrece descargar el APK publicado.
+ */
+
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { isLiveMode } from '@/lib/supabase';
+import {
+  checkForUpdate,
+  compareVersions,
+  isAndroid,
+  type ReleaseInfo,
+  type UpdateState,
+} from '@/lib/updates';
+import { APP_VERSION } from '@/version';
+
+const state = ref<UpdateState | null>(null);
+const apkRelease = ref<ReleaseInfo | null>(null);
+const dismissed = ref(false);
+const visible = ref(typeof document === 'undefined' || document.visibilityState === 'visible');
+
+const android = isAndroid();
+
+let timer: ReturnType<typeof setInterval> | undefined;
+
+async function run(): Promise<void> {
+  if (!isLiveMode) return;
+  try {
+    const [web, androidRelease] = await Promise.all([
+      checkForUpdate('web'),
+      android ? checkForUpdate('android') : Promise.resolve(null),
+    ]);
+    state.value = web;
+    if (androidRelease?.release && compareVersions(androidRelease.release.version, APP_VERSION) > 0) {
+      apkRelease.value = androidRelease.release;
+    } else {
+      apkRelease.value = null;
+    }
+  } catch {
+    // Silencioso: una falla de red no debe interrumpir la operacion.
+  }
+}
+
+function onVisibility(): void {
+  visible.value = document.visibilityState === 'visible';
+  if (visible.value) void run();
+}
+
+onMounted(() => {
+  void run();
+  timer = setInterval(() => void run(), 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', onVisibility);
+});
+
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer);
+  document.removeEventListener('visibilitychange', onVisibility);
+});
+
+const showWebGate = computed(
+  () => Boolean(state.value?.available) && (!dismissed.value || state.value?.mandatory),
+);
+const mandatory = computed(() => Boolean(state.value?.mandatory || state.value?.unsupported));
+
+function reload(): void {
+  window.location.reload();
+}
+
+function downloadApk(): void {
+  if (apkRelease.value?.downloadUrl) window.location.href = apkRelease.value.downloadUrl;
+}
+
+function sizeLabel(bytes: number): string {
+  if (!bytes) return '';
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+}
+</script>
+
+<template>
+  <div v-if="showWebGate" class="gate" role="alertdialog" aria-modal="true">
+    <div class="gate__card">
+      <p class="gate__eyebrow">Actualizacion disponible</p>
+      <h2 class="gate__title">Nueva version {{ state?.release?.version }}</h2>
+      <p class="gate__text">
+        Tienes la version {{ state?.current }}. Hay mejoras y correcciones listas.
+      </p>
+      <p v-if="state?.release?.releaseNotes" class="gate__notes">
+        {{ state.release.releaseNotes }}
+      </p>
+      <div class="gate__actions">
+        <button type="button" class="btn btn--primary" @click="reload">Actualizar ahora</button>
+        <button v-if="!mandatory" type="button" class="btn" @click="dismissed = true">
+          Mas tarde
+        </button>
+      </div>
+      <p v-if="mandatory" class="gate__mandatory">
+        Esta actualizacion es obligatoria para seguir operando.
+      </p>
+    </div>
+  </div>
+
+  <div v-if="apkRelease && !dismissed" class="apk">
+    <div class="apk__text">
+      <strong>App Cars Parking {{ apkRelease.version }}</strong>
+      <span>Descarga la ultima version para Android {{ sizeLabel(apkRelease.sizeBytes) }}</span>
+    </div>
+    <div class="apk__actions">
+      <button type="button" class="btn btn--tiny btn--primary" @click="downloadApk">Descargar</button>
+      <button type="button" class="btn btn--tiny" @click="dismissed = true">Cerrar</button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 8, 12, 0.72);
+  backdrop-filter: blur(3px);
+  padding: 1rem;
+}
+
+.gate__card {
+  width: min(420px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 1.2rem 1.3rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.gate__eyebrow {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.gate__title {
+  font-size: 1.2rem;
+  margin: 0.2rem 0 0.4rem;
+}
+
+.gate__text,
+.gate__notes {
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.gate__notes {
+  margin-top: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--surface-2);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.gate__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.gate__mandatory {
+  font-size: 0.72rem;
+  color: var(--warn);
+  margin-top: 0.6rem;
+}
+
+.apk {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 0.6rem 0.8rem;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+  max-width: min(560px, calc(100% - 2rem));
+}
+
+.apk__text {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.78rem;
+}
+
+.apk__text span {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.apk__actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+</style>
