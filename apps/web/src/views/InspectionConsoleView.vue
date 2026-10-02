@@ -9,7 +9,7 @@ import { storeToRefs } from 'pinia';
 import type { InspectionType } from '@valetparking/shared';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { createInspection } from '@/data/operations';
+import { createInspection } from '@/core/operations';
 import { dateTime } from '@/lib/format';
 
 const store = useDataStore();

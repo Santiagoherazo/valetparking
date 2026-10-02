@@ -9,7 +9,7 @@ import type { PaymentMethod } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { createPayment, refundPayment } from '@/data/operations';
+import { createPayment, refundPayment } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 
 const store = useDataStore();

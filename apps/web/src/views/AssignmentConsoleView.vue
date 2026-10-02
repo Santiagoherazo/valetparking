@@ -10,7 +10,7 @@ import type { AssignmentRole, AssignmentStatus } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { createAssignment, listStaffOptions, setAssignmentStatus, type StaffOption } from '@/data/operations';
+import { createAssignment, listStaffOptions, setAssignmentStatus, type StaffOption } from '@/core/operations';
 import { dateTime } from '@/lib/format';
 
 const store = useDataStore();

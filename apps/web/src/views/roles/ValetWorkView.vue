@@ -13,7 +13,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { setAssignmentStatus } from '@/data/operations';
+import { setAssignmentStatus } from '@/core/operations';
 
 const auth = useAuthStore();
 const store = useDataStore();

@@ -11,7 +11,7 @@ import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { createInspection, setOrderStatus } from '@/data/operations';
+import { createInspection, setOrderStatus } from '@/core/operations';
 import { dateTime } from '@/lib/format';
 
 const auth = useAuthStore();

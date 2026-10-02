@@ -9,7 +9,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { loadDemoDataset, DEMO_SEED } from '@/data/dataset';
-import { loadSupabaseDataset } from '@/data/supabase-loader';
+import { container } from '@/core/container';
 import type { DemoBranch, DemoDataset } from '@/data/types';
 import { buildIndex, createContext, type DateRange } from '@/lib/kpi-context';
 import { computeKpis, type ComputedKpi } from '@/lib/kpi-engine';
@@ -215,7 +215,7 @@ export const useDataStore = defineStore('data', () => {
     isLoading.value = true;
     loadError.value = null;
     try {
-      const next = await loadSupabaseDataset();
+      const next = await container.dataset.load();
       dataset.value = next;
       index.value = buildIndex(next);
       recompute();

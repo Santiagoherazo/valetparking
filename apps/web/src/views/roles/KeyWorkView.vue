@@ -16,7 +16,7 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import {
   createParkingOperation,
   setParkingOperationStatus,
-} from '@/data/operations';
+} from '@/core/operations';
 
 const auth = useAuthStore();
 const store = useDataStore();

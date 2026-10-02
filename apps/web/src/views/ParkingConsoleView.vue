@@ -10,7 +10,7 @@ import type { ParkingOperationStatus } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { createParkingOperation, setParkingOperationStatus } from '@/data/operations';
+import { createParkingOperation, setParkingOperationStatus } from '@/core/operations';
 import { dateTime } from '@/lib/format';
 
 const store = useDataStore();
