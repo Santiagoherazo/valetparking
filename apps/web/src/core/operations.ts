@@ -22,6 +22,7 @@ export const {
   findVehicleByPlate,
   createOrder,
   setOrderStatus,
+  setOrderReceivedBy,
   setOrderItemStatus,
   createInspection,
   addInspectionPhoto,

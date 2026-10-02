@@ -10,7 +10,7 @@
  *      cobrar el saldo.
  */
 
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import {
   PAYMENT_METHODS,
@@ -18,6 +18,7 @@ import {
   type PaymentMethod,
 } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
+import SignatureModal from '@/components/SignatureModal.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -25,6 +26,7 @@ import {
   createInspection,
   createParkingOperation,
   createPayment,
+  saveSignature,
   setAssignmentStatus,
   setOrderItemStatus,
   setOrderStatus,
@@ -142,7 +144,7 @@ interface DeliverRow {
   paid: number;
   due: number;
 }
-const deliverForm = reactive<Record<string, { mileage: string; fuel: string; method: PaymentMethod; hasDamage: boolean }>>({});
+const deliverForm = reactive<Record<string, { method: PaymentMethod; hasDamage: boolean }>>({});
 
 const deliverable = computed<DeliverRow[]>(() =>
   dataset.value.parkingOperations
@@ -167,13 +169,8 @@ const deliverable = computed<DeliverRow[]>(() =>
 );
 
 function formFor(id: string) {
-  if (!deliverForm[id]) deliverForm[id] = { mileage: '', fuel: '', method: 'CASH', hasDamage: false };
+  if (!deliverForm[id]) deliverForm[id] = { method: 'CASH', hasDamage: false };
   return deliverForm[id];
-}
-
-function numOrNull(value: string): number | null {
-  const parsed = Number(value);
-  return value.trim() !== '' && Number.isFinite(parsed) ? parsed : null;
 }
 
 async function maybeComplete(orderId: string): Promise<void> {
@@ -187,22 +184,29 @@ async function maybeComplete(orderId: string): Promise<void> {
   await run(() => setOrderStatus(orderId, 'COMPLETED'), 'Orden completada');
 }
 
-async function deliver(row: DeliverRow): Promise<void> {
+const delivering = ref<DeliverRow | null>(null);
+
+function deliver(row: DeliverRow): void {
+  delivering.value = row;
+}
+
+async function confirmDeliver(payload: { signature: string | null }): Promise<void> {
+  const row = delivering.value;
+  if (!row) return;
   const form = formFor(row.opId);
   const hasExit = dataset.value.inspections.some(
     (i) => i.orderId === row.orderId && i.inspectionType === 'EXIT',
   );
 
   const ok = await run(async () => {
+    if (payload.signature) await saveSignature(row.orderId, payload.signature);
     if (!hasExit) {
       await createInspection({
         orderId: row.orderId,
         vehicleId: row.vehicleId,
         inspectionType: 'EXIT',
-        mileage: numOrNull(form.mileage),
-        fuelLevel: numOrNull(form.fuel),
         hasDamage: form.hasDamage,
-        customerSigned: true,
+        customerSigned: Boolean(payload.signature),
         observations: 'Entrega de vehiculo',
         inspectedBy: auth.profile?.id ?? null,
       });
@@ -218,6 +222,7 @@ async function deliver(row: DeliverRow): Promise<void> {
     await setOrderItemStatus(row.itemId, 'COMPLETED');
   }, `Vehiculo entregado · ${row.plate}`);
 
+  delivering.value = null;
   if (ok) await maybeComplete(row.orderId);
 }
 
@@ -305,14 +310,6 @@ const doneAssignments = computed(() =>
         </div>
         <div class="grid grid--tight">
           <label class="field">
-            <span>Kilometraje salida</span>
-            <input v-model="formFor(row.opId).mileage" class="input" type="number" />
-          </label>
-          <label class="field">
-            <span>Combustible (0-100)</span>
-            <input v-model="formFor(row.opId).fuel" class="input" type="number" min="0" max="100" />
-          </label>
-          <label class="field">
             <span>Medio de pago</span>
             <select v-model="formFor(row.opId).method" class="input">
               <option v-for="m in PAYMENT_METHODS" :key="m" :value="m">{{ m }}</option>
@@ -394,6 +391,14 @@ const doneAssignments = computed(() =>
 
     <p class="role-head__sub">Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}</p>
     <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
+
+    <SignatureModal
+      v-if="delivering"
+      title="Entregar vehiculo"
+      :subtitle="`${delivering.plate} · firma de recibido`"
+      @confirm="confirmDeliver"
+      @cancel="delivering = null"
+    />
   </section>
 </template>
 

@@ -21,8 +21,6 @@ const live = store.live;
 const form = reactive({
   orderId: '',
   inspectionType: 'ENTRY' as InspectionType,
-  mileage: 0,
-  fuelLevel: 50,
   hasDamage: false,
   customerSigned: false,
   observations: '',
@@ -50,8 +48,6 @@ async function submit(): Promise<void> {
         orderId: order.id,
         vehicleId: order.vehicleId,
         inspectionType: form.inspectionType,
-        mileage: form.mileage || null,
-        fuelLevel: form.fuelLevel,
         hasDamage: form.hasDamage,
         customerSigned: form.customerSigned,
         observations: form.observations || null,
@@ -97,14 +93,6 @@ async function submit(): Promise<void> {
               <option value="EXIT">EXIT</option>
             </select>
           </label>
-          <label class="field">
-            <span class="field__label">Kilometraje</span>
-            <input v-model.number="form.mileage" class="input" type="number" min="0" />
-          </label>
-          <label class="field">
-            <span class="field__label">Combustible (%)</span>
-            <input v-model.number="form.fuelLevel" class="input" type="number" min="0" max="100" />
-          </label>
         </div>
 
         <label class="field">
@@ -136,8 +124,6 @@ async function submit(): Promise<void> {
             <th>Orden</th>
             <th>Vehiculo</th>
             <th>Tipo</th>
-            <th class="num">Km</th>
-            <th class="num">Comb.</th>
             <th>Danos</th>
             <th>Firmada</th>
             <th>Creada</th>
@@ -148,8 +134,6 @@ async function submit(): Promise<void> {
             <td class="mono">{{ orderOf(i.orderId)?.orderNumber ?? '—' }}</td>
             <td class="mono">{{ vehicleOf(i.vehicleId)?.plate ?? '—' }}</td>
             <td>{{ i.inspectionType }}</td>
-            <td class="num">{{ i.mileage ?? '—' }}</td>
-            <td class="num">{{ i.fuelLevel ?? '—' }}</td>
             <td>{{ i.hasDamage ? 'Si' : 'No' }}</td>
             <td>{{ i.customerSigned ? 'Si' : 'No' }}</td>
             <td :title="dateTime(i.createdAt)">{{ i.createdAt.slice(0, 16).replace('T', ' ') }}</td>

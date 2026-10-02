@@ -16,6 +16,7 @@ import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
+import { listUserWorkPoints, listWorkPoints } from '@/core/operations';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo-cars-parking.png';
 
@@ -65,7 +66,6 @@ const ADMIN_NAV: NavGroup[] = [
 const ROLE_NAV: Record<string, NavGroup[]> = {
   ADMIN: ADMIN_NAV,
   VALET: [{ section: 'Mi trabajo', items: [{ to: '/', label: 'Mis traslados' }] }],
-  BANCO: [{ section: 'Mi punto', items: [{ to: '/', label: 'Recibir vehiculos' }] }],
   KEY: [{ section: 'Parqueadero', items: [{ to: '/', label: 'Estacionar' }] }],
 };
 
@@ -77,8 +77,25 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 const isAdmin = computed(() => auth.role === 'ADMIN');
-const nav = computed<NavGroup[]>(() => ROLE_NAV[auth.role ?? ''] ?? ADMIN_NAV);
+const myPoint = ref('');
+const nav = computed<NavGroup[]>(() => {
+  if (auth.role === 'BANCO') {
+    return [{ section: 'Banco', items: [{ to: '/', label: myPoint.value || 'Mi punto' }] }];
+  }
+  return ROLE_NAV[auth.role ?? ''] ?? ADMIN_NAV;
+});
 const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
+
+async function loadMyPoint(): Promise<void> {
+  if (auth.role !== 'BANCO' || !store.live) return;
+  try {
+    const [links, points] = await Promise.all([listUserWorkPoints(), listWorkPoints()]);
+    const mine = links.find((l) => l.userId === auth.profile?.id);
+    myPoint.value = (mine && points.find((p) => p.id === mine.workPointId)?.name) || '';
+  } catch {
+    myPoint.value = '';
+  }
+}
 
 const showShell = computed(() => !route.meta.public && auth.isAuthenticated);
 
@@ -108,6 +125,7 @@ onMounted(() => {
     now.value = new Date();
   }, 30000);
   document.addEventListener('click', onDocumentClick);
+  void loadMyPoint();
 });
 
 onBeforeUnmount(() => {

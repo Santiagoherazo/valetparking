@@ -479,6 +479,14 @@ export async function setOrderStatus(
   if (error) throw new Error(describeError(error));
 }
 
+export async function setOrderReceivedBy(orderId: string, userId: string | null): Promise<void> {
+  const { error } = await requireSupabase()
+    .from('orders')
+    .update({ received_by: userId })
+    .eq('id', orderId);
+  if (error) throw new Error(describeError(error));
+}
+
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   const { error } = await requireSupabase().from('order_items').update({ status }).eq('id', itemId);
   if (error) throw new Error(describeError(error));

@@ -125,6 +125,8 @@ export interface DemoOrder {
   branchId: string;
   userId: string;
   vehicleId: string;
+  workPointId?: string | null;
+  receivedBy?: string | null;
   couponId: string | null;
   status: OrderStatus;
   source: OrderSource;

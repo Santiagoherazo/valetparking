@@ -1,0 +1,252 @@
+<script setup lang="ts">
+/**
+ * Modal de recepcion: firma en pantalla (responsive) y selector "Recibe otro".
+ *
+ * Se usa cuando se confirma la recepcion/entrega de un vehiculo. Emite la firma
+ * como data URL (o null) y el id del usuario que recibe (o null si es "yo").
+ */
+
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+
+interface ReceiverOption {
+  id: string;
+  label: string;
+}
+
+const props = withDefaults(
+  defineProps<{
+    title?: string;
+    subtitle?: string;
+    meId?: string | null;
+    meLabel?: string;
+    receivers?: ReceiverOption[];
+  }>(),
+  {
+    title: 'Recibir vehiculo',
+    subtitle: 'Firma del cliente para confirmar la recepcion.',
+    meId: null,
+    meLabel: 'Yo',
+    receivers: () => [],
+  },
+);
+
+const emit = defineEmits<{
+  (event: 'confirm', payload: { signature: string | null; receivedBy: string | null }): void;
+  (event: 'cancel'): void;
+}>();
+
+const canvas = ref<HTMLCanvasElement | null>(null);
+const hasSignature = ref(false);
+const showOthers = ref(false);
+const receiverId = ref('');
+let drawing = false;
+
+const receivers = computed(() => props.receivers);
+
+function setupCanvas(): void {
+  const el = canvas.value;
+  if (!el) return;
+  const ratio = window.devicePixelRatio || 1;
+  const rect = el.getBoundingClientRect();
+  el.width = Math.max(1, Math.round(rect.width * ratio));
+  el.height = Math.max(1, Math.round(rect.height * ratio));
+  const ctx = el.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(ratio, ratio);
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#111827';
+}
+
+function pos(event: PointerEvent): { x: number; y: number } {
+  const rect = (event.target as HTMLCanvasElement).getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function start(event: PointerEvent): void {
+  const ctx = canvas.value?.getContext('2d');
+  if (!ctx) return;
+  drawing = true;
+  hasSignature.value = true;
+  const { x, y } = pos(event);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+}
+
+function move(event: PointerEvent): void {
+  if (!drawing) return;
+  const ctx = canvas.value?.getContext('2d');
+  if (!ctx) return;
+  const { x, y } = pos(event);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  event.preventDefault();
+}
+
+function end(): void {
+  drawing = false;
+}
+
+function clearSignature(): void {
+  const ctx = canvas.value?.getContext('2d');
+  if (canvas.value && ctx) ctx.clearRect(0, 0, canvas.value.width, canvas.value.height);
+  hasSignature.value = false;
+}
+
+onMounted(async () => {
+  window.addEventListener('resize', setupCanvas);
+  await nextTick();
+  setupCanvas();
+});
+
+onBeforeUnmount(() => window.removeEventListener('resize', setupCanvas));
+
+function toggleOthers(): void {
+  showOthers.value = !showOthers.value;
+  if (!showOthers.value) receiverId.value = '';
+}
+
+function confirm(): void {
+  const signature = hasSignature.value && canvas.value ? canvas.value.toDataURL('image/png') : null;
+  emit('confirm', { signature, receivedBy: receiverId.value || props.meId || null });
+}
+</script>
+
+<template>
+  <div class="modal" @click.self="emit('cancel')">
+    <div class="modal__box">
+      <header class="modal__head">
+        <div>
+          <h3>{{ title }}</h3>
+          <p class="modal__sub">{{ subtitle }}</p>
+        </div>
+        <button type="button" class="modal__x" @click="emit('cancel')">×</button>
+      </header>
+
+      <canvas
+        ref="canvas"
+        class="signature"
+        @pointerdown.prevent="start"
+        @pointermove="move"
+        @pointerup="end"
+        @pointerleave="end"
+        @pointercancel="end"
+      />
+      <div class="modal__row">
+        <button type="button" class="btn btn--tiny" @click="clearSignature">Limpiar firma</button>
+        <span class="modal__hint">{{ hasSignature ? 'Firmado' : 'Firma con el dedo o el mouse' }}</span>
+      </div>
+
+      <button v-if="receivers.length" type="button" class="others" @click="toggleOthers">
+        Recibe otro
+      </button>
+      <select v-if="showOthers" v-model="receiverId" class="input">
+        <option value="">Selecciona quien recibe...</option>
+        <option v-for="r in receivers" :key="r.id" :value="r.id">{{ r.label }}</option>
+      </select>
+
+      <footer class="modal__foot">
+        <button type="button" class="btn" @click="emit('cancel')">Cancelar</button>
+        <button type="button" class="btn btn--primary" @click="confirm">Confirmar recepcion</button>
+      </footer>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 60;
+}
+
+.modal__box {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+}
+
+.modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.modal__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.modal__sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.modal__x {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.signature {
+  width: 100%;
+  height: 190px;
+  background: #fff;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.modal__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.modal__hint {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.others {
+  align-self: flex-start;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.78rem;
+  text-decoration: underline;
+}
+
+.modal__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+}
+
+@media (max-width: 480px) {
+  .signature {
+    height: 240px;
+  }
+}
+</style>

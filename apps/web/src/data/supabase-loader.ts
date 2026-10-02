@@ -218,6 +218,8 @@ interface RawOrder {
   branch_id: string;
   user_id: string;
   vehicle_id: string;
+  work_point_id: string | null;
+  received_by: string | null;
   coupon_id: string | null;
   status: OrderStatus;
   source: OrderSource;
@@ -391,7 +393,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     ),
     selectAll<RawOrder>(
       'orders',
-      'id, order_number, branch_id, user_id, vehicle_id, coupon_id, status, source, subtotal, discount, tax, total, cancel_reason, requested_at, completed_at, cancelled_at, created_at, order_items(id, order_id, service_id, quantity, unit_price, discount, subtotal, status)',
+      'id, order_number, branch_id, user_id, vehicle_id, work_point_id, received_by, coupon_id, status, source, subtotal, discount, tax, total, cancel_reason, requested_at, completed_at, cancelled_at, created_at, order_items(id, order_id, service_id, quantity, unit_price, discount, subtotal, status)',
     ),
     selectAll<RawHistory>(
       'order_status_history',
@@ -509,6 +511,8 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     branchId: o.branch_id,
     userId: o.user_id,
     vehicleId: o.vehicle_id,
+    workPointId: o.work_point_id,
+    receivedBy: o.received_by,
     couponId: o.coupon_id,
     status: o.status,
     source: o.source,
