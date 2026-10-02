@@ -48,7 +48,7 @@ if (!form.branchId) {
 
 const clients = computed(() =>
   dataset.value.users
-    .filter((u) => u.role === 'CLIENT' && u.status === 'ACTIVE')
+    .filter((u) => u.role === 'CUSTOMER' && u.status === 'ACTIVE')
     .sort((a, b) => `${a.name} ${a.lastName}`.localeCompare(`${b.name} ${b.lastName}`)),
 );
 

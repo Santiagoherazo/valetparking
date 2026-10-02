@@ -3,7 +3,7 @@
  *
  * - Modo live: sesion real + perfil de dominio leido de `public.users` (rol y
  *   sede vienen de ahi, no del cliente).
- * - Modo demo: se inyecta un perfil SUPER_ADMIN sintetico para que la demo
+ * - Modo demo: se inyecta un perfil ADMIN sintetico para que la demo
  *   desplegada siga funcionando sin backend.
  */
 
@@ -26,28 +26,12 @@ export interface AuthProfile {
   documentNumber: string | null;
 }
 
-export interface SignUpPayload {
-  email: string;
-  password: string;
-  name: string;
-  lastName?: string;
-  documentType?: string;
-  documentNumber?: string;
-  phone?: string;
-}
-
 /** Roles que pueden operar la plataforma (no solo consultar su cuenta). */
-export const STAFF_ROLES: readonly RoleCode[] = [
-  'VALET',
-  'DRIVER',
-  'CASHIER',
-  'SUPERVISOR',
-  'SUPER_ADMIN',
-];
+export const STAFF_ROLES: readonly RoleCode[] = ['ADMIN', 'VALET', 'BANCO', 'KEY'];
 
 const DEMO_PROFILE: AuthProfile = {
   id: 'demo-admin',
-  role: 'SUPER_ADMIN',
+  role: 'ADMIN',
   branchId: null,
   name: 'Operador',
   lastName: 'Demo',
@@ -82,7 +66,7 @@ export const useAuthStore = defineStore('auth', () => {
   const requiresAuth = isLiveMode;
   const isAuthenticated = computed(() => (requiresAuth ? session.value !== null : true));
 
-  const role = computed<RoleCode | null>(() => profile.value?.role ?? (isLiveMode ? null : 'SUPER_ADMIN'));
+  const role = computed<RoleCode | null>(() => profile.value?.role ?? (isLiveMode ? null : 'ADMIN'));
   const isStaff = computed(() => (role.value ? STAFF_ROLES.includes(role.value) : false));
 
   function can(roles: readonly RoleCode[]): boolean {
@@ -98,7 +82,7 @@ export const useAuthStore = defineStore('auth', () => {
     const { data, error: fetchError } = await requireSupabase()
       .from('users')
       .select(
-        'id, branch_id, name, last_name, email, phone, status, document_type, document_number, roles(code)',
+        'id, branch_id, name, last_name, email, phone, status, document_type, document_number, roles!users_role_id_fkey(code)',
       )
       .eq('id', uid)
       .maybeSingle();
@@ -115,7 +99,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     profile.value = {
       id: row.id,
-      role: row.roles?.code ?? 'CLIENT',
+      role: row.roles?.code ?? 'CUSTOMER',
       branchId: row.branch_id,
       name: row.name,
       lastName: row.last_name,
@@ -172,36 +156,6 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function signUp(payload: SignUpPayload): Promise<{ needsConfirmation: boolean }> {
-    error.value = null;
-    loading.value = true;
-    try {
-      const { data, error: signUpError } = await requireSupabase().auth.signUp({
-        email: payload.email,
-        password: payload.password,
-        options: {
-          data: {
-            name: payload.name,
-            last_name: payload.lastName ?? '',
-            document_type: payload.documentType ?? '',
-            document_number: payload.documentNumber ?? '',
-            phone: payload.phone ?? '',
-          },
-        },
-      });
-      if (signUpError) {
-        error.value = describeError(signUpError);
-        return { needsConfirmation: false };
-      }
-      if (!data.session) return { needsConfirmation: true };
-      session.value = data.session;
-      await loadProfile();
-      return { needsConfirmation: false };
-    } finally {
-      loading.value = false;
-    }
-  }
-
   async function signOut(): Promise<void> {
     if (isLiveMode) {
       await requireSupabase().auth.signOut();
@@ -230,7 +184,6 @@ export const useAuthStore = defineStore('auth', () => {
     can,
     init,
     signIn,
-    signUp,
     signOut,
     loadProfile,
   };

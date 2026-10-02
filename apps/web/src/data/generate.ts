@@ -138,12 +138,11 @@ export function generateDataset(seed = 20260101): DemoDataset {
 
   /* ------------------------------- Roles -------------------------------- */
   const roles: DemoRole[] = [
-    { id: 'r-client', code: 'CLIENT', name: 'Cliente' },
+    { id: 'r-admin', code: 'ADMIN', name: 'Administrador' },
     { id: 'r-valet', code: 'VALET', name: 'Valet' },
-    { id: 'r-driver', code: 'DRIVER', name: 'Conductor' },
-    { id: 'r-cashier', code: 'CASHIER', name: 'Cajero' },
-    { id: 'r-supervisor', code: 'SUPERVISOR', name: 'Supervisor' },
-    { id: 'r-super-admin', code: 'SUPER_ADMIN', name: 'Administrador' },
+    { id: 'r-banco', code: 'BANCO', name: 'Banco' },
+    { id: 'r-key', code: 'KEY', name: 'Key' },
+    { id: 'r-customer', code: 'CUSTOMER', name: 'Cliente' },
   ];
 
   /* ------------------------------ Sedes --------------------------------- */
@@ -292,10 +291,10 @@ export function generateDataset(seed = 20260101): DemoDataset {
   const staff: DemoUser[] = [];
 
   const staffSpec: Array<{ role: DemoUser['role']; count: number }> = [
+    { role: 'ADMIN', count: 3 },
     { role: 'VALET', count: 9 },
-    { role: 'DRIVER', count: 6 },
-    { role: 'CASHIER', count: 3 },
-    { role: 'SUPERVISOR', count: 2 },
+    { role: 'BANCO', count: 4 },
+    { role: 'KEY', count: 4 },
   ];
 
   for (const { role, count } of staffSpec) {
@@ -328,7 +327,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
     const daysAgo = rng.bool(0.65) ? rng.int(1, 90) : rng.int(91, 400);
     users.push({
       id: `u-cli-${String(i + 1).padStart(4, '0')}`,
-      role: 'CLIENT',
+      role: 'CUSTOMER',
       branchId: null,
       name: first,
       lastName: last,
@@ -398,7 +397,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
   const ratings: Rating[] = [];
 
   const valetStaff = staff.filter((u) => u.role === 'VALET');
-  const driverStaff = staff.filter((u) => u.role === 'DRIVER');
+  const driverStaff = staff.filter((u) => u.role === 'KEY');
   const parkingServices = services.filter((s) => s.serviceType === 'PARKING');
   const valetService = services.find((s) => s.serviceType === 'VALET');
   const driverService = services.find((s) => s.serviceType === 'DRIVER');

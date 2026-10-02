@@ -447,7 +447,7 @@ const COMPUTE: Record<string, KpiFn> = {
     count(
       countWhere(
         ctx.dataset.users,
-        (u) => u.role === 'CLIENT' && u.createdAt >= ctx.range.from && u.createdAt < ctx.range.to,
+        (u) => u.role === 'CUSTOMER' && u.createdAt >= ctx.range.from && u.createdAt < ctx.range.to,
       ),
     ),
   // C02: Clientes con al menos 1 orden en 30 dias
@@ -546,7 +546,7 @@ const COMPUTE: Record<string, KpiFn> = {
   // C13: Registrados sin ninguna orden (%)
   C13: (ctx) => {
     const withOrders = new Set(ctx.orders.map((o) => o.userId));
-    const clients = ctx.dataset.users.filter((u) => u.role === 'CLIENT');
+    const clients = ctx.dataset.users.filter((u) => u.role === 'CUSTOMER');
     return percent(pct(clients.length - withOrders.size, clients.length));
   },
   // C14: Nuevo / ocasional / frecuente / VIP

@@ -6,7 +6,8 @@ import { useAuthStore } from '@/stores/auth';
  *
  * `createWebHistory` exige que el servidor reescriba cualquier ruta desconocida
  * a `index.html`; en Docker lo hace la configuracion de nginx que acompaña al
- * build. Las rutas `meta.public` no exigen sesion (login/registro).
+ * build. Las rutas `meta.public` no exigen sesion (solo el login; las cuentas
+ * las crea el administrador, no hay registro publico).
  */
 const routes: RouteRecordRaw[] = [
   {
@@ -16,70 +17,64 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'Iniciar sesion', public: true },
   },
   {
-    path: '/register',
-    name: 'register',
-    component: () => import('@/views/RegisterView.vue'),
-    meta: { title: 'Crear cuenta', public: true },
-  },
-  {
     path: '/',
-    name: 'dashboard',
-    component: () => import('@/views/DashboardView.vue'),
-    meta: { title: 'Resumen' },
+    name: 'home',
+    component: () => import('@/views/RoleHomeView.vue'),
+    meta: { title: 'Inicio' },
   },
   {
     path: '/operacion',
     name: 'operations',
     component: () => import('@/views/OperationsView.vue'),
-    meta: { title: 'Operacion en vivo' },
+    meta: { title: 'Operacion en vivo', adminOnly: true },
   },
   {
     path: '/ordenes',
     name: 'orders',
     component: () => import('@/views/OrdersView.vue'),
-    meta: { title: 'Ordenes' },
+    meta: { title: 'Ordenes', adminOnly: true },
   },
   {
     path: '/kpis',
     name: 'kpis',
     component: () => import('@/views/KpiCatalogView.vue'),
-    meta: { title: 'Catalogo de KPIs' },
+    meta: { title: 'Catalogo de KPIs', adminOnly: true },
   },
   {
     path: '/espacios',
     name: 'spaces',
     component: () => import('@/views/SpacesView.vue'),
-    meta: { title: 'Espacios' },
+    meta: { title: 'Espacios', adminOnly: true },
   },
   {
     path: '/operar/ordenes',
     name: 'order-console',
     component: () => import('@/views/OrderConsoleView.vue'),
-    meta: { title: 'Operar ordenes' },
+    meta: { title: 'Operar ordenes', adminOnly: true },
   },
   {
     path: '/operar/parqueo',
     name: 'parking-console',
     component: () => import('@/views/ParkingConsoleView.vue'),
-    meta: { title: 'Operar parqueo' },
+    meta: { title: 'Operar parqueo', adminOnly: true },
   },
   {
     path: '/operar/pagos',
     name: 'payment-console',
     component: () => import('@/views/PaymentConsoleView.vue'),
-    meta: { title: 'Operar pagos' },
+    meta: { title: 'Operar pagos', adminOnly: true },
   },
   {
     path: '/operar/inspecciones',
     name: 'inspection-console',
     component: () => import('@/views/InspectionConsoleView.vue'),
-    meta: { title: 'Operar inspecciones' },
+    meta: { title: 'Operar inspecciones', adminOnly: true },
   },
   {
     path: '/operar/asignaciones',
     name: 'assignment-console',
     component: () => import('@/views/AssignmentConsoleView.vue'),
-    meta: { title: 'Operar asignaciones' },
+    meta: { title: 'Operar asignaciones', adminOnly: true },
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
@@ -110,6 +105,11 @@ router.beforeEach(async (to) => {
 
   if (!auth.isAuthenticated) {
     return { path: '/login', query: { redirect: to.fullPath } };
+  }
+
+  // Las rutas del panel administrativo son solo para ADMIN.
+  if (to.meta.adminOnly && auth.role !== 'ADMIN') {
+    return { path: '/' };
   }
   return true;
 });

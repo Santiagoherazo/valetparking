@@ -26,8 +26,8 @@ function round2(value: number): number {
 
 /** PostgREST puede devolver una relacion como objeto o como arreglo. */
 function roleCode(value: unknown): string {
-  if (Array.isArray(value)) return ((value[0] as { code?: string } | undefined)?.code) ?? 'CLIENT';
-  return (value as { code?: string } | null)?.code ?? 'CLIENT';
+  if (Array.isArray(value)) return ((value[0] as { code?: string } | undefined)?.code) ?? 'CUSTOMER';
+  return (value as { code?: string } | null)?.code ?? 'CUSTOMER';
 }
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
@@ -88,7 +88,7 @@ export interface StaffOption {
 export async function listStaffOptions(branchId?: string | null): Promise<StaffOption[]> {
   let query = requireSupabase()
     .from('users')
-    .select('id, name, last_name, branch_id, status, roles(code)')
+    .select('id, name, last_name, branch_id, status, roles!users_role_id_fkey(code)')
     .order('name', { ascending: true });
   if (branchId) query = query.eq('branch_id', branchId);
   const { data, error } = await query;
@@ -101,7 +101,7 @@ export async function listStaffOptions(branchId?: string | null): Promise<StaffO
       role: roleCode(u.roles),
       branchId: u.branch_id as string | null,
     }))
-    .filter((u) => ['VALET', 'DRIVER', 'CASHIER'].includes(u.role));
+    .filter((u) => ['VALET', 'BANCO', 'KEY'].includes(u.role));
 }
 
 export interface VehicleOption {

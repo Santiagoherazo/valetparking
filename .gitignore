@@ -21,3 +21,6 @@ npm-debug.log*
 .idea/
 supabase/.branches/
 supabase/.temp/
+
+.vercel
+.env*

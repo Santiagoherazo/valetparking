@@ -22,7 +22,17 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 
-const NAV = [
+interface NavItem {
+  to: string;
+  label: string;
+}
+
+interface NavGroup {
+  section: string;
+  items: NavItem[];
+}
+
+const ADMIN_NAV: NavGroup[] = [
   {
     section: 'Tableros',
     items: [
@@ -44,6 +54,25 @@ const NAV = [
     ],
   },
 ];
+
+/** Navegacion minima por rol: cada uno ve solo su estacion de trabajo. */
+const ROLE_NAV: Record<string, NavGroup[]> = {
+  ADMIN: ADMIN_NAV,
+  VALET: [{ section: 'Mi trabajo', items: [{ to: '/', label: 'Mis traslados' }] }],
+  BANCO: [{ section: 'Mi punto', items: [{ to: '/', label: 'Recibir vehiculos' }] }],
+  KEY: [{ section: 'Parqueadero', items: [{ to: '/', label: 'Estacionar' }] }],
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  ADMIN: 'Administrador',
+  VALET: 'Valet',
+  BANCO: 'Banco',
+  KEY: 'Key',
+};
+
+const isAdmin = computed(() => auth.role === 'ADMIN');
+const nav = computed<NavGroup[]>(() => ROLE_NAV[auth.role ?? ''] ?? ADMIN_NAV);
+const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
 
 const showShell = computed(() => !route.meta.public && auth.isAuthenticated);
 
@@ -88,7 +117,7 @@ async function logout(): Promise<void> {
       </div>
 
       <nav class="nav">
-        <template v-for="group in NAV" :key="group.section">
+        <template v-for="group in nav" :key="group.section">
           <p class="nav__section">{{ group.section }}</p>
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav__link">
             {{ item.label }}
@@ -99,7 +128,7 @@ async function logout(): Promise<void> {
       <div class="shell__foot">
         <div class="who">
           <p class="who__name">{{ auth.displayName || 'Sesion' }}</p>
-          <p class="who__role">{{ auth.role ?? 'Sin perfil' }}</p>
+          <p class="who__role">{{ roleLabel }}</p>
         </div>
 
         <p v-if="store.live" class="mode-tag mode-tag--live">En vivo · Supabase</p>
@@ -122,14 +151,17 @@ async function logout(): Promise<void> {
     <div class="shell__main">
       <header class="topbar">
         <p class="topbar__clock">{{ clock }}</p>
-        <p class="topbar__scope">
+        <p v-if="isAdmin" class="topbar__scope">
           {{ store.activeBranch?.name ?? 'Todas las sedes' }} · {{ store.rangeLabel }}
           <span class="topbar__dot" />
           {{ store.totals.orders }} ordenes · {{ store.totals.occupied }}/{{ store.totals.spaces }} espacios
         </p>
+        <p v-else class="topbar__scope">
+          {{ roleLabel }} <span class="topbar__dot" /> estacion de trabajo
+        </p>
       </header>
 
-      <div class="shell__filters">
+      <div v-if="isAdmin" class="shell__filters">
         <FilterBar />
       </div>
 

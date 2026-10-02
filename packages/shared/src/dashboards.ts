@@ -93,12 +93,12 @@ export const DASHBOARD_BY_CODE: ReadonlyMap<string, DashboardDefinition> = new M
 
 /** Roles con acceso a cada dashboard, derivado de su audiencia. */
 export const DASHBOARD_ROLES: Readonly<Record<DashboardCode, readonly RoleCode[]>> = {
-  executive: ['SUPERVISOR', 'SUPER_ADMIN'],
-  operational: ['VALET', 'DRIVER', 'CASHIER', 'SUPERVISOR', 'SUPER_ADMIN'],
-  financial: ['CASHIER', 'SUPERVISOR', 'SUPER_ADMIN'],
-  staff: ['SUPERVISOR', 'SUPER_ADMIN'],
-  customers: ['SUPERVISOR', 'SUPER_ADMIN'],
-  quality: ['SUPERVISOR', 'SUPER_ADMIN'],
+  executive: ['ADMIN'],
+  operational: ['ADMIN', 'VALET', 'BANCO', 'KEY'],
+  financial: ['ADMIN'],
+  staff: ['ADMIN'],
+  customers: ['ADMIN'],
+  quality: ['ADMIN'],
 };
 
 /* -------------------------------------------------------------------------- */

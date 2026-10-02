@@ -8,20 +8,13 @@
  * documento ("unificar todo en ingles, snake_case y plural").
  */
 
-export const ROLE_CODES = [
-  'CLIENT',
-  'VALET',
-  'DRIVER',
-  'CASHIER',
-  'SUPERVISOR',
-  'SUPER_ADMIN',
-] as const;
+export const ROLE_CODES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
 export type RoleCode = (typeof ROLE_CODES)[number];
 
 /** Roles que representan personal operativo (no clientes ni administradores). */
-export const STAFF_ROLE_CODES = ['VALET', 'DRIVER', 'CASHIER'] as const;
+export const STAFF_ROLE_CODES = ['VALET', 'BANCO', 'KEY'] as const;
 /** Roles con capacidad de ver indicadores financiero. */
-export const FINANCE_ROLE_CODES = ['CASHIER', 'SUPERVISOR', 'SUPER_ADMIN'] as const;
+export const FINANCE_ROLE_CODES = ['ADMIN'] as const;
 
 export const ORDER_STATUSES = [
   'PENDING',

@@ -4,7 +4,7 @@
  */
 
 import { ref } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -53,7 +53,7 @@ async function submit(): Promise<void> {
       </button>
 
       <p class="auth__alt">
-        No tienes cuenta? <RouterLink to="/register">Registrate</RouterLink>
+        Las cuentas son creadas por el administrador. Si no tienes acceso, solicitalo.
       </p>
     </form>
   </div>

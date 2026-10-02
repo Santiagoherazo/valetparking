@@ -367,7 +367,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     selectAll<RawBranch>('branches', 'id, code, name, city, address, total_capacity, timezone'),
     selectAll<RawUser>(
       'users',
-      'id, role_id, branch_id, name, last_name, document_type, document_number, email, phone, status, created_at, last_login_at, roles(code)',
+      'id, role_id, branch_id, name, last_name, document_type, document_number, email, phone, status, created_at, last_login_at, roles!users_role_id_fkey(code)',
     ),
     selectAll<RawVehicle>(
       'vehicles',
@@ -435,7 +435,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
 
   const mappedUsers: DemoUser[] = users.map((u) => ({
     id: u.id,
-    role: u.roles?.code ?? 'CLIENT',
+    role: u.roles?.code ?? 'CUSTOMER',
     branchId: u.branch_id,
     name: u.name,
     lastName: u.last_name,

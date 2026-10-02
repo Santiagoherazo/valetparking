@@ -103,12 +103,18 @@ const COUPONS = [
 ];
 
 const STAFF = [
-  { email: 'admin@valetparking.local', name: 'Ana', lastName: 'Administradora', role: 'SUPER_ADMIN', branch: null, doc: '1000000001' },
-  { email: 'supervisor@valetparking.local', name: 'Sergio', lastName: 'Supervisor', role: 'SUPERVISOR', branch: 'NORTE', doc: '1000000002' },
-  { email: 'cajero@valetparking.local', name: 'Carla', lastName: 'Cajera', role: 'CASHIER', branch: 'NORTE', doc: '1000000003' },
+  { email: 'admin@valetparking.local', name: 'Ana', lastName: 'Administradora', role: 'ADMIN', branch: null, doc: '1000000001' },
+  { email: 'banco@valetparking.local', name: 'Beto', lastName: 'Banco', role: 'BANCO', branch: 'NORTE', doc: '1000000010' },
+  { email: 'key@valetparking.local', name: 'Karla', lastName: 'Key', role: 'KEY', branch: 'NORTE', doc: '1000000011' },
   { email: 'valet1@valetparking.local', name: 'Valentina', lastName: 'Valet', role: 'VALET', branch: 'NORTE', doc: '1000000004' },
   { email: 'valet2@valetparking.local', name: 'Victor', lastName: 'Valet', role: 'VALET', branch: 'NORTE', doc: '1000000005' },
-  { email: 'driver1@valetparking.local', name: 'Diego', lastName: 'Conductor', role: 'DRIVER', branch: 'NORTE', doc: '1000000006' },
+];
+
+// Puntos de trabajo: los clientes servidos por cada sede.
+const WORK_POINTS = [
+  { code: 'MISTURA', name: 'Restaurante Mistura', type: 'RESTAURANT', branch: 'NORTE', address: 'Calle 100 #15-20' },
+  { code: 'BANCO_ANDINO', name: 'Banco Andino', type: 'BANK', branch: 'NORTE', address: 'Calle 100 #15-20' },
+  { code: 'HOTEL_ZOOM', name: 'Hotel Zoom', type: 'HOTEL', branch: 'CENTRO', address: 'Carrera 7 #32-10' },
 ];
 
 const CLIENT_NAMES = [
@@ -175,6 +181,7 @@ async function ensureUser({ email, name, lastName, role, branchId, doc, document
     last_name: lastName,
     document_type: documentType,
     document_number: doc,
+    role_code: role,
   };
   const { data, error } = await supabase.auth.admin.createUser({
     email,
@@ -211,6 +218,42 @@ async function ensureUser({ email, name, lastName, role, branchId, doc, document
     `actualizar perfil ${email}`,
   );
   return id;
+}
+
+/**
+ * Cliente: persona SIN cuenta (auth_user_id null). Solo datos + vehiculos.
+ */
+async function ensureCustomer({ email, name, lastName, doc, documentType = 'CC' }) {
+  const existing = await must(
+    supabase.from('users').select('id').eq('document_number', doc).maybeSingle(),
+    `buscar cliente ${doc}`,
+  );
+  if (existing?.id) return existing.id;
+
+  const roleRow = await must(
+    supabase.from('roles').select('id').eq('code', 'CUSTOMER').single(),
+    'rol CUSTOMER',
+  );
+  const created = await must(
+    supabase
+      .from('users')
+      .insert({
+        role_id: roleRow.id,
+        auth_user_id: null,
+        branch_id: null,
+        name,
+        last_name: lastName,
+        document_type: documentType,
+        document_number: doc,
+        email,
+        phone: `30${randInt(10000000, 99999999)}`,
+        status: 'ACTIVE',
+      })
+      .select('id')
+      .single(),
+    `crear cliente ${doc}`,
+  );
+  return created.id;
 }
 
 /* -------------------------------- ordenes --------------------------------- */
@@ -328,17 +371,48 @@ async function main() {
   console.log('Aplicando seed de demo minima...');
 
   const roles = await upsertByCode('roles', [
-    { code: 'CLIENT', name: 'Cliente' },
-    { code: 'VALET', name: 'Valet' },
-    { code: 'DRIVER', name: 'Conductor' },
-    { code: 'CASHIER', name: 'Cajero' },
-    { code: 'SUPERVISOR', name: 'Supervisor' },
-    { code: 'SUPER_ADMIN', name: 'Super administrador' },
+    { code: 'ADMIN', name: 'Administrador', is_system: true },
+    { code: 'VALET', name: 'Valet', is_system: true },
+    { code: 'BANCO', name: 'Banco', is_system: true },
+    { code: 'KEY', name: 'Key', is_system: true },
+    { code: 'CUSTOMER', name: 'Cliente', is_system: true },
   ]);
   log(`roles: ${Object.keys(roles).length}`);
 
+  // Eliminar cuentas heredadas del modelo de roles anterior.
+  const LEGACY_STAFF = ['supervisor@valetparking.local', 'cajero@valetparking.local', 'driver1@valetparking.local'];
+  for (const email of LEGACY_STAFF) {
+    const legacy = await must(
+      supabase.from('users').select('id').eq('email', email).maybeSingle(),
+      `buscar legado ${email}`,
+    );
+    if (!legacy?.id) continue;
+    await supabase.auth.admin.deleteUser(legacy.id).catch(() => {});
+    await supabase
+      .from('users')
+      .delete()
+      .eq('id', legacy.id)
+      .then(
+        () => {},
+        () => {},
+      );
+  }
+  log('legado: limpiado');
+
   const branches = await upsertByCode('branches', BRANCHES);
   log(`sedes: ${Object.keys(branches).length}`);
+
+  const workPoints = await upsertByCode(
+    'work_points',
+    WORK_POINTS.map((w) => ({
+      code: w.code,
+      name: w.name,
+      type: w.type,
+      address: w.address,
+      branch_id: branches[w.branch],
+    })),
+  );
+  log(`puntos de trabajo: ${Object.keys(workPoints).length}`);
 
   const services = await upsertByCode('services', SERVICES);
   log(`servicios: ${Object.keys(services).length}`);
@@ -381,6 +455,16 @@ async function main() {
   }
   log(`staff: ${Object.keys(staffIds).length}`);
 
+  await must(
+    supabase
+      .from('user_work_points')
+      .upsert(
+        { user_id: staffIds['valet1@valetparking.local'], work_point_id: workPoints.MISTURA },
+        { onConflict: 'user_id,work_point_id' },
+      ),
+    'asignar valet a punto MISTURA',
+  );
+
   const inspectors = [staffIds['valet1@valetparking.local'], staffIds['valet2@valetparking.local']];
 
   // Clientes con vehiculos.
@@ -388,12 +472,10 @@ async function main() {
   for (let i = 0; i < CLIENT_NAMES.length; i += 1) {
     const [name, lastName] = CLIENT_NAMES[i];
     const email = `cliente${i + 1}@valetparking.local`;
-    const id = await ensureUser({
+    const id = await ensureCustomer({
       email,
       name,
       lastName,
-      role: 'CLIENT',
-      branchId: null,
       doc: `200000000${i + 1}`,
     });
 
@@ -428,9 +510,16 @@ async function main() {
   }
   log(`clientes: ${clients.length}`);
 
+  const { count: existingOrders } = await supabase
+    .from('orders')
+    .select('id', { count: 'exact', head: true });
+  const skipOrders = (existingOrders ?? 0) > 0;
+  if (skipOrders) log(`ordenes existentes: ${existingOrders} (se omite la generacion)`);
+
   // Historico de ordenes completadas en los ultimos 45 dias.
   let completed = 0;
   for (const client of clients) {
+    if (skipOrders) break;
     const orderCount = randInt(3, 6);
     for (let k = 0; k < orderCount; k += 1) {
       const daysAgo = randInt(1, 45);
@@ -474,6 +563,7 @@ async function main() {
   ];
   let active = 0;
   for (let i = 0; i < activeSpecs.length; i += 1) {
+    if (skipOrders) break;
     const client = clients[i % clients.length];
     const branchId = branches.NORTE;
     const createdAt = iso(0, randInt(7, Math.max(8, new Date().getHours())), randInt(0, 59));
@@ -540,7 +630,7 @@ async function main() {
   console.log('');
   console.log('Cuentas (password: ' + PASSWORD + '):');
   for (const s of STAFF) console.log(`  ${s.role.padEnd(12)} ${s.email}`);
-  for (let i = 0; i < CLIENT_NAMES.length; i += 1) console.log(`  CLIENT       cliente${i + 1}@valetparking.local`);
+  console.log(`  CUSTOMER     ${CLIENT_NAMES.length} clientes de datos (sin cuenta)`);
 }
 
 main().catch((error) => {
