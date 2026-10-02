@@ -33,6 +33,14 @@ export const {
   createPayment,
   refundPayment,
   createDamageClaim,
+  uploadOrderMedia,
+  saveSignature,
+  listOrderMedia,
+  listServices,
+  createService,
+  updateService,
+  listUserWorkPoints,
+  setUserWorkPoints,
 } = container.operations;
 
 export type {
@@ -55,4 +63,12 @@ export type {
   CreateAssignmentInput,
   CreatePaymentInput,
   CreateDamageClaimInput,
+  MediaKind,
+  MediaType,
+  OrderMediaItem,
+  UploadOrderMediaInput,
+  ServiceRecord,
+  ServiceInput,
+  ServicePatch,
+  UserWorkPointLink,
 } from '@/data/operations';

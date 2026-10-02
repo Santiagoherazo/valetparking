@@ -85,14 +85,34 @@ const showShell = computed(() => !route.meta.public && auth.isAuthenticated);
 const now = ref(new Date());
 let timer: ReturnType<typeof setInterval> | undefined;
 
+const menuOpen = ref(false);
+
+const initials = computed(() => {
+  const source = auth.displayName.trim() || 'Usuario';
+  return source
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0] ?? '')
+    .join('')
+    .toUpperCase();
+});
+
+function onDocumentClick(event: MouseEvent): void {
+  if (!menuOpen.value) return;
+  const target = event.target as HTMLElement | null;
+  if (!target?.closest('.user')) menuOpen.value = false;
+}
+
 onMounted(() => {
   timer = setInterval(() => {
     now.value = new Date();
   }, 30000);
+  document.addEventListener('click', onDocumentClick);
 });
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
+  document.removeEventListener('click', onDocumentClick);
 });
 
 const clock = computed(() => `${dateLong(now.value.toISOString())} · ${time(now.value.toISOString())}`);
@@ -104,6 +124,7 @@ function regenerate(): void {
 }
 
 async function logout(): Promise<void> {
+  menuOpen.value = false;
   await auth.signOut();
   await router.push('/login');
 }
@@ -132,25 +153,38 @@ async function logout(): Promise<void> {
       </nav>
 
       <div class="shell__foot">
-        <div class="who">
-          <p class="who__name">{{ auth.displayName || 'Sesion' }}</p>
-          <p class="who__role">{{ roleLabel }}</p>
-        </div>
-
-        <p v-if="store.live" class="mode-tag mode-tag--live">En vivo · Supabase</p>
-        <p v-else class="mode-tag">Demo · datos simulados</p>
-
         <div v-if="!store.live" class="seed">
           <label class="seed__label" for="seed">Semilla</label>
           <select id="seed" v-model.number="seed" class="seed__select">
             <option v-for="s in DEMO_SEEDS" :key="s" :value="s">{{ s }}</option>
           </select>
           <button type="button" class="seed__btn" @click="regenerate">Regenerar</button>
+          <p class="seed__note">Modo demo · datos simulados</p>
         </div>
 
-        <button v-if="auth.requiresAuth" type="button" class="seed__btn" @click="logout">
-          Cerrar sesion
-        </button>
+        <div v-if="auth.requiresAuth" class="user">
+          <button
+            type="button"
+            class="user__button"
+            :aria-expanded="menuOpen"
+            @click="menuOpen = !menuOpen"
+          >
+            <span class="user__avatar">{{ initials }}</span>
+            <span class="user__meta">
+              <span class="user__name">{{ auth.displayName || 'Sesion' }}</span>
+              <span class="user__role">{{ roleLabel }}</span>
+            </span>
+            <span class="user__caret" :class="{ 'user__caret--up': menuOpen }">▾</span>
+          </button>
+          <div v-if="menuOpen" class="user__menu">
+            <button type="button" class="user__item" @click="logout">Cerrar sesion</button>
+          </div>
+        </div>
+
+        <div v-else class="who">
+          <p class="who__name">{{ auth.displayName || 'Sesion' }}</p>
+          <p class="who__role">{{ roleLabel }}</p>
+        </div>
       </div>
     </aside>
 
@@ -311,6 +345,104 @@ async function logout(): Promise<void> {
   border-color: var(--good-line);
 }
 
+.user {
+  position: relative;
+}
+
+.user__button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.user__button:hover {
+  background: var(--surface-3);
+}
+
+.user__avatar {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.user__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.user__name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user__role {
+  font-size: 0.64rem;
+  color: var(--muted);
+}
+
+.user__caret {
+  font-size: 0.6rem;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.user__caret--up {
+  transform: rotate(180deg);
+}
+
+.user__menu {
+  position: absolute;
+  bottom: calc(100% + 0.3rem);
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.25rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  z-index: 20;
+}
+
+.user__item {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.78rem;
+  padding: 0.45rem 0.5rem;
+  text-align: left;
+}
+
+.user__item:hover {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
 .state--error {
   color: var(--bad);
 }
@@ -326,6 +458,12 @@ async function logout(): Promise<void> {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
+}
+
+.seed__note {
+  font-size: 0.62rem;
+  color: var(--muted);
+  text-align: center;
 }
 
 .seed__select,

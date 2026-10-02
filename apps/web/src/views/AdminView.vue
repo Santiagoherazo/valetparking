@@ -10,13 +10,20 @@
 
 import { computed, onMounted, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import { BILLING_UNITS, SERVICE_TYPES } from '@valetparking/shared';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import {
   adminUsers,
+  createService,
   createWorkPoint,
+  listServices,
+  listUserWorkPoints,
   listWorkPoints,
+  setUserWorkPoints,
+  updateService,
   updateWorkPoint,
+  type ServiceRecord,
   type WorkPointOption,
 } from '@/core/operations';
 
@@ -24,7 +31,7 @@ const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run } = useOpsAction();
 
-type Tab = 'users' | 'points';
+type Tab = 'users' | 'services' | 'points';
 const tab = ref<Tab>('users');
 
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
@@ -95,6 +102,22 @@ async function removeAccount(id: string, email: string): Promise<void> {
   await run(() => adminUsers('delete', { user_id: id }), 'Cuenta eliminada');
 }
 
+/* ----------------------- Asignacion de puntos a usuarios ------------------- */
+
+const links = ref<Record<string, string[]>>({});
+
+async function loadAssignments(): Promise<void> {
+  const rows = await listUserWorkPoints();
+  const map: Record<string, string[]> = {};
+  for (const u of users.value) map[u.id] = [];
+  for (const r of rows) (map[r.userId] ??= []).push(r.workPointId);
+  links.value = map;
+}
+
+async function saveAssignments(userId: string): Promise<void> {
+  await run(() => setUserWorkPoints(userId, links.value[userId] ?? []), 'Puntos asignados');
+}
+
 /* ----------------------------- Puntos de trabajo --------------------------- */
 
 const points = ref<WorkPointOption[]>([]);
@@ -151,10 +174,72 @@ async function addPoint(): Promise<void> {
   }
 }
 
+/* ------------------------------- Servicios --------------------------------- */
+
+const services = ref<ServiceRecord[]>([]);
+const serviceBusy = ref(false);
+const serviceForm = reactive({
+  code: '',
+  name: '',
+  serviceType: SERVICE_TYPES[0] as string,
+  billingUnit: BILLING_UNITS[0] as string,
+  price: 0,
+  taxRate: 0.19,
+});
+
+async function loadServices(): Promise<void> {
+  serviceBusy.value = true;
+  try {
+    services.value = await listServices();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    serviceBusy.value = false;
+  }
+}
+
+async function addService(): Promise<void> {
+  if (!serviceForm.code.trim() || !serviceForm.name.trim()) return;
+  const ok = await run(
+    () =>
+      createService({
+        code: serviceForm.code,
+        name: serviceForm.name,
+        serviceType: serviceForm.serviceType,
+        billingUnit: serviceForm.billingUnit,
+        price: Number(serviceForm.price) || 0,
+        taxRate: Number(serviceForm.taxRate) || 0,
+      }),
+    'Servicio creado',
+  );
+  if (ok !== undefined) {
+    serviceForm.code = '';
+    serviceForm.name = '';
+    serviceForm.price = 0;
+    await loadServices();
+  }
+}
+
+async function saveService(s: ServiceRecord): Promise<void> {
+  await run(
+    () =>
+      updateService(s.id, {
+        name: s.name,
+        serviceType: s.serviceType,
+        billingUnit: s.billingUnit,
+        price: Number(s.price) || 0,
+        taxRate: Number(s.taxRate) || 0,
+        isActive: s.isActive,
+      }),
+    'Servicio guardado',
+  );
+  await loadServices();
+}
+
 onMounted(async () => {
   if (!store.live) return;
   pointForm.branchId = branches.value[0]?.id ?? '';
-  await loadPoints();
+  await Promise.all([loadPoints(), loadServices(), loadAssignments()]);
 });
 </script>
 
@@ -170,6 +255,14 @@ onMounted(async () => {
           @click="tab = 'users'"
         >
           Cuentas
+        </button>
+        <button
+          type="button"
+          class="tabs__btn"
+          :class="{ 'tabs__btn--on': tab === 'services' }"
+          @click="tab = 'services'"
+        >
+          Servicios
         </button>
         <button
           type="button"
@@ -275,6 +368,7 @@ onMounted(async () => {
                 <th>Rol</th>
                 <th>Sede</th>
                 <th>Estado</th>
+                <th>Puntos asignados</th>
                 <th />
               </tr>
             </thead>
@@ -285,6 +379,23 @@ onMounted(async () => {
                 <td>{{ u.role }}</td>
                 <td>{{ branchName(u.branchId) }}</td>
                 <td>{{ u.status }}</td>
+                <td>
+                  <template v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)">
+                    <div class="assign">
+                      <select v-model="links[u.id]" class="input" multiple size="3">
+                        <option v-for="p in points" :key="p.id" :value="p.id">{{ p.name }}</option>
+                      </select>
+                      <button
+                        class="btn btn--tiny"
+                        type="button"
+                        :disabled="busy"
+                        @click="saveAssignments(u.id)"
+                      >
+                        Guardar
+                      </button>
+                    </div>
+                  </template>
+                </td>
                 <td>
                   <button
                     class="btn btn--danger btn--tiny"
@@ -302,8 +413,98 @@ onMounted(async () => {
       </div>
     </template>
 
+    <!-- ------------------------------ Servicios ----------------------------- -->
+    <template v-else-if="tab === 'services'">
+      <div class="card">
+        <div class="card__head">
+          <h2>Catalogo de servicios</h2>
+          <p class="card__hint">Los servicios activos aparecen en el formulario del BANCO.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Codigo</th>
+                <th>Nombre</th>
+                <th>Tipo</th>
+                <th>Unidad</th>
+                <th>Precio</th>
+                <th>Activo</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in services" :key="s.id">
+                <td class="mono">{{ s.code }}</td>
+                <td><input v-model="s.name" class="input" type="text" /></td>
+                <td>
+                  <select v-model="s.serviceType" class="input">
+                    <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
+                  </select>
+                </td>
+                <td>
+                  <select v-model="s.billingUnit" class="input">
+                    <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
+                  </select>
+                </td>
+                <td><input v-model.number="s.price" class="input input--num" type="number" min="0" /></td>
+                <td><input v-model="s.isActive" type="checkbox" /></td>
+                <td>
+                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="saveService(s)">
+                    Guardar
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="!serviceBusy && services.length === 0">
+                <td colspan="7" class="empty">Sin servicios.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <h2>Nuevo servicio</h2>
+        </div>
+        <form class="form form-grid" @submit.prevent="addService">
+          <label class="field">
+            <span class="field__label">Codigo</span>
+            <input v-model="serviceForm.code" class="input" type="text" required />
+          </label>
+          <label class="field">
+            <span class="field__label">Nombre</span>
+            <input v-model="serviceForm.name" class="input" type="text" required />
+          </label>
+          <label class="field">
+            <span class="field__label">Tipo</span>
+            <select v-model="serviceForm.serviceType" class="input">
+              <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Unidad</span>
+            <select v-model="serviceForm.billingUnit" class="input">
+              <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Precio</span>
+            <input v-model.number="serviceForm.price" class="input" type="number" min="0" />
+          </label>
+          <label class="field">
+            <span class="field__label">IVA (0-1)</span>
+            <input v-model.number="serviceForm.taxRate" class="input" type="number" min="0" max="1" step="0.01" />
+          </label>
+          <div class="field field--action">
+            <button class="btn btn--primary" type="submit" :disabled="busy">Crear servicio</button>
+          </div>
+        </form>
+      </div>
+    </template>
+
     <!-- --------------------------- Puntos de trabajo ------------------------ -->
-    <template v-else>
+    <template v-else-if="tab === 'points'">
       <div class="card">
         <div class="card__head">
           <h2>Horarios de recepcion</h2>
@@ -435,6 +636,21 @@ onMounted(async () => {
 
 .input--time {
   width: 6.5rem;
+}
+
+.input--num {
+  width: 7rem;
+}
+
+.assign {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 9rem;
+}
+
+.assign select {
+  min-height: 3.2rem;
 }
 
 .pill {

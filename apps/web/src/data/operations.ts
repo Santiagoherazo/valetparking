@@ -247,6 +247,13 @@ function withinWindow(hhmm: string, start: string, end: string): boolean {
   return s <= e ? a >= s && a <= e : a >= s || a <= e;
 }
 
+/**
+ * La ventana de recepcion por punto queda desactivada por ahora (el horario lo
+ * fija el administrador pero no bloquea la operacion). Poner en `true` para
+ * volver a exigir el horario.
+ */
+const ENFORCE_INTAKE_WINDOW = false;
+
 export async function listWorkPoints(branchId?: string | null): Promise<WorkPointOption[]> {
   let query = requireSupabase()
     .from('work_points')
@@ -268,7 +275,9 @@ export async function listWorkPoints(branchId?: string | null): Promise<WorkPoin
       isActive: Boolean(w.is_active),
       receiveStart,
       receiveEnd,
-      acceptsIntake: Boolean(w.is_active) && withinWindow(clock, receiveStart, receiveEnd),
+      acceptsIntake:
+        Boolean(w.is_active) &&
+        (!ENFORCE_INTAKE_WINDOW || withinWindow(clock, receiveStart, receiveEnd)),
     };
   });
 }
@@ -399,6 +408,7 @@ export interface CreateOrderInput {
   userId: string;
   vehicleId: string;
   workPointId?: string | null;
+  receivedBy?: string | null;
   couponId?: string | null;
   source?: OrderSource;
   items: CreateOrderItemInput[];
@@ -421,6 +431,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder
       user_id: input.userId,
       vehicle_id: input.vehicleId,
       work_point_id: input.workPointId ?? null,
+      received_by: input.receivedBy ?? null,
       coupon_id: input.couponId ?? null,
       status: 'PENDING',
       source: input.source ?? 'WALK_IN',
@@ -677,4 +688,206 @@ export async function createDamageClaim(input: CreateDamageClaimInput): Promise<
     .select('id')
     .single();
   return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el reclamo').id;
+}
+
+/* ----------------------- Medios de la orden (Storage) ---------------------- */
+
+export type MediaKind = 'VALUABLE' | 'VEHICLE' | 'SIGNATURE';
+export type MediaType = 'PHOTO' | 'VIDEO';
+
+const MEDIA_BUCKET = 'media';
+
+export interface OrderMediaItem {
+  id: string;
+  kind: MediaKind;
+  mediaType: MediaType;
+  url: string;
+  description: string | null;
+  createdAt: string;
+}
+
+function detectMediaType(file: File): MediaType {
+  if (file.type.startsWith('video/')) return 'VIDEO';
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return ['mp4', 'mov', 'webm', 'avi', 'mkv'].includes(ext) ? 'VIDEO' : 'PHOTO';
+}
+
+export interface UploadOrderMediaInput {
+  orderId: string;
+  file: File;
+  kind: MediaKind;
+  mediaType?: MediaType;
+  description?: string | null;
+  inspectionId?: string | null;
+}
+
+export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<string> {
+  const client = requireSupabase();
+  const mediaType = input.mediaType ?? detectMediaType(input.file);
+  const fallbackExt = mediaType === 'VIDEO' ? 'mp4' : 'jpg';
+  const ext = input.file.name.split('.').pop()?.toLowerCase() || fallbackExt;
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const path = `${input.orderId}/${input.kind.toLowerCase()}/${token}.${ext}`;
+
+  const upload = await client.storage.from(MEDIA_BUCKET).upload(path, input.file, {
+    cacheControl: '3600',
+    upsert: false,
+    contentType: input.file.type || undefined,
+  });
+  if (upload.error) throw new Error(upload.error.message);
+
+  const url = client.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
+  const { error } = await client.from('order_media').insert({
+    order_id: input.orderId,
+    inspection_id: input.inspectionId ?? null,
+    kind: input.kind,
+    media_type: mediaType,
+    storage_path: path,
+    description: input.description ?? null,
+  });
+  if (error) throw new Error(describeError(error));
+  return url;
+}
+
+/** Guarda la firma (data URL del canvas) como PNG en Storage. */
+export async function saveSignature(orderId: string, dataUrl: string): Promise<string> {
+  const blob = await (await fetch(dataUrl)).blob();
+  const file = new File([blob], `firma-${Date.now()}.png`, { type: 'image/png' });
+  return uploadOrderMedia({ orderId, file, kind: 'SIGNATURE', mediaType: 'PHOTO' });
+}
+
+export async function listOrderMedia(orderId: string): Promise<OrderMediaItem[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('order_media')
+    .select('id, kind, media_type, storage_path, description, created_at')
+    .eq('order_id', orderId)
+    .order('created_at', { ascending: true });
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((m) => ({
+    id: m.id as string,
+    kind: m.kind as MediaKind,
+    mediaType: m.media_type as MediaType,
+    url: client.storage.from(MEDIA_BUCKET).getPublicUrl(m.storage_path as string).data.publicUrl,
+    description: (m.description as string | null) ?? null,
+    createdAt: m.created_at as string,
+  }));
+}
+
+/* ------------------------------- Servicios --------------------------------- */
+
+export interface ServiceRecord {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  serviceType: string;
+  billingUnit: string;
+  price: number;
+  taxRate: number;
+  isActive: boolean;
+}
+
+export async function listServices(): Promise<ServiceRecord[]> {
+  const { data, error } = await requireSupabase()
+    .from('services')
+    .select('id, code, name, description, service_type, billing_unit, price, tax_rate, is_active')
+    .order('service_type', { ascending: true })
+    .order('name', { ascending: true });
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((s) => ({
+    id: s.id as string,
+    code: s.code as string,
+    name: s.name as string,
+    description: (s.description as string | null) ?? null,
+    serviceType: s.service_type as string,
+    billingUnit: s.billing_unit as string,
+    price: Number(s.price ?? 0),
+    taxRate: Number(s.tax_rate ?? 0),
+    isActive: Boolean(s.is_active),
+  }));
+}
+
+export interface ServiceInput {
+  code: string;
+  name: string;
+  description?: string | null;
+  serviceType: string;
+  billingUnit: string;
+  price: number;
+  taxRate?: number;
+  isActive?: boolean;
+}
+
+export async function createService(input: ServiceInput): Promise<string> {
+  const result = await requireSupabase()
+    .from('services')
+    .insert({
+      code: input.code.trim().toUpperCase(),
+      name: input.name.trim(),
+      description: input.description ?? null,
+      service_type: input.serviceType,
+      billing_unit: input.billingUnit,
+      price: input.price,
+      tax_rate: input.taxRate ?? 0.19,
+      is_active: input.isActive ?? true,
+    })
+    .select('id')
+    .single();
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el servicio').id;
+}
+
+export interface ServicePatch {
+  name?: string;
+  description?: string | null;
+  serviceType?: string;
+  billingUnit?: string;
+  price?: number;
+  taxRate?: number;
+  isActive?: boolean;
+}
+
+export async function updateService(id: string, patch: ServicePatch): Promise<void> {
+  const row: Record<string, unknown> = {};
+  if (patch.name !== undefined) row.name = patch.name.trim();
+  if (patch.description !== undefined) row.description = patch.description;
+  if (patch.serviceType !== undefined) row.service_type = patch.serviceType;
+  if (patch.billingUnit !== undefined) row.billing_unit = patch.billingUnit;
+  if (patch.price !== undefined) row.price = patch.price;
+  if (patch.taxRate !== undefined) row.tax_rate = patch.taxRate;
+  if (patch.isActive !== undefined) row.is_active = patch.isActive;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await requireSupabase().from('services').update(row).eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+/* ------------------------ Asignacion de puntos de trabajo ------------------ */
+
+export interface UserWorkPointLink {
+  userId: string;
+  workPointId: string;
+}
+
+export async function listUserWorkPoints(): Promise<UserWorkPointLink[]> {
+  const { data, error } = await requireSupabase()
+    .from('user_work_points')
+    .select('user_id, work_point_id');
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((r) => ({
+    userId: r.user_id as string,
+    workPointId: r.work_point_id as string,
+  }));
+}
+
+export async function setUserWorkPoints(userId: string, workPointIds: string[]): Promise<void> {
+  const client = requireSupabase();
+  const removed = await client.from('user_work_points').delete().eq('user_id', userId);
+  if (removed.error) throw new Error(describeError(removed.error));
+  if (workPointIds.length === 0) return;
+  const rows = workPointIds.map((workPointId) => ({
+    user_id: userId,
+    work_point_id: workPointId,
+  }));
+  const inserted = await client.from('user_work_points').insert(rows);
+  if (inserted.error) throw new Error(describeError(inserted.error));
 }
