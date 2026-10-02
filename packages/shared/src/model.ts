@@ -1,0 +1,396 @@
+/**
+ * Metadata del modelo de datos: las 18 tablas de la seccion 3 del documento.
+ *
+ * `state` distingue tablas existentes que el documento propone ajustar
+ * (AJUSTADA) de las 7 tablas nuevas (NUEVA).
+ */
+
+export type TableState = 'AJUSTADA' | 'NUEVA';
+
+export interface TableMeta {
+  readonly name: string;
+  readonly state: TableState;
+  readonly purpose: string;
+  /** Columnas clave, en el orden del diccionario de datos del documento. */
+  readonly columns: readonly string[];
+  /** Restricciones declaradas en el documento. */
+  readonly constraints: readonly string[];
+  /** Indices sugeridos en la seccion 5. */
+  readonly indexes: readonly string[];
+}
+
+export const TABLES = {
+  roles: {
+    name: 'roles',
+    state: 'NUEVA',
+    purpose: 'Catalogo de roles. Reemplaza el enum/role_id suelto de users.',
+    columns: ['id', 'code', 'name', 'is_active', 'created_at', 'updated_at'],
+    constraints: ['code UNIQUE'],
+    indexes: [],
+  },
+  branches: {
+    name: 'branches',
+    state: 'NUEVA',
+    purpose: 'Sedes / parqueaderos. Habilita KPIs por sede y operacion multi-sucursal.',
+    columns: [
+      'id',
+      'code',
+      'name',
+      'city',
+      'address',
+      'total_capacity',
+      'timezone',
+      'is_active',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['code UNIQUE'],
+    indexes: [],
+  },
+  users: {
+    name: 'users',
+    state: 'AJUSTADA',
+    purpose: 'Personas: clientes, staff y administradores. 1:1 con auth.users.',
+    columns: [
+      'id',
+      'role_id',
+      'branch_id',
+      'name',
+      'last_name',
+      'document_type',
+      'document_number',
+      'email',
+      'phone',
+      'password_hash',
+      'status',
+      'last_login_at',
+      'created_at',
+      'updated_at',
+      'deleted_at',
+    ],
+    constraints: ['email UNIQUE', 'UNIQUE(document_type, document_number)'],
+    indexes: [],
+  },
+  vehicles: {
+    name: 'vehicles',
+    state: 'AJUSTADA',
+    purpose: 'Vehiculos de los clientes.',
+    columns: [
+      'id',
+      'user_id',
+      'plate',
+      'brand',
+      'model',
+      'year',
+      'color',
+      'vehicle_type',
+      'status',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['plate UNIQUE'],
+    indexes: ['vehicles(user_id)'],
+  },
+  services: {
+    name: 'services',
+    state: 'AJUSTADA',
+    purpose: 'Catalogo dinamico de servicios.',
+    columns: [
+      'id',
+      'code',
+      'name',
+      'description',
+      'service_type',
+      'billing_unit',
+      'price',
+      'tax_rate',
+      'is_active',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['code UNIQUE'],
+    indexes: [],
+  },
+  service_rates: {
+    name: 'service_rates',
+    state: 'NUEVA',
+    purpose: 'Tarifas por vehiculo/vigencia. Evita sobrescribir services.price.',
+    columns: [
+      'id',
+      'service_id',
+      'branch_id',
+      'vehicle_type',
+      'price',
+      'valid_from',
+      'valid_to',
+      'created_at',
+    ],
+    constraints: [],
+    indexes: ['service_rates(service_id, valid_from)'],
+  },
+  coupons: {
+    name: 'coupons',
+    state: 'NUEVA',
+    purpose: 'Descuentos y promociones.',
+    columns: [
+      'id',
+      'code',
+      'type',
+      'value',
+      'valid_from',
+      'valid_to',
+      'max_uses',
+      'is_active',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['code UNIQUE'],
+    indexes: [],
+  },
+  orders: {
+    name: 'orders',
+    state: 'AJUSTADA',
+    purpose: 'Operacion comercial completa del cliente.',
+    columns: [
+      'id',
+      'order_number',
+      'branch_id',
+      'user_id',
+      'vehicle_id',
+      'coupon_id',
+      'status',
+      'source',
+      'subtotal',
+      'discount',
+      'tax',
+      'total',
+      'cancel_reason',
+      'requested_at',
+      'completed_at',
+      'cancelled_at',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['order_number UNIQUE'],
+    indexes: [
+      'orders(user_id, created_at)',
+      'orders(branch_id, status, created_at)',
+      'orders(status)',
+    ],
+  },
+  order_status_history: {
+    name: 'order_status_history',
+    state: 'NUEVA',
+    purpose: 'Bitacora de cambios de estado. Base para medir tiempos de ciclo.',
+    columns: ['id', 'order_id', 'from_status', 'to_status', 'changed_by', 'changed_at'],
+    constraints: [],
+    indexes: ['order_status_history(order_id, changed_at)'],
+  },
+  order_items: {
+    name: 'order_items',
+    state: 'AJUSTADA',
+    purpose: 'Servicios contratados dentro de una orden. Conserva precio historico.',
+    columns: [
+      'id',
+      'order_id',
+      'service_id',
+      'quantity',
+      'unit_price',
+      'discount',
+      'subtotal',
+      'status',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['UNIQUE(order_id, service_id)'],
+    indexes: ['order_items(order_id)', 'order_items(service_id)'],
+  },
+  parking_spaces: {
+    name: 'parking_spaces',
+    state: 'AJUSTADA',
+    purpose: 'Espacios fisicos del parqueadero.',
+    columns: [
+      'id',
+      'branch_id',
+      'code',
+      'zone',
+      'floor',
+      'space_type',
+      'status',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['UNIQUE(branch_id, code)'],
+    indexes: ['parking_spaces(status)', 'parking_spaces(branch_id, space_type)'],
+  },
+  parking_operations: {
+    name: 'parking_operations',
+    state: 'AJUSTADA',
+    purpose: 'Operacion fisica de parqueo (entrada, permanencia, salida).',
+    columns: [
+      'id',
+      'order_item_id',
+      'parking_space_id',
+      'vehicle_id',
+      'ticket_code',
+      'entry_at',
+      'parked_at',
+      'exit_requested_at',
+      'ready_at',
+      'exit_at',
+      'billed_minutes',
+      'status',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: ['order_item_id UNIQUE (1:1 con order_items)'],
+    indexes: [
+      'parking_operations(parking_space_id, status)',
+      'parking_operations(order_item_id)',
+      'parking_operations(entry_at)',
+      'parking_operations(exit_at)',
+    ],
+  },
+  service_assignments: {
+    name: 'service_assignments',
+    state: 'AJUSTADA',
+    purpose: 'Asignacion de un servicio a un empleado. Un order_item puede tener varias.',
+    columns: [
+      'id',
+      'order_item_id',
+      'staff_id',
+      'assignment_role',
+      'status',
+      'assigned_at',
+      'accepted_at',
+      'started_at',
+      'finished_at',
+      'reject_reason',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: [],
+    indexes: [
+      'service_assignments(staff_id, status)',
+      'service_assignments(order_item_id)',
+    ],
+  },
+  vehicle_inspections: {
+    name: 'vehicle_inspections',
+    state: 'AJUSTADA',
+    purpose: 'Inspeccion fisica al recibir y entregar el vehiculo.',
+    columns: [
+      'id',
+      'order_id',
+      'vehicle_id',
+      'inspected_by',
+      'inspection_type',
+      'mileage',
+      'fuel_level',
+      'has_damage',
+      'customer_signed',
+      'observations',
+      'created_at',
+    ],
+    constraints: [],
+    indexes: ['vehicle_inspections(order_id, inspection_type)', 'vehicle_inspections(vehicle_id)'],
+  },
+  vehicle_inspection_photos: {
+    name: 'vehicle_inspection_photos',
+    state: 'AJUSTADA',
+    purpose: 'Evidencia fotografica de cada inspeccion.',
+    columns: ['id', 'inspection_id', 'photo_type', 'photo_url', 'created_at'],
+    constraints: [],
+    indexes: ['vehicle_inspection_photos(inspection_id)'],
+  },
+  damage_claims: {
+    name: 'damage_claims',
+    state: 'NUEVA',
+    purpose: 'Reclamos por danos. Permite medir costo de siniestralidad.',
+    columns: [
+      'id',
+      'order_id',
+      'entry_inspection_id',
+      'exit_inspection_id',
+      'description',
+      'estimated_cost',
+      'paid_cost',
+      'status',
+      'opened_at',
+      'resolved_at',
+      'created_at',
+      'updated_at',
+    ],
+    constraints: [],
+    indexes: ['damage_claims(order_id)', 'damage_claims(status)'],
+  },
+  payments: {
+    name: 'payments',
+    state: 'AJUSTADA',
+    purpose: 'Transacciones financieras. Relacion 1:N con orders.',
+    columns: [
+      'id',
+      'order_id',
+      'amount',
+      'method',
+      'status',
+      'reference',
+      'refunded_amount',
+      'created_by',
+      'paid_at',
+      'refunded_at',
+      'created_at',
+    ],
+    constraints: ['reference UNIQUE'],
+    indexes: ['payments(order_id)', 'payments(status, paid_at)'],
+  },
+  ratings: {
+    name: 'ratings',
+    state: 'NUEVA',
+    purpose: 'Satisfaccion del cliente por orden y por empleado.',
+    columns: ['id', 'order_id', 'user_id', 'staff_id', 'score', 'nps', 'comment', 'created_at'],
+    constraints: ['order_id UNIQUE'],
+    indexes: ['ratings(staff_id)', 'ratings(created_at)'],
+  },
+} as const satisfies Record<string, TableMeta>;
+
+export type TableName = keyof typeof TABLES;
+
+export const TABLE_NAMES = Object.keys(TABLES) as TableName[];
+export const NEW_TABLES = TABLE_NAMES.filter((t) => TABLES[t].state === 'NUEVA');
+export const ADJUSTED_TABLES = TABLE_NAMES.filter((t) => TABLES[t].state === 'AJUSTADA');
+
+/* -------------------------------------------------------------------------- */
+/* Relaciones (seccion 3.2)                                                    */
+/* -------------------------------------------------------------------------- */
+
+export interface RelationMeta {
+  readonly from: string;
+  readonly to: string;
+  readonly cardinality: '1:1' | '1:N';
+  readonly description: string;
+}
+
+export const RELATIONS = [
+  { from: 'roles', to: 'users', cardinality: '1:N', description: 'Un rol lo tienen muchos usuarios' },
+  { from: 'branches', to: 'parking_spaces', cardinality: '1:N', description: 'Una sede tiene muchos espacios' },
+  { from: 'branches', to: 'orders', cardinality: '1:N', description: 'Una sede atiende muchas ordenes' },
+  { from: 'users', to: 'vehicles', cardinality: '1:N', description: 'Un cliente registra varios vehiculos' },
+  { from: 'users', to: 'orders', cardinality: '1:N', description: 'Un cliente genera muchas ordenes' },
+  { from: 'vehicles', to: 'orders', cardinality: '1:N', description: 'Un vehiculo aparece en muchas ordenes' },
+  { from: 'coupons', to: 'orders', cardinality: '1:N', description: 'Un cupon se aplica en varias ordenes' },
+  { from: 'orders', to: 'order_items', cardinality: '1:N', description: 'Una orden contiene varios servicios' },
+  { from: 'services', to: 'order_items', cardinality: '1:N', description: 'Un servicio se contrata muchas veces' },
+  { from: 'services', to: 'service_rates', cardinality: '1:N', description: 'Un servicio tiene historico de tarifas' },
+  { from: 'orders', to: 'order_status_history', cardinality: '1:N', description: 'Cada cambio de estado queda registrado' },
+  { from: 'orders', to: 'payments', cardinality: '1:N', description: 'Una orden puede tener varios pagos' },
+  { from: 'orders', to: 'vehicle_inspections', cardinality: '1:N', description: 'Normalmente 2 por orden: ENTRY y EXIT' },
+  { from: 'vehicles', to: 'vehicle_inspections', cardinality: '1:N', description: 'Historial de inspecciones de un vehiculo' },
+  { from: 'vehicle_inspections', to: 'vehicle_inspection_photos', cardinality: '1:N', description: 'Cada inspeccion tiene varias fotos' },
+  { from: 'orders', to: 'damage_claims', cardinality: '1:N', description: 'Una orden puede generar reclamos' },
+  { from: 'orders', to: 'ratings', cardinality: '1:1', description: 'Una calificacion por orden' },
+  { from: 'order_items', to: 'parking_operations', cardinality: '1:1', description: 'Solo los items de tipo PARKING' },
+  { from: 'parking_spaces', to: 'parking_operations', cardinality: '1:N', description: 'Un espacio se usa muchas veces' },
+  { from: 'order_items', to: 'service_assignments', cardinality: '1:N', description: 'Un item puede tener varios empleados' },
+  { from: 'users', to: 'service_assignments', cardinality: '1:N', description: 'Un empleado atiende muchos servicios' },
+] as const satisfies readonly RelationMeta[];

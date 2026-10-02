@@ -1,0 +1,39 @@
+{
+  "name": "@valetparking/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SPA de operacion y tableros del sistema de Parking & Valet",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --build --force && vite build",
+    "build:only": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --build --force",
+    "validate:data": "esbuild scripts/validate-data.ts --bundle --platform=node --format=esm --target=node22 --alias:@valetparking/shared=../../packages/shared/src/index.ts --alias:@=./src --outfile=node_modules/.tmp/validate-data.mjs --log-level=warning && node node_modules/.tmp/validate-data.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.47.10",
+    "@valetparking/shared": "*",
+    "echarts": "^5.6.0",
+    "pinia": "^3.0.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^22.10.5",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/eslint-config-typescript": "^14.2.0",
+    "@vue/tsconfig": "^0.7.0",
+    "eslint": "^9.18.0",
+    "eslint-config-prettier": "^10.0.1",
+    "eslint-plugin-prettier": "^5.2.1",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "vue-tsc": "^2.2.0"
+  }
+}

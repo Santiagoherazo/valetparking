@@ -1,0 +1,31 @@
+{
+  "name": "valetparking",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema de Parking & Valet - monorepo Vue 3 + NestJS + Supabase",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "build:shared": "npm run build -w @valetparking/shared",
+    "build:web": "npm run build -w @valetparking/web",
+    "build": "npm run build:shared && npm run build:web",
+    "dev": "npm run dev -w @valetparking/web",
+    "lint": "npm run lint -w @valetparking/web",
+    "typecheck": "npm run typecheck -w @valetparking/shared && npm run typecheck -w @valetparking/web",
+    "validate:data": "npm run validate:data -w @valetparking/web",
+    "seed": "node scripts/seed-supabase.mjs",
+    "verify": "npm run typecheck && npm run build && npm run validate:data",
+    "build:api": "npm run build -w @valetparking/api",
+    "dev:api": "npm run start:dev -w @valetparking/api"
+  },
+  "devDependencies": {
+    "npm-run-all": "^4.1.5",
+    "typescript": "^5.7.3"
+  }
+}
