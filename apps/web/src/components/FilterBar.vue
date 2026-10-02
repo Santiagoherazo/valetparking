@@ -154,7 +154,7 @@ function onTo(value: string): void {
 
 .filters__segment--active {
   background: var(--accent);
-  color: #0b0d12;
+  color: var(--on-accent);
   font-weight: 600;
 }
 

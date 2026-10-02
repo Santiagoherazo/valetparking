@@ -16,6 +16,7 @@ import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { time, dateLong } from '@/lib/format';
+import logo from '@/assets/logo-cars-parking.png';
 
 const store = useDataStore();
 const auth = useAuthStore();
@@ -109,7 +110,7 @@ async function logout(): Promise<void> {
   <div v-else class="shell">
     <aside class="shell__side">
       <div class="brand">
-        <span class="brand__mark">V</span>
+        <img class="brand__mark" :src="logo" alt="Cars Parking" />
         <div>
           <p class="brand__name">ValetParking</p>
           <p class="brand__sub">Panel de operacion</p>
@@ -209,12 +210,9 @@ async function logout(): Promise<void> {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #0b0d12;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  font-size: 1rem;
+  background: #f4f5f7;
+  padding: 3px;
+  object-fit: contain;
   flex: none;
 }
 

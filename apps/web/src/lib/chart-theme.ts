@@ -8,16 +8,16 @@
 import type { EChartsOption } from 'echarts';
 
 export const CHART = {
-  text: '#aeb7c8',
-  muted: '#6f7a90',
-  grid: '#262c3a',
-  surface: '#12151d',
-  accent: '#5ac8fa',
-  good: '#46d39a',
-  warn: '#f2c14e',
-  bad: '#ff6b6b',
-  info: '#7c8cff',
-  series: ['#5ac8fa', '#7c8cff', '#46d39a', '#f2c14e', '#ff6b6b', '#b388ff', '#4dd0c1', '#ff9f6b'],
+  text: '#b3bac7',
+  muted: '#79839a',
+  grid: '#2b313d',
+  surface: '#14171d',
+  accent: '#e1251b',
+  good: '#35c98c',
+  warn: '#f2b134',
+  bad: '#ff5d6c',
+  info: '#4f8dff',
+  series: ['#e1251b', '#4f8dff', '#35c98c', '#f2b134', '#a06bff', '#22c1c3', '#ff8fb1', '#8ab4ff'],
 } as const;
 
 const TOOLTIP = {

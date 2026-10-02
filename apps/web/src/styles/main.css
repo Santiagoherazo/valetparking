@@ -9,35 +9,39 @@
 :root {
   color-scheme: dark;
 
-  --bg: #0b0d12;
-  --surface: #12151d;
-  --surface-2: #171b25;
-  --surface-3: #1e2331;
-  --border: #262c3a;
-  --border-strong: #38415466;
+  /* Superficies: carbon neutro calido, sin negro puro (menos fatiga visual). */
+  --bg: #0d0f13;
+  --surface: #14171d;
+  --surface-2: #1a1e26;
+  --surface-3: #232833;
+  --border: #2b313d;
+  --border-strong: #3a414f88;
 
-  --text: #e8ecf4;
-  --text-2: #aeb7c8;
-  --muted: #6f7a90;
+  --text: #e9ecf2;
+  --text-2: #b3bac7;
+  --muted: #79839a;
 
-  --accent: #5ac8fa;
-  --accent-soft: #5ac8fa1f;
+  /* Rojo de marca (tomado del logo Cars Parking). */
+  --accent: #e1251b;
+  --accent-soft: #e1251b22;
+  --accent-line: #e1251b55;
+  --on-accent: #ffffff;
 
-  --good: #46d39a;
-  --good-soft: #46d39a1a;
-  --good-line: #46d39a44;
+  --good: #35c98c;
+  --good-soft: #35c98c1f;
+  --good-line: #35c98c44;
 
-  --warn: #f2c14e;
-  --warn-soft: #f2c14e1a;
-  --warn-line: #f2c14e44;
+  --warn: #f2b134;
+  --warn-soft: #f2b1341f;
+  --warn-line: #f2b13444;
 
-  --bad: #ff6b6b;
-  --bad-soft: #ff6b6b1a;
-  --bad-line: #ff6b6b44;
+  --bad: #ff5d6c;
+  --bad-soft: #ff5d6c1f;
+  --bad-line: #ff5d6c44;
 
-  --info: #7c8cff;
-  --info-soft: #7c8cff1a;
-  --info-line: #7c8cff44;
+  --info: #4f8dff;
+  --info-soft: #4f8dff1f;
+  --info-line: #4f8dff44;
 
   --radius: 10px;
   --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
@@ -298,7 +302,7 @@ textarea.input {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0b0d12;
+  color: var(--on-accent);
   font-weight: 600;
 }
 

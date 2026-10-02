@@ -6,6 +6,7 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import logo from '@/assets/logo-cars-parking.png';
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -23,7 +24,7 @@ async function submit(): Promise<void> {
   <div class="auth">
     <form class="auth__card" @submit.prevent="submit">
       <div class="auth__brand">
-        <span class="auth__mark">V</span>
+        <img class="auth__mark" :src="logo" alt="Cars Parking" />
         <div>
           <p class="auth__name">ValetParking</p>
           <p class="auth__sub">Inicia sesion para operar</p>
@@ -91,11 +92,10 @@ async function submit(): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #0b0d12;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
+  background: #f4f5f7;
+  padding: 3px;
+  object-fit: contain;
+  flex: none;
 }
 
 .auth__name {
@@ -146,7 +146,7 @@ async function submit(): Promise<void> {
 
 .auth__submit {
   background: var(--accent);
-  color: #0b0d12;
+  color: var(--on-accent);
   border: 0;
   border-radius: 6px;
   padding: 0.55rem;
