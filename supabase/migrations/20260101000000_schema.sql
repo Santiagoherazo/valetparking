@@ -434,7 +434,7 @@ create table damage_claims (
   resolved_at         timestamptz,
   created_at          timestamptz         not null default now(),
   updated_at          timestamptz         not null default now(),
-  constraint damage_claims_resolved check (status = 'PAID' implies resolved_at is not null)
+  constraint damage_claims_resolved check (status <> 'PAID' or resolved_at is not null)
 );
 
 comment on table damage_claims is 'Reclamos por danos. Permite medir costo de siniestralidad.';

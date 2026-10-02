@@ -438,8 +438,8 @@ async function main() {
       const completedAt = iso(daysAgo, Math.min(23, new Date(createdAt).getHours() + randInt(1, 4)), randInt(0, 59));
       const svcCode = pick(parkingServices);
       const base = SERVICES.find((s) => s.code === svcCode).price;
-      const services = [{ id: services[svcCode], unit_price: base, quantity: randInt(1, 3) }];
-      if (rng() < 0.35) services.push({ id: services.VALET_PARK, unit_price: SERVICES.find((s) => s.code === 'VALET_PARK').price, quantity: 1 });
+      const orderServices = [{ id: services[svcCode], unit_price: base, quantity: randInt(1, 3) }];
+      if (rng() < 0.35) orderServices.push({ id: services.VALET_PARK, unit_price: SERVICES.find((s) => s.code === 'VALET_PARK').price, quantity: 1 });
 
       const order = await createOrderShell({
         branchId: rng() < 0.7 ? branches.NORTE : branches.CENTRO,
@@ -447,7 +447,7 @@ async function main() {
         vehicleId: client.vehicleId,
         createdAt,
         source: pick(['APP', 'WEB', 'WALK_IN']),
-        services,
+        services: orderServices,
       });
       await completeOrder({
         orderId: order.id,
