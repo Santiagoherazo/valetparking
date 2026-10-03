@@ -2,16 +2,13 @@
 /**
  * Estacion de trabajo del BANCO.
  *
- * Dos pasos:
- *   1. Registrar el ingreso: datos del cliente, placa, servicio, objetos de
- *      valor (foto/video + descripcion) y evidencia visual. La orden queda
- *      PENDING (pendiente por recibir).
- *   2. Recibir: en la tabla de pendientes se pulsa "Recibir", se abre el popup
- *      de firma y se elige quien recibe ("recibe otro"). La orden pasa a
- *      IN_PROGRESS y se emite el recibo.
+ * Flujo unico: se recibe el vehiculo en un solo formulario. Se registran los
+ * datos del cliente, la placa, el servicio, los objetos de valor (foto/video),
+ * la evidencia visual del vehiculo (video directo + foto opcional) y la firma
+ * del cliente. Al confirmar, la orden nace recibida (IN_PROGRESS) con su recibo.
  *
- * El punto de trabajo lo asigna el administrador; aqui solo se muestra. No se
- * piden documento, tipo de vehiculo, kilometraje ni nivel de combustible.
+ * La estacion la asigna el administrador; aqui solo se muestra. No se piden
+ * documento, tipo de vehiculo, kilometraje ni nivel de combustible.
  */
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
@@ -19,7 +16,7 @@ import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import SignatureModal from '@/components/SignatureModal.vue';
+import SignaturePad from '@/components/SignaturePad.vue';
 import {
   createCustomer,
   createInspection,
@@ -29,8 +26,8 @@ import {
   findVehicleByPlate,
   listServiceOptions,
   listStaffOptions,
-  listUserWorkPoints,
-  listWorkPoints,
+  listUserStations,
+  listStations,
   saveSignature,
   setOrderReceivedBy,
   setOrderStatus,
@@ -38,9 +35,8 @@ import {
   type MediaType,
   type ServiceOption,
   type StaffOption,
-  type WorkPointOption,
+  type StationOption,
 } from '@/core/operations';
-import type { DemoOrder } from '@/data/types';
 import { dateTime, money } from '@/lib/format';
 
 const auth = useAuthStore();
@@ -50,17 +46,16 @@ const { busy, error, notice, run, clear } = useOpsAction();
 
 const services = ref<ServiceOption[]>([]);
 const staff = ref<StaffOption[]>([]);
-const workPoints = ref<WorkPointOption[]>([]);
-const assignedPoint = ref<WorkPointOption | null>(null);
-const pointId = computed(() => assignedPoint.value?.id ?? null);
+const stations = ref<StationOption[]>([]);
+const assignedStation = ref<StationOption | null>(null);
+const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
-const branchId = computed(() => auth.profile?.branchId ?? assignedPoint.value?.branchId ?? null);
+const branchId = computed(() => auth.profile?.branchId ?? assignedStation.value?.branchId ?? null);
 const branchName = computed(
   () => dataset.value.branches.find((b) => b.id === branchId.value)?.name ?? 'Todas las sedes',
 );
 
 const form = reactive({
-  // Orden pedido: nombre, apellido, celular, placa.
   name: '',
   lastName: '',
   phone: '',
@@ -73,7 +68,15 @@ const form = reactive({
   observations: '',
 });
 
+const receiverId = ref('');
+
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
+
+const otherStaff = computed(() =>
+  staff.value
+    .filter((s) => s.id !== auth.profile?.id)
+    .map((s) => ({ id: s.id, name: s.name, lastName: s.lastName, role: s.role })),
+);
 
 /* ------------------------------ Objetos de valor --------------------------- */
 
@@ -118,10 +121,28 @@ function onMediaChange(draft: MediaDraft, event: Event): void {
 
 /* --------------------- Evidencia visual del vehiculo ----------------------- */
 
+interface SignaturePadExposed {
+  signed: boolean;
+  toDataUrl: () => string | null;
+  clear: () => void;
+}
+
+const signaturePad = ref<SignaturePadExposed | null>(null);
 const vehicleMedia = ref<MediaDraft[]>([]);
 
-function addVehicleMedia(): void {
-  vehicleMedia.value.push(newDraft());
+/** El video abre la camara directo; la foto es para enfocar algo puntual. */
+function captureVehicleMedia(event: Event, kind: 'PHOTO' | 'VIDEO'): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0] ?? null;
+  input.value = '';
+  if (!file) return;
+  vehicleMedia.value.push({
+    id: seq++,
+    description: '',
+    mediaType: kind,
+    file,
+    previewUrl: URL.createObjectURL(file),
+  });
 }
 
 function removeVehicleMedia(id: number): void {
@@ -134,14 +155,17 @@ function removeVehicleMedia(id: number): void {
 
 onMounted(async () => {
   try {
-    [services.value, workPoints.value, staff.value] = await Promise.all([
+    [services.value, stations.value, staff.value] = await Promise.all([
       listServiceOptions(),
-      listWorkPoints(branchId.value),
+      listStations(branchId.value),
       listStaffOptions(auth.profile?.branchId ?? null),
     ]);
-    const links = await listUserWorkPoints();
+    const links = await listUserStations();
     const mine = links.find((l) => l.userId === auth.profile?.id);
-    assignedPoint.value = mine ? workPoints.value.find((w) => w.id === mine.workPointId) ?? null : null;
+    assignedStation.value = mine
+      ? stations.value.find((w) => w.id === mine.stationId) ?? null
+      : null;
+    receiverId.value = auth.profile?.id ?? '';
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
   } catch (cause) {
@@ -168,6 +192,11 @@ function resetForm(): void {
   hasValuables.value = false;
   valuables.value = [];
   vehicleMedia.value = [];
+  signaturePad.value?.clear();
+}
+
+function clearMessages(): void {
+  clear();
 }
 
 async function lookup(): Promise<void> {
@@ -182,9 +211,30 @@ async function lookup(): Promise<void> {
   }
 }
 
-/* ------------------------------ 1. Registrar ------------------------------- */
+/* ------------------------------- Recepcion -------------------------------- */
 
-async function register(): Promise<void> {
+interface Receipt {
+  orderNumber: string;
+  orderId: string;
+  client: string;
+  phone: string;
+  plate: string;
+  service: string;
+  total: number;
+  station: string;
+  receiver: string;
+  receivedAt: string;
+  signed: boolean;
+}
+const receipt = ref<Receipt | null>(null);
+
+function receiverName(receiver: string | null): string {
+  if (!receiver || receiver === auth.profile?.id) return auth.displayName || 'Yo';
+  const person = dataset.value.users.find((u) => u.id === receiver);
+  return person ? `${person.name} ${person.lastName}`.trim() : 'Otra persona';
+}
+
+async function receive(): Promise<void> {
   if (!form.name.trim() || !form.phone.trim() || !form.plate.trim()) {
     error.value = 'Nombre, celular y placa son obligatorios.';
     return;
@@ -194,12 +244,18 @@ async function register(): Promise<void> {
     return;
   }
   if (!branchId.value) {
-    error.value = 'No hay sede asociada. Pide al administrador que asigne un punto de trabajo.';
+    error.value = 'No hay sede asociada. Pide al administrador que asigne una estacion.';
+    return;
+  }
+  const signature = signaturePad.value?.toDataUrl() ?? null;
+  if (!signature) {
+    error.value = 'La firma del cliente es obligatoria.';
     return;
   }
 
   const valuableItems = hasValuables.value ? valuables.value.filter((v) => v.file) : [];
   const vehicleItems = vehicleMedia.value.filter((v) => v.file);
+  const receiver = receiverId.value || auth.profile?.id || null;
 
   const ok = await run(async () => {
     let customer = await findCustomerByPhone(form.phone);
@@ -232,7 +288,7 @@ async function register(): Promise<void> {
       branchId: branchId.value as string,
       userId: customer.id,
       vehicleId: vehicle.id,
-      workPointId: pointId.value,
+      stationId: assignedStationId.value,
       source: 'WALK_IN',
       items: [{ serviceId: service.id, quantity: 1, unitPrice: service.price }],
     });
@@ -245,6 +301,9 @@ async function register(): Promise<void> {
       observations: form.observations || null,
       inspectedBy: auth.profile?.id ?? null,
     });
+
+    if (signature) await saveSignature(created.id, signature);
+    await setOrderReceivedBy(created.id, receiver);
 
     for (const item of valuableItems) {
       await uploadOrderMedia({
@@ -266,86 +325,33 @@ async function register(): Promise<void> {
         description: item.description || form.observations || null,
       });
     }
-  }, 'Vehiculo registrado · pendiente por recibir');
+
+    await setOrderStatus(created.id, 'IN_PROGRESS');
+
+    receipt.value = {
+      orderNumber: created.orderNumber,
+      orderId: created.id,
+      client: `${form.name} ${form.lastName}`.trim(),
+      phone: form.phone,
+      plate: form.plate.toUpperCase(),
+      service: service.name,
+      total: service.price,
+      station: assignedStation.value?.name ?? branchName.value,
+      receiver: receiverName(receiver),
+      receivedAt: new Date().toISOString(),
+      signed: Boolean(signature),
+    };
+  }, 'Vehiculo recibido');
 
   if (ok !== undefined) resetForm();
 }
 
-/* -------------------------------- 2. Recibir ------------------------------- */
-
-interface Receipt {
-  orderNumber: string;
-  orderId: string;
-  client: string;
-  phone: string;
-  plate: string;
-  service: string;
-  total: number;
-  workPoint: string;
-  receiver: string;
-  receivedAt: string;
-  signed: boolean;
-}
-const receipt = ref<Receipt | null>(null);
-const receiving = ref<DemoOrder | null>(null);
-const registerOpen = ref(true);
-
-const receivers = computed(() =>
-  staff.value
-    .filter((s) => s.id !== auth.profile?.id)
-    .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.role}` })),
-);
-
-function receiverName(order: DemoOrder): string {
-  if (!order.receivedBy || order.receivedBy === auth.profile?.id) return auth.displayName || 'Yo';
-  const person = dataset.value.users.find((u) => u.id === order.receivedBy);
-  return person ? `${person.name} ${person.lastName}`.trim() : 'Otra persona';
-}
-
-async function confirmReceive(payload: { signature: string | null; receivedBy: string | null }): Promise<void> {
-  const order = receiving.value;
-  if (!order) return;
-
-  const ok = await run(async () => {
-    if (payload.signature) await saveSignature(order.id, payload.signature);
-    await setOrderReceivedBy(order.id, payload.receivedBy);
-    await setOrderStatus(order.id, 'IN_PROGRESS');
-  }, 'Vehiculo recibido');
-
-  receiving.value = null;
-  if (ok === undefined) return;
-
-  const user = dataset.value.users.find((u) => u.id === order.userId);
-  const firstItem = order.items[0];
-  const service = firstItem ? services.value.find((s) => s.id === firstItem.serviceId) : null;
-  receipt.value = {
-    orderNumber: order.orderNumber,
-    orderId: order.id,
-    client: user ? `${user.name} ${user.lastName}`.trim() : '—',
-    phone: user?.phone ?? '—',
-    plate: plateOf(order.id),
-    service: service?.name ?? '—',
-    total: order.total,
-    workPoint: assignedPoint.value?.name ?? branchName.value,
-    receiver: receiverName({ ...order, receivedBy: payload.receivedBy }),
-    receivedAt: new Date().toISOString(),
-    signed: Boolean(payload.signature),
-  };
-}
-
 /* ------------------------------- Listados --------------------------------- */
 
-function inScope(order: DemoOrder): boolean {
-  if (pointId.value) return order.workPointId === pointId.value;
+function inScope(order: { stationId?: string | null; branchId: string }): boolean {
+  if (assignedStationId.value) return order.stationId === assignedStationId.value;
   return !branchId.value || order.branchId === branchId.value;
 }
-
-const pendingList = computed(() =>
-  dataset.value.orders
-    .filter((o) => o.status === 'PENDING' && inScope(o))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 30),
-);
 
 const receivedList = computed(() =>
   dataset.value.orders
@@ -358,6 +364,7 @@ function plateOf(orderId: string): string {
   const order = dataset.value.orders.find((o) => o.id === orderId);
   return dataset.value.vehicles.find((v) => v.id === order?.vehicleId)?.plate ?? '—';
 }
+
 function clientOf(orderId: string): string {
   const order = dataset.value.orders.find((o) => o.id === orderId);
   const user = dataset.value.users.find((u) => u.id === order?.userId);
@@ -376,13 +383,13 @@ function printReceipt(): void {
         <p class="role-head__eyebrow">Banco</p>
         <h1>Recepcion de vehiculos</h1>
         <p class="role-head__sub">
-          {{ assignedPoint?.name ?? branchName }} ·
-          {{ assignedPoint ? 'tu punto asignado' : 'sin punto asignado' }}
+          {{ assignedStation?.name ?? branchName }} ·
+          {{ assignedStation ? 'tu estacion asignada' : 'sin estacion asignada' }}
         </p>
       </div>
       <div class="role-head__stat">
-        <strong>{{ pendingList.length }}</strong>
-        <span>por recibir</span>
+        <strong>{{ receivedList.length }}</strong>
+        <span>en operacion</span>
       </div>
     </header>
 
@@ -403,7 +410,7 @@ function printReceipt(): void {
         <div><dt>Placa</dt><dd class="mono">{{ receipt.plate }}</dd></div>
         <div><dt>Servicio</dt><dd>{{ receipt.service }}</dd></div>
         <div><dt>Total</dt><dd>{{ money(receipt.total) }}</dd></div>
-        <div><dt>Punto</dt><dd>{{ receipt.workPoint }}</dd></div>
+        <div><dt>Estacion</dt><dd>{{ receipt.station }}</dd></div>
         <div><dt>Recibe</dt><dd>{{ receipt.receiver }}</dd></div>
         <div><dt>Recibido</dt><dd>{{ dateTime(receipt.receivedAt) }}</dd></div>
         <div><dt>Conformidad</dt><dd>{{ receipt.signed ? 'Firmada' : 'Pendiente' }}</dd></div>
@@ -420,182 +427,173 @@ function printReceipt(): void {
 
     <article v-else class="card">
       <header class="card__head">
-        <h2>Registrar ingreso</h2>
-        <button type="button" class="btn btn--tiny" @click="registerOpen = !registerOpen">
-          {{ registerOpen ? 'Ocultar' : 'Nuevo ingreso' }}
-        </button>
+        <h2>Recibir vehiculo</h2>
+        <span class="card__hint">Registra, evidencia y firma en un solo paso</span>
       </header>
 
-      <template v-if="registerOpen">
-        <h3 class="subhead">Cliente</h3>
-        <div class="grid">
-          <label class="field">
-            <span>Nombre *</span>
-            <input v-model="form.name" class="input" type="text" placeholder="Nombre" />
-          </label>
-          <label class="field">
-            <span>Apellido</span>
-            <input v-model="form.lastName" class="input" type="text" placeholder="Apellido" />
-          </label>
-          <label class="field">
-            <span>Celular *</span>
-            <span class="field__row">
-              <input v-model="form.phone" class="input" type="tel" placeholder="3001234567" />
-              <button type="button" class="btn btn--tiny" :disabled="busy" @click="lookup">Buscar</button>
-            </span>
-          </label>
-          <label class="field">
-            <span>Placa *</span>
-            <input v-model="form.plate" class="input mono" type="text" placeholder="ABC123" />
-          </label>
-          <label class="field">
-            <span>Marca</span>
-            <input v-model="form.brand" class="input" type="text" placeholder="Chevrolet" />
-          </label>
-          <label class="field">
-            <span>Modelo</span>
-            <input v-model="form.model" class="input" type="text" placeholder="Spark" />
-          </label>
-          <label class="field">
-            <span>Color</span>
-            <input v-model="form.color" class="input" type="text" placeholder="Rojo" />
-          </label>
-          <label class="field">
-            <span>Servicio *</span>
-            <select v-model="form.serviceId" class="input">
-              <option v-for="s in services" :key="s.id" :value="s.id">
-                {{ s.name }} · {{ money(s.price) }}
-              </option>
-            </select>
-          </label>
-        </div>
-
-        <h3 class="subhead">Objetos de valor</h3>
-        <label class="field field--check">
-          <input v-model="hasValuables" type="checkbox" />
-          <span>El cliente porta objetos de valor en el vehiculo</span>
+      <h3 class="subhead">Cliente</h3>
+      <div class="grid">
+        <label class="field">
+          <span>Nombre *</span>
+          <input v-model="form.name" class="input" type="text" placeholder="Nombre" />
         </label>
-        <div v-if="hasValuables" class="media-list">
-          <div v-for="(item, index) in valuables" :key="item.id" class="media-row">
-            <div class="media-row__head">
-              <span class="media-row__index">Objeto {{ index + 1 }}</span>
-              <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
-              <button type="button" class="btn btn--tiny btn--danger" @click="removeValuable(item.id)">
-                Quitar
-              </button>
-            </div>
-            <input
-              v-model="item.description"
-              class="input"
-              type="text"
-              placeholder="Descripcion (ej. iPad en la silla trasera)"
-            />
-            <div class="media-row__file">
-              <input type="file" accept="image/*,video/*" capture="environment" @change="onMediaChange(item, $event)" />
-              <a
-                v-if="item.previewUrl && item.mediaType === 'VIDEO'"
-                :href="item.previewUrl"
-                target="_blank"
-                class="link"
-                >Ver video</a
-              >
-              <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
-            </div>
-          </div>
-          <button type="button" class="btn btn--tiny" @click="addValuable">+ Añadir otro objeto</button>
-          <p class="hint">Solo se aceptan foto o video. Puedes grabar un video con todo.</p>
-        </div>
+        <label class="field">
+          <span>Apellido</span>
+          <input v-model="form.lastName" class="input" type="text" placeholder="Apellido" />
+        </label>
+        <label class="field">
+          <span>Celular *</span>
+          <span class="field__row">
+            <input v-model="form.phone" class="input" type="tel" placeholder="3001234567" />
+            <button type="button" class="btn btn--tiny" :disabled="busy" @click="lookup">Buscar</button>
+          </span>
+        </label>
+        <label class="field">
+          <span>Placa *</span>
+          <input v-model="form.plate" class="input mono" type="text" placeholder="ABC123" />
+        </label>
+        <label class="field">
+          <span>Marca</span>
+          <input v-model="form.brand" class="input" type="text" placeholder="Chevrolet" />
+        </label>
+        <label class="field">
+          <span>Modelo</span>
+          <input v-model="form.model" class="input" type="text" placeholder="Spark" />
+        </label>
+        <label class="field">
+          <span>Color</span>
+          <input v-model="form.color" class="input" type="text" placeholder="Rojo" />
+        </label>
+        <label class="field">
+          <span>Servicio *</span>
+          <select v-model="form.serviceId" class="input">
+            <option v-for="s in services" :key="s.id" :value="s.id">
+              {{ s.name }} · {{ money(s.price) }}
+            </option>
+          </select>
+        </label>
+      </div>
 
-        <h3 class="subhead">Evidencia visual del vehiculo</h3>
-        <div class="media-list">
-          <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
-            <div class="media-row__head">
-              <span class="media-row__index">Evidencia {{ index + 1 }}</span>
-              <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
-              <button type="button" class="btn btn--tiny btn--danger" @click="removeVehicleMedia(item.id)">
-                Quitar
-              </button>
-            </div>
-            <input v-model="item.description" class="input" type="text" placeholder="Comentario (opcional)" />
-            <div class="media-row__file">
-              <input type="file" accept="image/*,video/*" capture="environment" @change="onMediaChange(item, $event)" />
-              <a
-                v-if="item.previewUrl && item.mediaType === 'VIDEO'"
-                :href="item.previewUrl"
-                target="_blank"
-                class="link"
-                >Ver video</a
-              >
-              <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
-            </div>
+      <h3 class="subhead">Objetos de valor</h3>
+      <label class="field field--check">
+        <input v-model="hasValuables" type="checkbox" />
+        <span>El cliente porta objetos de valor en el vehiculo</span>
+      </label>
+      <div v-if="hasValuables" class="media-list">
+        <div v-for="(item, index) in valuables" :key="item.id" class="media-row">
+          <div class="media-row__head">
+            <span class="media-row__index">Objeto {{ index + 1 }}</span>
+            <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
+            <button type="button" class="btn btn--tiny btn--danger" @click="removeValuable(item.id)">
+              Quitar
+            </button>
           </div>
-          <button type="button" class="btn btn--tiny" @click="addVehicleMedia">+ Añadir evidencia</button>
-        </div>
-        <label class="field field--wide">
-          <span>Comentarios / observaciones</span>
           <input
-            v-model="form.observations"
+            v-model="item.description"
             class="input"
             type="text"
-            placeholder="Rayon lateral, espejo, estado general..."
+            placeholder="Descripcion (ej. iPad en la silla trasera)"
+          />
+          <div class="media-row__file">
+            <input type="file" accept="image/*,video/*" capture="environment" @change="onMediaChange(item, $event)" />
+            <a
+              v-if="item.previewUrl && item.mediaType === 'VIDEO'"
+              :href="item.previewUrl"
+              target="_blank"
+              class="link"
+              >Ver video</a
+            >
+            <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
+          </div>
+        </div>
+        <button type="button" class="btn btn--tiny" @click="addValuable">+ Añadir otro objeto</button>
+        <p class="hint">Solo se aceptan foto o video. Puedes grabar un video con todo.</p>
+      </div>
+
+      <h3 class="subhead">Evidencia visual del vehiculo</h3>
+      <div class="capture-row">
+        <label class="btn btn--tiny btn--primary">
+          Grabar video
+          <input
+            type="file"
+            accept="video/*"
+            capture="environment"
+            class="hidden-input"
+            @change="captureVehicleMedia($event, 'VIDEO')"
           />
         </label>
-        <label class="field field--check">
-          <input v-model="form.hasDamage" type="checkbox" />
-          <span>Presenta daños visibles</span>
+        <label class="btn btn--tiny">
+          Subir foto
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="hidden-input"
+            @change="captureVehicleMedia($event, 'PHOTO')"
+          />
         </label>
-
-        <div class="actions">
-          <button type="button" class="btn btn--primary" :disabled="busy || !store.live" @click="register">
-            {{ busy ? 'Procesando...' : 'Registrar vehiculo' }}
-          </button>
+        <span class="hint">El video abre la camara directo; la foto es para enfocar algo puntual.</span>
+      </div>
+      <div v-if="vehicleMedia.length" class="media-list">
+        <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
+          <div class="media-row__head">
+            <span class="media-row__index">Evidencia {{ index + 1 }}</span>
+            <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
+            <button type="button" class="btn btn--tiny btn--danger" @click="removeVehicleMedia(item.id)">
+              Quitar
+            </button>
+          </div>
+          <input v-model="item.description" class="input" type="text" placeholder="Comentario (opcional)" />
+          <div class="media-row__file">
+            <a
+              v-if="item.mediaType === 'VIDEO' && item.previewUrl"
+              :href="item.previewUrl"
+              target="_blank"
+              class="link"
+              >Ver video</a
+            >
+            <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
+          </div>
         </div>
-      </template>
-    </article>
+      </div>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Pendientes por recibir</h2>
-        <span class="card__hint">Pulsa Recibir para firmar</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Cliente</th>
-              <th>Vehiculo</th>
-              <th>Registrada</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="o in pendingList" :key="o.id">
-              <td class="mono">{{ o.orderNumber }}</td>
-              <td>{{ clientOf(o.id) }}</td>
-              <td class="mono">{{ plateOf(o.id) }}</td>
-              <td :title="dateTime(o.createdAt)">{{ dateTime(o.createdAt) }}</td>
-              <td>
-                <button
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="receiving = o"
-                >
-                  Recibir
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="pendingList.length === 0" class="empty">No hay vehiculos pendientes por recibir.</p>
+      <label class="field field--wide">
+        <span>Comentarios / observaciones</span>
+        <input
+          v-model="form.observations"
+          class="input"
+          type="text"
+          placeholder="Rayon lateral, espejo, estado general..."
+        />
+      </label>
+      <label class="field field--check">
+        <input v-model="form.hasDamage" type="checkbox" />
+        <span>Presenta daños visibles</span>
+      </label>
+
+      <h3 class="subhead">Firma del cliente</h3>
+      <SignaturePad ref="signaturePad" />
+      <label class="field field--wide">
+        <span>Recibe</span>
+        <select v-model="receiverId" class="input">
+          <option :value="auth.profile?.id ?? ''">{{ auth.displayName }} (yo)</option>
+          <option v-for="s in otherStaff" :key="s.id" :value="s.id">
+            {{ s.name }} {{ s.lastName }} · {{ s.role }}
+          </option>
+        </select>
+      </label>
+
+      <div class="actions">
+        <button type="button" class="btn btn--primary" :disabled="busy || !store.live" @click="receive">
+          {{ busy ? 'Procesando...' : 'Recibir vehiculo' }}
+        </button>
       </div>
     </article>
 
     <article class="card">
       <header class="card__head">
         <h2>Vehiculos recibidos</h2>
-        <span class="card__hint">En operacion en tu punto</span>
+        <span class="card__hint">En operacion en tu estacion</span>
       </header>
       <div class="table-wrap">
         <table>
@@ -613,7 +611,7 @@ function printReceipt(): void {
               <td class="mono">{{ o.orderNumber }}</td>
               <td>{{ clientOf(o.id) }}</td>
               <td class="mono">{{ plateOf(o.id) }}</td>
-              <td>{{ receiverName(o) }}</td>
+              <td>{{ receiverName(o.receivedBy ?? null) }}</td>
               <td :title="dateTime(o.createdAt)">{{ dateTime(o.createdAt) }}</td>
             </tr>
           </tbody>
@@ -622,18 +620,7 @@ function printReceipt(): void {
       </div>
     </article>
 
-    <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
-
-    <SignatureModal
-      v-if="receiving"
-      :me-id="auth.profile?.id ?? null"
-      :me-label="auth.displayName"
-      :receivers="receivers"
-      title="Recibir vehiculo"
-      :subtitle="receiving ? `${plateOf(receiving.id)} · firma del cliente` : ''"
-      @confirm="confirmReceive"
-      @cancel="receiving = null"
-    />
+    <button type="button" class="btn" @click="clearMessages">Limpiar mensajes</button>
   </section>
 </template>
 
@@ -734,6 +721,18 @@ function printReceipt(): void {
 .hint {
   font-size: 0.68rem;
   color: var(--muted);
+}
+
+.capture-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.hidden-input {
+  display: none;
 }
 
 .media-list {

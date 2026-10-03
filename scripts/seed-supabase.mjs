@@ -110,8 +110,8 @@ const STAFF = [
   { email: 'valet2@valetparking.local', name: 'Victor', lastName: 'Valet', role: 'VALET', branch: 'NORTE', doc: '1000000005' },
 ];
 
-// Puntos de trabajo: los clientes servidos por cada sede.
-const WORK_POINTS = [
+// Estaciones: los clientes servidos por cada sede.
+const STATIONS = [
   { code: 'MISTURA', name: 'Restaurante Mistura', type: 'RESTAURANT', branch: 'NORTE', address: 'Calle 100 #15-20' },
   { code: 'BANCO_ANDINO', name: 'Banco Andino', type: 'BANK', branch: 'NORTE', address: 'Calle 100 #15-20' },
   { code: 'HOTEL_ZOOM', name: 'Hotel Zoom', type: 'HOTEL', branch: 'CENTRO', address: 'Carrera 7 #32-10' },
@@ -402,9 +402,9 @@ async function main() {
   const branches = await upsertByCode('branches', BRANCHES);
   log(`sedes: ${Object.keys(branches).length}`);
 
-  const workPoints = await upsertByCode(
-    'work_points',
-    WORK_POINTS.map((w) => ({
+  const stations = await upsertByCode(
+    'stations',
+    STATIONS.map((w) => ({
       code: w.code,
       name: w.name,
       type: w.type,
@@ -412,7 +412,7 @@ async function main() {
       branch_id: branches[w.branch],
     })),
   );
-  log(`puntos de trabajo: ${Object.keys(workPoints).length}`);
+  log(`estaciones: ${Object.keys(stations).length}`);
 
   const services = await upsertByCode('services', SERVICES);
   log(`servicios: ${Object.keys(services).length}`);
@@ -457,12 +457,12 @@ async function main() {
 
   await must(
     supabase
-      .from('user_work_points')
+      .from('user_stations')
       .upsert(
-        { user_id: staffIds['valet1@valetparking.local'], work_point_id: workPoints.MISTURA },
-        { onConflict: 'user_id,work_point_id' },
+        { user_id: staffIds['valet1@valetparking.local'], station_id: stations.MISTURA },
+        { onConflict: 'user_id,station_id' },
       ),
-    'asignar valet a punto MISTURA',
+    'asignar valet a estacion MISTURA',
   );
 
   const inspectors = [staffIds['valet1@valetparking.local'], staffIds['valet2@valetparking.local']];

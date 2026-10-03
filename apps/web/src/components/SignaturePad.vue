@@ -1,0 +1,132 @@
+<script setup lang="ts">
+/**
+ * Lienzo de firma reutilizable (responsive). Expone `signed`, `toDataUrl()` y
+ * `clear()` para leer la firma como PNG (data URL) o limpiarla.
+ */
+
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+
+const canvas = ref<HTMLCanvasElement | null>(null);
+const hasSignature = ref(false);
+let drawing = false;
+
+const signed = computed(() => hasSignature.value);
+
+function setupCanvas(): void {
+  const el = canvas.value;
+  if (!el) return;
+  const ratio = window.devicePixelRatio || 1;
+  const rect = el.getBoundingClientRect();
+  el.width = Math.max(1, Math.round(rect.width * ratio));
+  el.height = Math.max(1, Math.round(rect.height * ratio));
+  const ctx = el.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(ratio, ratio);
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#111827';
+}
+
+function pos(event: PointerEvent): { x: number; y: number } {
+  const rect = (event.target as HTMLCanvasElement).getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function start(event: PointerEvent): void {
+  const ctx = canvas.value?.getContext('2d');
+  if (!ctx) return;
+  drawing = true;
+  hasSignature.value = true;
+  const { x, y } = pos(event);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+}
+
+function move(event: PointerEvent): void {
+  if (!drawing) return;
+  const ctx = canvas.value?.getContext('2d');
+  if (!ctx) return;
+  const { x, y } = pos(event);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  event.preventDefault();
+}
+
+function end(): void {
+  drawing = false;
+}
+
+function clear(): void {
+  const ctx = canvas.value?.getContext('2d');
+  if (canvas.value && ctx) ctx.clearRect(0, 0, canvas.value.width, canvas.value.height);
+  hasSignature.value = false;
+}
+
+function toDataUrl(): string | null {
+  return hasSignature.value && canvas.value ? canvas.value.toDataURL('image/png') : null;
+}
+
+onMounted(async () => {
+  window.addEventListener('resize', setupCanvas);
+  await nextTick();
+  setupCanvas();
+});
+
+onBeforeUnmount(() => window.removeEventListener('resize', setupCanvas));
+
+defineExpose({ signed, toDataUrl, clear });
+</script>
+
+<template>
+  <div class="pad">
+    <canvas
+      ref="canvas"
+      class="pad__canvas"
+      @pointerdown.prevent="start"
+      @pointermove="move"
+      @pointerup="end"
+      @pointerleave="end"
+      @pointercancel="end"
+    />
+    <div class="pad__row">
+      <button type="button" class="btn btn--tiny" @click="clear">Limpiar firma</button>
+      <span class="pad__hint">{{ signed ? 'Firmado' : 'Firma con el dedo o el mouse' }}</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pad {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.pad__canvas {
+  width: 100%;
+  height: 190px;
+  background: #fff;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.pad__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pad__hint {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+@media (max-width: 480px) {
+  .pad__canvas {
+    height: 240px;
+  }
+}
+</style>

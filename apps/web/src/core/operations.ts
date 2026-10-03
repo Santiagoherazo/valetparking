@@ -14,9 +14,9 @@ export const {
   getRoleIdByCode,
   findCustomerByPhone,
   createCustomer,
-  listWorkPoints,
-  createWorkPoint,
-  updateWorkPoint,
+  listStations,
+  createStation,
+  updateStation,
   adminUsers,
   createVehicle,
   findVehicleByPlate,
@@ -40,8 +40,8 @@ export const {
   listServices,
   createService,
   updateService,
-  listUserWorkPoints,
-  setUserWorkPoints,
+  listUserStations,
+  setUserStations,
 } = container.operations;
 
 export type {
@@ -50,9 +50,9 @@ export type {
   VehicleOption,
   CustomerOption,
   CreateCustomerInput,
-  WorkPointOption,
-  WorkPointInput,
-  WorkPointPatch,
+  StationOption,
+  StationInput,
+  StationPatch,
   AdminUserAction,
   CreateVehicleInput,
   CreateOrderItemInput,
@@ -71,5 +71,5 @@ export type {
   ServiceRecord,
   ServiceInput,
   ServicePatch,
-  UserWorkPointLink,
+  UserStationLink,
 } from '@/data/operations';

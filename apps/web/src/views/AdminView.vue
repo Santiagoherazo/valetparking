@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * Consola de administracion (solo ADMIN): cuentas de acceso y puntos de trabajo
- * con su horario de recepcion.
+ * Consola de administracion (solo ADMIN): cuentas de acceso y estaciones de
+ * trabajo con su horario de recepcion.
  *
  * La creacion/reseteo de contrasenas pasa por la Edge Function `admin-users`
- * (service_role); el horario es un update normal de `work_points` protegido por
- * RLS (`work_points.manage` + scope global).
+ * (service_role); el horario es un update normal de `stations` protegido por
+ * RLS (`stations.manage` + scope global).
  */
 
 import { computed, onMounted, reactive, ref } from 'vue';
@@ -16,22 +16,22 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import {
   adminUsers,
   createService,
-  createWorkPoint,
+  createStation,
   listServices,
-  listUserWorkPoints,
-  listWorkPoints,
-  setUserWorkPoints,
+  listUserStations,
+  listStations,
+  setUserStations,
   updateService,
-  updateWorkPoint,
+  updateStation,
   type ServiceRecord,
-  type WorkPointOption,
+  type StationOption,
 } from '@/core/operations';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run } = useOpsAction();
 
-type Tab = 'users' | 'services' | 'points';
+type Tab = 'users' | 'services' | 'stations';
 const tab = ref<Tab>('users');
 
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
@@ -102,27 +102,27 @@ async function removeAccount(id: string, email: string): Promise<void> {
   await run(() => adminUsers('delete', { user_id: id }), 'Cuenta eliminada');
 }
 
-/* ----------------------- Asignacion de puntos a usuarios ------------------- */
+/* ---------------------- Asignacion de estaciones a usuarios ---------------- */
 
 const links = ref<Record<string, string[]>>({});
 
 async function loadAssignments(): Promise<void> {
-  const rows = await listUserWorkPoints();
+  const rows = await listUserStations();
   const map: Record<string, string[]> = {};
   for (const u of users.value) map[u.id] = [];
-  for (const r of rows) (map[r.userId] ??= []).push(r.workPointId);
+  for (const r of rows) (map[r.userId] ??= []).push(r.stationId);
   links.value = map;
 }
 
 async function saveAssignments(userId: string): Promise<void> {
-  await run(() => setUserWorkPoints(userId, links.value[userId] ?? []), 'Puntos asignados');
+  await run(() => setUserStations(userId, links.value[userId] ?? []), 'Estaciones asignadas');
 }
 
-/* ----------------------------- Puntos de trabajo --------------------------- */
+/* ------------------------------ Estaciones --------------------------------- */
 
-const points = ref<WorkPointOption[]>([]);
-const pointBusy = ref(false);
-const pointForm = reactive({
+const stations = ref<StationOption[]>([]);
+const stationBusy = ref(false);
+const stationForm = reactive({
   code: '',
   name: '',
   branchId: '',
@@ -130,47 +130,47 @@ const pointForm = reactive({
   receiveEnd: '22:00',
 });
 
-async function loadPoints(): Promise<void> {
-  pointBusy.value = true;
+async function loadStations(): Promise<void> {
+  stationBusy.value = true;
   try {
-    points.value = await listWorkPoints();
+    stations.value = await listStations();
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
-    pointBusy.value = false;
+    stationBusy.value = false;
   }
 }
 
-async function savePoint(p: WorkPointOption): Promise<void> {
+async function saveStation(p: StationOption): Promise<void> {
   await run(
     () =>
-      updateWorkPoint(p.id, {
+      updateStation(p.id, {
         receiveStart: p.receiveStart,
         receiveEnd: p.receiveEnd,
         isActive: p.isActive,
       }),
     'Horario guardado',
   );
-  await loadPoints();
+  await loadStations();
 }
 
-async function addPoint(): Promise<void> {
-  if (!pointForm.code.trim() || !pointForm.name.trim() || !pointForm.branchId) return;
+async function addStation(): Promise<void> {
+  if (!stationForm.code.trim() || !stationForm.name.trim() || !stationForm.branchId) return;
   const ok = await run(
     () =>
-      createWorkPoint({
-        code: pointForm.code.trim(),
-        name: pointForm.name.trim(),
-        branchId: pointForm.branchId,
-        receiveStart: pointForm.receiveStart,
-        receiveEnd: pointForm.receiveEnd,
+      createStation({
+        code: stationForm.code.trim(),
+        name: stationForm.name.trim(),
+        branchId: stationForm.branchId,
+        receiveStart: stationForm.receiveStart,
+        receiveEnd: stationForm.receiveEnd,
       }),
-    'Punto creado',
+    'Estacion creada',
   );
   if (ok !== undefined) {
-    pointForm.code = '';
-    pointForm.name = '';
-    await loadPoints();
+    stationForm.code = '';
+    stationForm.name = '';
+    await loadStations();
   }
 }
 
@@ -238,8 +238,8 @@ async function saveService(s: ServiceRecord): Promise<void> {
 
 onMounted(async () => {
   if (!store.live) return;
-  pointForm.branchId = branches.value[0]?.id ?? '';
-  await Promise.all([loadPoints(), loadServices(), loadAssignments()]);
+  stationForm.branchId = branches.value[0]?.id ?? '';
+  await Promise.all([loadStations(), loadServices(), loadAssignments()]);
 });
 </script>
 
@@ -267,10 +267,10 @@ onMounted(async () => {
         <button
           type="button"
           class="tabs__btn"
-          :class="{ 'tabs__btn--on': tab === 'points' }"
-          @click="tab = 'points'"
+          :class="{ 'tabs__btn--on': tab === 'stations' }"
+          @click="tab = 'stations'"
         >
-          Puntos de trabajo
+          Estaciones
         </button>
       </div>
     </header>
@@ -368,7 +368,7 @@ onMounted(async () => {
                 <th>Rol</th>
                 <th>Sede</th>
                 <th>Estado</th>
-                <th>Puntos asignados</th>
+                <th>Estaciones asignadas</th>
                 <th />
               </tr>
             </thead>
@@ -383,7 +383,7 @@ onMounted(async () => {
                   <template v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)">
                     <div class="assign">
                       <select v-model="links[u.id]" class="input" multiple size="3">
-                        <option v-for="p in points" :key="p.id" :value="p.id">{{ p.name }}</option>
+                        <option v-for="p in stations" :key="p.id" :value="p.id">{{ p.name }}</option>
                       </select>
                       <button
                         class="btn btn--tiny"
@@ -503,18 +503,18 @@ onMounted(async () => {
       </div>
     </template>
 
-    <!-- --------------------------- Puntos de trabajo ------------------------ -->
-    <template v-else-if="tab === 'points'">
+    <!-- ------------------------------ Estaciones ---------------------------- -->
+    <template v-else-if="tab === 'stations'">
       <div class="card">
         <div class="card__head">
           <h2>Horarios de recepcion</h2>
-          <p class="card__hint">Fuera de esta ventana el punto solo entrega vehiculos.</p>
+          <p class="card__hint">Fuera de esta ventana la estacion solo entrega vehiculos.</p>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Punto</th>
+                <th>Estacion</th>
                 <th>Sede</th>
                 <th>Desde</th>
                 <th>Hasta</th>
@@ -524,7 +524,7 @@ onMounted(async () => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="p in points" :key="p.id">
+              <tr v-for="p in stations" :key="p.id">
                 <td>{{ p.name }}<span class="mono"> · {{ p.code }}</span></td>
                 <td>{{ branchName(p.branchId) }}</td>
                 <td><input v-model="p.receiveStart" class="input input--time" type="time" /></td>
@@ -538,13 +538,13 @@ onMounted(async () => {
                   </span>
                 </td>
                 <td>
-                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="savePoint(p)">
+                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="saveStation(p)">
                     Guardar
                   </button>
                 </td>
               </tr>
-              <tr v-if="!pointBusy && points.length === 0">
-                <td colspan="7" class="empty">Sin puntos de trabajo.</td>
+              <tr v-if="!stationBusy && stations.length === 0">
+                <td colspan="7" class="empty">Sin estaciones.</td>
               </tr>
             </tbody>
           </table>
@@ -553,34 +553,34 @@ onMounted(async () => {
 
       <div class="card">
         <div class="card__head">
-          <h2>Nuevo punto de trabajo</h2>
+          <h2>Nueva estacion</h2>
         </div>
-        <form class="form form-grid" @submit.prevent="addPoint">
+        <form class="form form-grid" @submit.prevent="addStation">
           <label class="field">
             <span class="field__label">Codigo</span>
-            <input v-model="pointForm.code" class="input" type="text" required />
+            <input v-model="stationForm.code" class="input" type="text" required />
           </label>
           <label class="field">
             <span class="field__label">Nombre</span>
-            <input v-model="pointForm.name" class="input" type="text" required />
+            <input v-model="stationForm.name" class="input" type="text" required />
           </label>
           <label class="field">
             <span class="field__label">Sede</span>
-            <select v-model="pointForm.branchId" class="input" required>
+            <select v-model="stationForm.branchId" class="input" required>
               <option value="" disabled>Seleccione...</option>
               <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
             </select>
           </label>
           <label class="field">
             <span class="field__label">Desde</span>
-            <input v-model="pointForm.receiveStart" class="input" type="time" />
+            <input v-model="stationForm.receiveStart" class="input" type="time" />
           </label>
           <label class="field">
             <span class="field__label">Hasta</span>
-            <input v-model="pointForm.receiveEnd" class="input" type="time" />
+            <input v-model="stationForm.receiveEnd" class="input" type="time" />
           </label>
           <div class="field field--action">
-            <button class="btn btn--primary" type="submit" :disabled="busy">Crear punto</button>
+            <button class="btn btn--primary" type="submit" :disabled="busy">Crear estacion</button>
           </div>
         </form>
       </div>

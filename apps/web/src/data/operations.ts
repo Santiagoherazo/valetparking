@@ -125,7 +125,7 @@ export async function listVehiclesForUser(userId: string): Promise<VehicleOption
   }));
 }
 
-/* -------------------------- Clientes / puntos de trabajo ------------------- */
+/* ---------------------------- Clientes / estaciones ------------------------ */
 
 export async function getRoleIdByCode(code: string): Promise<string | null> {
   const { data, error } = await requireSupabase()
@@ -217,7 +217,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
   };
 }
 
-export interface WorkPointOption {
+export interface StationOption {
   id: string;
   code: string;
   name: string;
@@ -248,15 +248,15 @@ function withinWindow(hhmm: string, start: string, end: string): boolean {
 }
 
 /**
- * La ventana de recepcion por punto queda desactivada por ahora (el horario lo
+ * La ventana de recepcion por estacion queda desactivada por ahora (el horario lo
  * fija el administrador pero no bloquea la operacion). Poner en `true` para
  * volver a exigir el horario.
  */
 const ENFORCE_INTAKE_WINDOW = false;
 
-export async function listWorkPoints(branchId?: string | null): Promise<WorkPointOption[]> {
+export async function listStations(branchId?: string | null): Promise<StationOption[]> {
   let query = requireSupabase()
-    .from('work_points')
+    .from('stations')
     .select('id, code, name, type, branch_id, is_active, receive_start, receive_end')
     .order('name', { ascending: true });
   if (branchId) query = query.eq('branch_id', branchId);
@@ -282,7 +282,7 @@ export async function listWorkPoints(branchId?: string | null): Promise<WorkPoin
   });
 }
 
-export interface WorkPointInput {
+export interface StationInput {
   code: string;
   name: string;
   type?: string | null;
@@ -292,7 +292,7 @@ export interface WorkPointInput {
   isActive?: boolean;
 }
 
-export interface WorkPointPatch {
+export interface StationPatch {
   name?: string;
   type?: string | null;
   branchId?: string;
@@ -301,9 +301,9 @@ export interface WorkPointPatch {
   isActive?: boolean;
 }
 
-export async function createWorkPoint(input: WorkPointInput): Promise<string> {
+export async function createStation(input: StationInput): Promise<string> {
   const result = await requireSupabase()
-    .from('work_points')
+    .from('stations')
     .insert({
       code: input.code.trim().toUpperCase(),
       name: input.name.trim(),
@@ -315,10 +315,10 @@ export async function createWorkPoint(input: WorkPointInput): Promise<string> {
     })
     .select('id')
     .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el punto de trabajo').id;
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la estación').id;
 }
 
-export async function updateWorkPoint(id: string, patch: WorkPointPatch): Promise<void> {
+export async function updateStation(id: string, patch: StationPatch): Promise<void> {
   const row: Record<string, unknown> = {};
   if (patch.name !== undefined) row.name = patch.name.trim();
   if (patch.type !== undefined) row.type = patch.type;
@@ -327,7 +327,7 @@ export async function updateWorkPoint(id: string, patch: WorkPointPatch): Promis
   if (patch.receiveEnd !== undefined) row.receive_end = patch.receiveEnd;
   if (patch.isActive !== undefined) row.is_active = patch.isActive;
   if (Object.keys(row).length === 0) return;
-  const { error } = await requireSupabase().from('work_points').update(row).eq('id', id);
+  const { error } = await requireSupabase().from('stations').update(row).eq('id', id);
   if (error) throw new Error(describeError(error));
 }
 
@@ -407,7 +407,7 @@ export interface CreateOrderInput {
   branchId: string;
   userId: string;
   vehicleId: string;
-  workPointId?: string | null;
+  stationId?: string | null;
   receivedBy?: string | null;
   couponId?: string | null;
   source?: OrderSource;
@@ -430,7 +430,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder
       branch_id: input.branchId,
       user_id: input.userId,
       vehicle_id: input.vehicleId,
-      work_point_id: input.workPointId ?? null,
+      station_id: input.stationId ?? null,
       received_by: input.receivedBy ?? null,
       coupon_id: input.couponId ?? null,
       status: 'PENDING',
@@ -869,33 +869,33 @@ export async function updateService(id: string, patch: ServicePatch): Promise<vo
   if (error) throw new Error(describeError(error));
 }
 
-/* ------------------------ Asignacion de puntos de trabajo ------------------ */
+/* --------------------------- Asignacion de estaciones ---------------------- */
 
-export interface UserWorkPointLink {
+export interface UserStationLink {
   userId: string;
-  workPointId: string;
+  stationId: string;
 }
 
-export async function listUserWorkPoints(): Promise<UserWorkPointLink[]> {
+export async function listUserStations(): Promise<UserStationLink[]> {
   const { data, error } = await requireSupabase()
-    .from('user_work_points')
-    .select('user_id, work_point_id');
+    .from('user_stations')
+    .select('user_id, station_id');
   if (error) throw new Error(describeError(error));
   return (data ?? []).map((r) => ({
     userId: r.user_id as string,
-    workPointId: r.work_point_id as string,
+    stationId: r.station_id as string,
   }));
 }
 
-export async function setUserWorkPoints(userId: string, workPointIds: string[]): Promise<void> {
+export async function setUserStations(userId: string, stationIds: string[]): Promise<void> {
   const client = requireSupabase();
-  const removed = await client.from('user_work_points').delete().eq('user_id', userId);
+  const removed = await client.from('user_stations').delete().eq('user_id', userId);
   if (removed.error) throw new Error(describeError(removed.error));
-  if (workPointIds.length === 0) return;
-  const rows = workPointIds.map((workPointId) => ({
+  if (stationIds.length === 0) return;
+  const rows = stationIds.map((stationId) => ({
     user_id: userId,
-    work_point_id: workPointId,
+    station_id: stationId,
   }));
-  const inserted = await client.from('user_work_points').insert(rows);
+  const inserted = await client.from('user_stations').insert(rows);
   if (inserted.error) throw new Error(describeError(inserted.error));
 }

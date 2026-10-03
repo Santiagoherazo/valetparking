@@ -16,7 +16,7 @@ import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
-import { listUserWorkPoints, listWorkPoints } from '@/core/operations';
+import { listUserStations, listStations } from '@/core/operations';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo-cars-parking.png';
 
@@ -58,7 +58,7 @@ const ADMIN_NAV: NavGroup[] = [
   },
   {
     section: 'Administracion',
-    items: [{ to: '/admin', label: 'Cuentas y puntos' }],
+    items: [{ to: '/admin', label: 'Cuentas y estaciones' }],
   },
 ];
 
@@ -77,23 +77,23 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 const isAdmin = computed(() => auth.role === 'ADMIN');
-const myPoint = ref('');
+const myStation = ref('');
 const nav = computed<NavGroup[]>(() => {
   if (auth.role === 'BANCO') {
-    return [{ section: 'Banco', items: [{ to: '/', label: myPoint.value || 'Mi punto' }] }];
+    return [{ section: 'Banco', items: [{ to: '/', label: myStation.value || 'Mi estación' }] }];
   }
   return ROLE_NAV[auth.role ?? ''] ?? ADMIN_NAV;
 });
 const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
 
-async function loadMyPoint(): Promise<void> {
+async function loadMyStation(): Promise<void> {
   if (auth.role !== 'BANCO' || !store.live) return;
   try {
-    const [links, points] = await Promise.all([listUserWorkPoints(), listWorkPoints()]);
+    const [links, stations] = await Promise.all([listUserStations(), listStations()]);
     const mine = links.find((l) => l.userId === auth.profile?.id);
-    myPoint.value = (mine && points.find((p) => p.id === mine.workPointId)?.name) || '';
+    myStation.value = (mine && stations.find((p) => p.id === mine.stationId)?.name) || '';
   } catch {
-    myPoint.value = '';
+    myStation.value = '';
   }
 }
 
@@ -125,7 +125,7 @@ onMounted(() => {
     now.value = new Date();
   }, 30000);
   document.addEventListener('click', onDocumentClick);
-  void loadMyPoint();
+  void loadMyStation();
 });
 
 onBeforeUnmount(() => {

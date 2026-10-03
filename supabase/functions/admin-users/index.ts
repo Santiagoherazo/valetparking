@@ -131,12 +131,12 @@ async function createUser(admin: SupabaseClient, body: Body): Promise<Response> 
     if (updateError) return json({ error: updateError.message }, 500);
   }
 
-  const workPointIds = Array.isArray(body.work_point_ids) ? (body.work_point_ids as string[]) : [];
-  if (workPointIds.length > 0) {
-    const { error: wpError } = await admin
-      .from('user_work_points')
-      .insert(workPointIds.map((workPointId) => ({ user_id: uid, work_point_id: workPointId })));
-    if (wpError) return json({ error: wpError.message }, 500);
+  const stationIds = Array.isArray(body.station_ids) ? (body.station_ids as string[]) : [];
+  if (stationIds.length > 0) {
+    const { error: stError } = await admin
+      .from('user_stations')
+      .insert(stationIds.map((stationId) => ({ user_id: uid, station_id: stationId })));
+    if (stError) return json({ error: stError.message }, 500);
   }
 
   return json({ id: uid, email, role: roleCode });

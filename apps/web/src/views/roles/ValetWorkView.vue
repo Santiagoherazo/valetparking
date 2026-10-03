@@ -3,10 +3,10 @@
  * Estacion de trabajo del VALET.
  *
  * Funciones:
- *   1. Recibir las llaves en el punto de trabajo y llevar el vehiculo al
+ *   1. Recibir las llaves en la estacion y llevar el vehiculo al
  *      parqueadero (crea la operacion de parqueo en RECEIVED).
  *   2. Ver sus asignaciones de traslado.
- *   3. Buscar el vehiculo en el parqueadero, entregarlo y, si el punto ya cerro,
+ *   3. Buscar el vehiculo en el parqueadero, entregarlo y, si la estacion ya cerro,
  *      cobrar el saldo.
  */
 
