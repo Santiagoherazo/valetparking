@@ -1,20 +1,18 @@
 <script setup lang="ts">
 /**
- * Invita a activar las notificaciones push (Firebase Cloud Messaging).
+ * Invita a activar las notificaciones push dentro de la app nativa.
  *
- * Solo aparece para personal autenticado, cuando hay configuracion de FCM y el
- * navegador lo soporta. Si el permiso ya estaba concedido, registra el token en
- * segundo plano sin mostrar nada.
+ * Solo aparece en la app (Capacitor) para personal autenticado. En el navegador
+ * no hay push, de modo que `notificationsSupported()` es false y no se muestra.
+ * Si el permiso ya estaba concedido, registra el dispositivo en segundo plano.
  */
 
 import { computed, onMounted, ref } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import { registerPushToken } from '@/core/operations';
-import { describeError } from '@/lib/supabase';
 import {
+  enablePushNotifications,
   isPushConfigured,
   notificationsSupported,
-  obtainPushToken,
   pushPermission,
   type PushPermission,
 } from '@/lib/notifications';
@@ -22,7 +20,7 @@ import {
 const DISMISS_KEY = 'cp-push-dismissed';
 
 const auth = useAuthStore();
-const permission = ref<PushPermission>(pushPermission());
+const permission = ref<PushPermission>('unsupported');
 const dismissed = ref(false);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -38,37 +36,37 @@ const showBanner = computed(
   () => eligible.value && permission.value === 'default' && !dismissed.value,
 );
 
-async function register(): Promise<void> {
-  const userId = auth.profile?.id;
-  if (!userId) return;
-  const token = await obtainPushToken();
-  permission.value = pushPermission();
-  if (token) await registerPushToken(userId, token, 'web', navigator.userAgent);
-}
-
 onMounted(async () => {
   try {
     dismissed.value = localStorage.getItem(DISMISS_KEY) === '1';
   } catch {
     /* almacenamiento no disponible */
   }
-  if (!eligible.value || permission.value !== 'granted') return;
-  try {
-    await register();
-  } catch {
-    /* una falla de red no debe interrumpir */
+  if (!eligible.value) return;
+  permission.value = await pushPermission();
+  const userId = auth.profile?.id;
+  if (permission.value === 'granted' && userId) {
+    try {
+      await enablePushNotifications(userId);
+    } catch {
+      /* una falla de red no debe interrumpir */
+    }
   }
 });
 
 async function enable(): Promise<void> {
+  const userId = auth.profile?.id;
+  if (!userId) return;
   busy.value = true;
   error.value = null;
   try {
-    await register();
-    if (pushPermission() === 'granted') dismiss();
+    await enablePushNotifications(userId);
+    permission.value = await pushPermission();
+    if (permission.value === 'granted') dismiss();
     else error.value = 'No se concedio el permiso de notificaciones.';
   } catch (cause) {
-    error.value = describeError(cause);
+    error.value =
+      cause instanceof Error ? cause.message : 'No se pudieron activar las notificaciones.';
   } finally {
     busy.value = false;
   }

@@ -22,6 +22,9 @@ npm-debug.log*
 supabase/.branches/
 supabase/.temp/
 
+# Configuracion de Firebase para la app Android (se inyecta en CI desde un secreto)
+apps/web/android/app/google-services.json
+
 # Archivo de version generado por scripts/write-version.mjs
 apps/web/src/version.ts
 

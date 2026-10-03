@@ -67,6 +67,16 @@ jobs:
           "$SDKMGR" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
       - name: Instalar dependencias
         run: npm ci
+      - name: Configurar Firebase (google-services.json)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > apps/web/android/app/google-services.json
+            echo "google-services.json configurado."
+          else
+            echo "GOOGLE_SERVICES_JSON no configurado; se compila sin push."
+          fi
       - name: Compilar web y sincronizar Capacitor
         env:
           APP_VERSION: ${{ steps.ver.outputs.VERSION }}

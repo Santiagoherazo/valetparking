@@ -1,62 +1,26 @@
 /**
- * Notificaciones push (Firebase Cloud Messaging) y permiso del navegador.
+ * Notificaciones push de la app nativa (Android/iOS) via Capacitor + Firebase.
  *
- * Todo es opcional: sin variables `VITE_FIREBASE_*` la app funciona igual y
- * `isPushConfigured()` devuelve `false`, de modo que la UI no ofrece activar
- * notificaciones. En la app nativa (Capacitor) el Web Push no aplica; ahi se
- * usaria `@capacitor/push-notifications` en un paso posterior.
+ * Fuera de la app (navegador) no hay push: `notificationsSupported()` devuelve
+ * `false` y el resto es no-op. La app Android necesita
+ * `android/app/google-services.json` para que Firebase Cloud Messaging funcione.
  */
 
 import { isNativePlatform } from '@/lib/updates';
 import { requireSupabase } from '@/lib/supabase';
+import { registerPushToken } from '@/core/operations';
 
 export type PushPermission = 'unsupported' | 'default' | 'granted' | 'denied';
 
-interface FirebaseWebConfig {
-  apiKey: string;
-  authDomain?: string;
-  projectId: string;
-  storageBucket?: string;
-  messagingSenderId?: string;
-  appId: string;
-}
-
 const TOKEN_KEY = 'cp-push-token';
 
-function firebaseConfig(): FirebaseWebConfig | null {
-  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
-  const appId = import.meta.env.VITE_FIREBASE_APP_ID;
-  const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
-  if (!apiKey || !projectId || !appId || !vapidKey) return null;
-  return {
-    apiKey,
-    projectId,
-    appId,
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  };
-}
-
-/** Hay configuracion completa de FCM (incluida la clave VAPID). */
-export function isPushConfigured(): boolean {
-  return firebaseConfig() !== null;
-}
-
 export function notificationsSupported(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (isNativePlatform()) return false;
-  return (
-    'Notification' in window &&
-    'serviceWorker' in navigator &&
-    typeof (window as unknown as { PushManager?: unknown }).PushManager !== 'undefined'
-  );
+  return isNativePlatform();
 }
 
-export function pushPermission(): PushPermission {
-  if (!notificationsSupported()) return 'unsupported';
-  return Notification.permission as PushPermission;
+/** En la app nativa el push esta disponible (FCM via google-services.json). */
+export function isPushConfigured(): boolean {
+  return isNativePlatform();
 }
 
 export function storedPushToken(): string | null {
@@ -76,62 +40,101 @@ function storePushToken(token: string | null): void {
   }
 }
 
+function platform(): string {
+  const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
+  return cap?.getPlatform?.() ?? 'android';
+}
+
+type PushPlugin = typeof import('@capacitor/push-notifications')['PushNotifications'];
+
+async function plugin(): Promise<PushPlugin> {
+  const mod = await import('@capacitor/push-notifications');
+  return mod.PushNotifications;
+}
+
+let listenersReady = false;
+let pendingResolve: ((token: string | null) => void) | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function settle(token: string | null): void {
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  const resolve = pendingResolve;
+  pendingResolve = null;
+  resolve?.(token);
+}
+
+async function ensureListeners(userId: string): Promise<void> {
+  if (listenersReady) return;
+  listenersReady = true;
+  const push = await plugin();
+  await push.addListener('registration', (token) => {
+    storePushToken(token.value);
+    void registerPushToken(userId, token.value, platform(), null).catch(() => undefined);
+    settle(token.value);
+  });
+  await push.addListener('registrationError', (error) => {
+    console.warn('[push] error de registro', error);
+    settle(null);
+  });
+}
+
+export async function pushPermission(): Promise<PushPermission> {
+  if (!notificationsSupported()) return 'unsupported';
+  try {
+    const push = await plugin();
+    const status = await push.checkPermissions();
+    return status.receive === 'granted'
+      ? 'granted'
+      : status.receive === 'denied'
+        ? 'denied'
+        : 'default';
+  } catch {
+    return 'unsupported';
+  }
+}
+
 /**
- * Pide permiso al usuario y devuelve el token FCM. `null` si no hay soporte,
- * configuracion o si el usuario rechaza.
+ * Pide permiso (si hace falta), registra el dispositivo en FCM y guarda el
+ * token. Devuelve el token si se obtuvo; `null` en caso contrario.
  */
-export async function obtainPushToken(): Promise<string | null> {
+export async function enablePushNotifications(userId: string): Promise<string | null> {
   if (!notificationsSupported()) return null;
-  const config = firebaseConfig();
-  if (!config) return null;
+  const push = await plugin();
 
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') return null;
+  let status = await push.checkPermissions();
+  if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') {
+    status = await push.requestPermissions();
+  }
+  if (status.receive !== 'granted') return null;
 
-  const [{ initializeApp, getApps }, messaging] = await Promise.all([
-    import('firebase/app'),
-    import('firebase/messaging'),
-  ]);
-  if (!(await messaging.isSupported())) return null;
+  await ensureListeners(userId);
 
-  const app = getApps()[0] ?? initializeApp(config);
-  const registration = await navigator.serviceWorker.ready;
-  const token = await messaging.getToken(messaging.getMessaging(app), {
-    vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY,
-    serviceWorkerRegistration: registration,
+  const token = new Promise<string | null>((resolve) => {
+    pendingResolve = resolve;
+    pendingTimer = setTimeout(() => settle(null), 8000);
   });
-  storePushToken(token);
-
-  messaging.onMessage(messaging.getMessaging(app), (payload) => {
-    const title = payload.notification?.title ?? 'Cars Parking';
-    const body = payload.notification?.body ?? '';
-    const notice = new Notification(title, { body, icon: '/icon-192.png' });
-    notice.onclick = () => {
-      window.focus();
-      notice.close();
-    };
-  });
-
+  await push.register();
   return token;
 }
 
-/** Invalida el token FCM actual y devuelve el que estaba registrado. */
+/** Desregistra el dispositivo y devuelve el token que estaba guardado. */
 export async function releasePushToken(): Promise<string | null> {
   const previous = storedPushToken();
-  const config = firebaseConfig();
-  if (config) {
+  storePushToken(null);
+  settle(null);
+  if (notificationsSupported()) {
     try {
-      const [{ initializeApp, getApps }, messaging] = await Promise.all([
-        import('firebase/app'),
-        import('firebase/messaging'),
-      ]);
-      const app = getApps()[0] ?? initializeApp(config);
-      await messaging.deleteToken(messaging.getMessaging(app));
+      const push = await plugin();
+      await push.unregister();
+      await push.removeAllListeners();
     } catch {
-      /* el token local se limpia igual */
+      /* sin listeners que quitar */
     }
   }
-  storePushToken(null);
+  listenersReady = false;
   return previous;
 }
 
@@ -148,7 +151,7 @@ export interface PushNotice {
  * Best-effort: una falla no debe romper el flujo que la invoca.
  */
 export async function notifyPush(notice: PushNotice): Promise<void> {
-  if (!isPushConfigured() || notice.userIds.length === 0) return;
+  if (notice.userIds.length === 0) return;
   try {
     await requireSupabase().functions.invoke('push-send', { body: notice });
   } catch {
