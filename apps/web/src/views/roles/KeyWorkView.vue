@@ -6,17 +6,20 @@
  * lo estaciona, organiza su salida y lo marca listo para entrega.
  */
 
-import { computed, reactive } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { ParkingOperationStatus } from '@valetparking/shared';
+import SignatureModal from '@/components/SignatureModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import {
   createParkingOperation,
+  saveSignature,
   setOrderItemStatus,
   setParkingOperationStatus,
+  uploadOrderMedia,
 } from '@/core/operations';
 import { duration, time } from '@/lib/format';
 
@@ -42,6 +45,24 @@ const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
 };
 
 const spaceFor = reactive<Record<string, string>>({});
+
+interface ParkRow {
+  itemId: string;
+  orderId: string;
+  orderNumber: string;
+  vehicleId: string;
+  plate: string;
+}
+
+interface MediaDraft {
+  file: File | null;
+  previewUrl: string | null;
+  mediaType: 'PHOTO' | 'VIDEO';
+}
+
+const receiving = ref<ParkRow | null>(null);
+const evidence = reactive<MediaDraft>({ file: null, previewUrl: null, mediaType: 'PHOTO' });
+const notes = ref('');
 
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
 const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
@@ -79,18 +100,66 @@ const activeOperations = computed(() =>
     .sort((a, b) => (a.entryAt ?? '').localeCompare(b.entryAt ?? '')),
 );
 
-async function park(row: { itemId: string; vehicleId: string; orderNumber: string }): Promise<void> {
+function openReceive(row: ParkRow): void {
+  resetEvidence();
+  notes.value = '';
+  receiving.value = row;
+}
+
+function onEvidence(event: Event): void {
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+  if (evidence.previewUrl) URL.revokeObjectURL(evidence.previewUrl);
+  evidence.file = file;
+  evidence.previewUrl = file ? URL.createObjectURL(file) : null;
+  evidence.mediaType = file && file.type.startsWith('video/') ? 'VIDEO' : 'PHOTO';
+}
+
+function resetEvidence(): void {
+  if (evidence.previewUrl) URL.revokeObjectURL(evidence.previewUrl);
+  evidence.file = null;
+  evidence.previewUrl = null;
+  evidence.mediaType = 'PHOTO';
+}
+
+onBeforeUnmount(resetEvidence);
+
+async function confirmPark(payload: { signature: string | null; receivedBy: string | null }): Promise<void> {
+  const row = receiving.value;
+  if (!row) return;
+  const spaceId = spaceFor[row.itemId] || null;
+  const file = evidence.file;
+  const mediaType = evidence.mediaType;
+  const description = notes.value || null;
+
   const opId = await run(
     () =>
       createParkingOperation({
         orderItemId: row.itemId,
         vehicleId: row.vehicleId,
-        parkingSpaceId: spaceFor[row.itemId] || null,
+        parkingSpaceId: spaceId,
         ticketCode: row.orderNumber,
       }),
     'Vehiculo recibido en parqueadero',
   );
-  if (opId) await run(() => setParkingOperationStatus(opId, 'PARKED'), 'Vehiculo estacionado');
+  if (!opId) return;
+
+  await run(async () => {
+    if (payload.signature) await saveSignature(row.orderId, payload.signature);
+    if (file) {
+      await uploadOrderMedia({
+        orderId: row.orderId,
+        kind: 'VEHICLE',
+        file,
+        mediaType,
+        description,
+      });
+    }
+  }, 'Evidencia de recepcion guardada');
+
+  await run(() => setParkingOperationStatus(opId, 'PARKED'), 'Vehiculo estacionado');
+  receiving.value = null;
+  resetEvidence();
+  notes.value = '';
 }
 
 async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
@@ -163,9 +232,9 @@ function elapsed(entryAt: string | null): string {
                   type="button"
                   class="btn btn--tiny btn--primary"
                   :disabled="busy || !store.live"
-                  @click="park(row)"
+                  @click="openReceive(row)"
                 >
-                  Estacionar
+                  Recibir y estacionar
                 </button>
               </td>
             </tr>
@@ -222,6 +291,31 @@ function elapsed(entryAt: string | null): string {
     </article>
 
     <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
+
+    <SignatureModal
+      v-if="receiving"
+      title="Recibir y estacionar"
+      :subtitle="`${receiving.plate} · firma y evidencia del vehiculo`"
+      @confirm="confirmPark"
+      @cancel="receiving = null"
+    >
+      <label class="field">
+        <span>Comentarios / observaciones</span>
+        <input
+          v-model="notes"
+          class="input"
+          type="text"
+          placeholder="Estado, rayones, objetos, ubicacion..."
+        />
+      </label>
+      <div class="media-row__file">
+        <input type="file" accept="image/*,video/*" capture="environment" @change="onEvidence" />
+        <a v-if="evidence.previewUrl && evidence.mediaType === 'VIDEO'" :href="evidence.previewUrl" target="_blank" class="link">
+          Ver video
+        </a>
+        <img v-else-if="evidence.previewUrl" :src="evidence.previewUrl" class="thumb" alt="Evidencia" />
+      </div>
+    </SignatureModal>
   </section>
 </template>
 
@@ -273,5 +367,26 @@ function elapsed(entryAt: string | null): string {
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+.media-row__file {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.link {
+  color: var(--accent);
+  font-size: 0.78rem;
+  text-decoration: underline;
 }
 </style>

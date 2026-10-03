@@ -146,6 +146,8 @@ function confirm(): void {
         <option v-for="r in receivers" :key="r.id" :value="r.id">{{ r.label }}</option>
       </select>
 
+      <slot />
+
       <footer class="modal__foot">
         <button type="button" class="btn" @click="emit('cancel')">Cancelar</button>
         <button type="button" class="btn btn--primary" @click="confirm">Confirmar recepcion</button>
