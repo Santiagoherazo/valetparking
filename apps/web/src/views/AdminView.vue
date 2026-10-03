@@ -51,7 +51,8 @@ function branchName(id: string | null): string {
 /* --------------------------------- Cuentas -------------------------------- */
 
 const userForm = reactive({
-  email: '',
+  document: '',
+  documentType: 'CC',
   password: '',
   roleCode: 'VALET' as string,
   name: '',
@@ -61,7 +62,8 @@ const userForm = reactive({
 });
 
 function resetUserForm(): void {
-  userForm.email = '';
+  userForm.document = '';
+  userForm.documentType = 'CC';
   userForm.password = '';
   userForm.roleCode = 'VALET';
   userForm.name = '';
@@ -70,20 +72,26 @@ function resetUserForm(): void {
   userForm.branchId = '';
 }
 
+const DOC_TYPES = ['CC', 'CE', 'NIT', 'PP', 'TI'] as const;
+
 async function createAccount(): Promise<void> {
-  if (!userForm.email.trim() || userForm.password.length < 8) {
+  const document = userForm.document.trim();
+  if (!document || userForm.password.length < 6) {
     return;
   }
+  const email = document.includes('@') ? document : `${document}@valetparking.local`;
   const ok = await run(
     () =>
       adminUsers('create', {
-        email: userForm.email.trim(),
+        email,
         password: userForm.password,
         role_code: userForm.roleCode,
         name: userForm.name.trim() || undefined,
         last_name: userForm.lastName.trim() || undefined,
         phone: userForm.phone.trim() || null,
         branch_id: userForm.branchId || null,
+        document_type: document.includes('@') ? null : userForm.documentType,
+        document_number: document.includes('@') ? null : document,
       }),
     'Cuenta creada',
   );
@@ -93,7 +101,7 @@ async function createAccount(): Promise<void> {
 const pwdForm = reactive({ userId: '', password: '' });
 
 async function changePassword(): Promise<void> {
-  if (!pwdForm.userId || pwdForm.password.length < 8) return;
+  if (!pwdForm.userId || pwdForm.password.length < 6) return;
   const ok = await run(
     () => adminUsers('update_auth', { user_id: pwdForm.userId, password: pwdForm.password }),
     'Contrasena actualizada',
@@ -330,16 +338,28 @@ onMounted(async () => {
       <div class="card">
         <div class="card__head">
           <h2>Nueva cuenta</h2>
-          <p class="card__hint">El correo y la contrasena son las credenciales de acceso.</p>
+          <p class="card__hint">El documento y la contrasena son las credenciales de acceso.</p>
         </div>
         <form class="form form-grid" @submit.prevent="createAccount">
           <label class="field">
-            <span class="field__label">Correo</span>
-            <input v-model="userForm.email" class="input" type="email" required />
+            <span class="field__label">Documento</span>
+            <input
+              v-model="userForm.document"
+              class="input"
+              type="text"
+              required
+              placeholder="Ej. 222"
+            />
           </label>
           <label class="field">
-            <span class="field__label">Contrasena (min. 8)</span>
-            <input v-model="userForm.password" class="input" type="password" required minlength="8" />
+            <span class="field__label">Tipo documento</span>
+            <select v-model="userForm.documentType" class="input">
+              <option v-for="d in DOC_TYPES" :key="d" :value="d">{{ d }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Contrasena (min. 6)</span>
+            <input v-model="userForm.password" class="input" type="password" required minlength="6" />
           </label>
           <label class="field">
             <span class="field__label">Rol</span>
@@ -390,7 +410,7 @@ onMounted(async () => {
           </label>
           <label class="field">
             <span class="field__label">Nueva contrasena</span>
-            <input v-model="pwdForm.password" class="input" type="password" minlength="8" required />
+            <input v-model="pwdForm.password" class="input" type="password" minlength="6" required />
           </label>
           <div class="field field--action">
             <button class="btn" type="submit" :disabled="busy">Actualizar</button>

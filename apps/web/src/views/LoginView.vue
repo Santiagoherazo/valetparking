@@ -11,11 +11,11 @@ import logo from '@/assets/logo-cars-parking.png';
 const auth = useAuthStore();
 const router = useRouter();
 
-const email = ref('');
+const identifier = ref('');
 const password = ref('');
 
 async function submit(): Promise<void> {
-  const ok = await auth.signIn(email.value.trim(), password.value);
+  const ok = await auth.signIn(identifier.value, password.value);
   if (ok) await router.push('/');
 }
 </script>
@@ -32,8 +32,15 @@ async function submit(): Promise<void> {
       </div>
 
       <label class="field">
-        <span class="field__label">Correo</span>
-        <input v-model="email" type="email" class="field__input" required autocomplete="email" />
+        <span class="field__label">Documento o correo</span>
+        <input
+          v-model="identifier"
+          type="text"
+          class="field__input"
+          required
+          autocomplete="username"
+          placeholder="Ej. 222"
+        />
       </label>
 
       <label class="field">

@@ -85,8 +85,8 @@ async function createUser(admin: SupabaseClient, body: Body): Promise<Response> 
   const email = String(body.email ?? '').trim().toLowerCase();
   const password = String(body.password ?? '');
   if (!email || !password) return json({ error: 'Correo y contrasena son obligatorios' }, 400);
-  if (password.length < 8) {
-    return json({ error: 'La contrasena debe tener al menos 8 caracteres' }, 400);
+  if (password.length < 6) {
+    return json({ error: 'La contrasena debe tener al menos 6 caracteres' }, 400);
   }
 
   const roleCode = String(body.role_code ?? 'VALET').toUpperCase();
@@ -157,8 +157,8 @@ async function updateAuth(admin: SupabaseClient, body: Body): Promise<Response> 
   const patch: Record<string, unknown> = {};
   if (body.email) patch.email = String(body.email).trim().toLowerCase();
   if (body.password) {
-    if (String(body.password).length < 8) {
-      return json({ error: 'La contrasena debe tener al menos 8 caracteres' }, 400);
+    if (String(body.password).length < 6) {
+      return json({ error: 'La contrasena debe tener al menos 6 caracteres' }, 400);
     }
     patch.password = String(body.password);
   }

@@ -135,10 +135,19 @@ export const useAuthStore = defineStore('auth', () => {
     return initPromise;
   }
 
-  async function signIn(email: string, password: string): Promise<boolean> {
+  /**
+   * Inicia sesion con documento de identidad o correo.
+   *
+   * El staff entra con su numero de documento; internamente se mapea a un
+   * correo sintetico `<documento>@valetparking.local`. Si la entrada ya
+   * contiene `@` se trata como correo (cuentas heredadas).
+   */
+  async function signIn(identifier: string, password: string): Promise<boolean> {
     error.value = null;
     loading.value = true;
     try {
+      const id = identifier.trim();
+      const email = id.includes('@') ? id : `${id}@valetparking.local`;
       const { error: signInError } = await requireSupabase().auth.signInWithPassword({
         email,
         password,
