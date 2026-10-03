@@ -5,7 +5,8 @@
  * Consulta `app_releases` al arrancar, cada 5 minutos y al volver a la pestana:
  *   * Web: si hay una version mas nueva, ofrece recargar (obligatorio si el
  *     release lo marca o si la version actual quedo por debajo del minimo).
- *   * Android: ofrece descargar el APK publicado.
+ *   * Android en el navegador: invita a instalar el APK (modal descartable).
+ *   * Android nativo: avisa si hay una version mas nueva del APK.
  */
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -14,30 +15,53 @@ import {
   checkForUpdate,
   compareVersions,
   isAndroid,
+  isNativePlatform,
   type ReleaseInfo,
   type UpdateState,
 } from '@/lib/updates';
 import { APP_VERSION } from '@/version';
 
+const DISMISS_KEY = 'cp-apk-install-dismissed';
+
 const state = ref<UpdateState | null>(null);
 const apkRelease = ref<ReleaseInfo | null>(null);
 const dismissed = ref(false);
+const installDismissed = ref(false);
 const visible = ref(typeof document === 'undefined' || document.visibilityState === 'visible');
 
 const android = isAndroid();
+const nativeApp = isNativePlatform();
+/** Android abierto en el navegador (aun sin instalar): ofrecer la app. */
+const androidBrowser = android && !nativeApp;
 
 let timer: ReturnType<typeof setInterval> | undefined;
+
+function readDismissed(version: string): boolean {
+  try {
+    return localStorage.getItem(DISMISS_KEY) === version;
+  } catch {
+    return false;
+  }
+}
 
 async function run(): Promise<void> {
   if (!isLiveMode) return;
   try {
     const [web, androidRelease] = await Promise.all([
       checkForUpdate('web'),
-      android ? checkForUpdate('android') : Promise.resolve(null),
+      android || androidBrowser ? checkForUpdate('android') : Promise.resolve(null),
     ]);
     state.value = web;
-    if (androidRelease?.release && compareVersions(androidRelease.release.version, APP_VERSION) > 0) {
-      apkRelease.value = androidRelease.release;
+    const release = androidRelease?.release ?? null;
+    if (release?.downloadUrl) {
+      if (androidBrowser) {
+        apkRelease.value = release;
+        installDismissed.value = readDismissed(release.version);
+      } else if (compareVersions(release.version, APP_VERSION) > 0) {
+        apkRelease.value = release;
+      } else {
+        apkRelease.value = null;
+      }
     } else {
       apkRelease.value = null;
     }
@@ -67,12 +91,32 @@ const showWebGate = computed(
 );
 const mandatory = computed(() => Boolean(state.value?.mandatory || state.value?.unsupported));
 
+/** Android en el navegador: invita a instalar el APK. */
+const showInstall = computed(
+  () => androidBrowser && apkRelease.value !== null && !installDismissed.value,
+);
+/** Dentro de la app nativa: avisa de una version mas nueva del APK. */
+const showApkBanner = computed(
+  () => !androidBrowser && apkRelease.value !== null && !dismissed.value,
+);
+
 function reload(): void {
   window.location.reload();
 }
 
 function downloadApk(): void {
   if (apkRelease.value?.downloadUrl) window.location.href = apkRelease.value.downloadUrl;
+}
+
+function dismissInstall(): void {
+  installDismissed.value = true;
+  if (apkRelease.value) {
+    try {
+      localStorage.setItem(DISMISS_KEY, apkRelease.value.version);
+    } catch {
+      // Sin persistencia: se volvera a ofrecer en la proxima visita.
+    }
+  }
 }
 
 function sizeLabel(bytes: number): string {
@@ -104,10 +148,28 @@ function sizeLabel(bytes: number): string {
     </div>
   </div>
 
-  <div v-if="apkRelease && !dismissed" class="apk">
+  <div v-if="showInstall" class="gate" role="dialog" aria-modal="true">
+    <div class="gate__card">
+      <p class="gate__eyebrow">App Cars Parking</p>
+      <h2 class="gate__title">Descarga la app</h2>
+      <p class="gate__text">
+        Instala la app en tu telefono para operar y capturar evidencia mas rapido. Version
+        {{ apkRelease?.version }} {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}.
+      </p>
+      <div class="gate__actions">
+        <button type="button" class="btn btn--primary" @click="downloadApk">Descargar app</button>
+        <button type="button" class="btn" @click="dismissInstall">Seguir en el navegador</button>
+      </div>
+      <p class="gate__mandatory">
+        Se descarga el APK de Android. Si el sistema lo pide, habilita "Instalar apps desconocidas".
+      </p>
+    </div>
+  </div>
+
+  <div v-if="showApkBanner" class="apk">
     <div class="apk__text">
-      <strong>App Cars Parking {{ apkRelease.version }}</strong>
-      <span>Descarga la ultima version para Android {{ sizeLabel(apkRelease.sizeBytes) }}</span>
+      <strong>App Cars Parking {{ apkRelease?.version }}</strong>
+      <span>Descarga la ultima version para Android {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}</span>
     </div>
     <div class="apk__actions">
       <button type="button" class="btn btn--tiny btn--primary" @click="downloadApk">Descargar</button>
