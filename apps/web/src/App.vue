@@ -13,10 +13,12 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import FilterBar from '@/components/FilterBar.vue';
 import AppUpdateGate from '@/components/AppUpdateGate.vue';
+import NotificationPrompt from '@/components/NotificationPrompt.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
-import { listUserStations, listStations } from '@/core/operations';
+import { listUserStations, listStations, removePushToken } from '@/core/operations';
+import { releasePushToken } from '@/lib/notifications';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo-cars-parking.png';
 
@@ -143,6 +145,12 @@ function regenerate(): void {
 
 async function logout(): Promise<void> {
   menuOpen.value = false;
+  try {
+    const token = await releasePushToken();
+    if (token) await removePushToken(token);
+  } catch {
+    /* si falla, el cierre de sesion continua */
+  }
   await auth.signOut();
   await router.push('/login');
 }
@@ -236,6 +244,7 @@ async function logout(): Promise<void> {
   </div>
 
   <AppUpdateGate />
+  <NotificationPrompt />
 </template>
 
 <style scoped>

@@ -1,0 +1,218 @@
+// Edge Function `push-send`
+//
+// Envia notificaciones push (Firebase Cloud Messaging, API HTTP v1) a los
+// dispositivos de uno o varios usuarios.
+//
+// Variables de entorno (Supabase -> Edge Functions -> Secrets):
+//   FIREBASE_SERVICE_ACCOUNT  JSON completo de la cuenta de servicio de Firebase
+//                             (Firebase Console -> Configuracion -> Cuentas de servicio).
+//   PUSH_SEND_SECRET          Secreto compartido opcional para invocarla desde
+//                             triggers/webhooks sin token de usuario.
+//
+// Autenticacion: admin autenticado (rol ADMIN) o cabecera `x-push-secret`.
+//
+// Cuerpo: { userIds: string[], title: string, body: string, url?: string, data?: object }
+
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-push-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, 'Content-Type': 'application/json' },
+  });
+}
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const FIREBASE_SERVICE_ACCOUNT = Deno.env.get('FIREBASE_SERVICE_ACCOUNT') ?? '';
+const PUSH_SEND_SECRET = Deno.env.get('PUSH_SEND_SECRET') ?? '';
+
+const TOKEN_URI = 'https://oauth2.googleapis.com/token';
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
+
+interface Body {
+  userIds?: string[];
+  title?: string;
+  body?: string;
+  url?: string;
+  data?: Record<string, string>;
+}
+
+interface ServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
+function base64Url(input: Uint8Array | string): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function accessToken(account: ServiceAccount): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = base64Url(
+    JSON.stringify({
+      iss: account.client_email,
+      scope: FCM_SCOPE,
+      aud: TOKEN_URI,
+      iat: now,
+      exp: now + 3600,
+    }),
+  );
+  const unsigned = `${header}.${claims}`;
+
+  const keyData = account.private_key
+    .replace('-----BEGIN PRIVATE KEY-----', '')
+    .replace('-----END PRIVATE KEY-----', '')
+    .replace(/\s+/g, '');
+  const raw = Uint8Array.from(atob(keyData), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    'pkcs8',
+    raw,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    key,
+    new TextEncoder().encode(unsigned),
+  );
+  const assertion = `${unsigned}.${base64Url(new Uint8Array(signature))}`;
+
+  const response = await fetch(TOKEN_URI, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  const payload = (await response.json()) as { access_token?: string; error?: string };
+  if (!response.ok || !payload.access_token) {
+    throw new Error(payload.error ?? 'No se pudo obtener el token de FCM');
+  }
+  return payload.access_token;
+}
+
+async function sendToToken(
+  projectId: string,
+  token: string,
+  bearer: string,
+  message: Body,
+): Promise<'ok' | 'invalid' | 'error'> {
+  const response = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: {
+        token,
+        notification: { title: message.title ?? 'Cars Parking', body: message.body ?? '' },
+        data: { ...(message.data ?? {}), url: message.url ?? '/' },
+        webpush: {
+          fcm_options: { link: message.url ?? '/' },
+          notification: { icon: '/icon-192.png', badge: '/icon-192.png' },
+        },
+      },
+    }),
+  });
+  if (response.ok) return 'ok';
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: { status?: string; details?: unknown };
+  };
+  const status = payload.error?.status ?? '';
+  if (response.status === 404 || status === 'UNREGISTERED' || status === 'NOT_FOUND') {
+    return 'invalid';
+  }
+  return 'error';
+}
+
+async function isPrivilegedCaller(admin: SupabaseClient, req: Request): Promise<boolean> {
+  const authHeader = req.headers.get('Authorization') ?? '';
+  if (!authHeader.startsWith('Bearer ')) return false;
+  const callerClient = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await callerClient.auth.getUser();
+  if (error || !data.user) return false;
+
+  const { data: caller } = await admin
+    .from('users')
+    .select('roles!users_role_id_fkey(code)')
+    .eq('id', data.user.id)
+    .maybeSingle();
+  const code = Array.isArray(caller?.roles)
+    ? (caller?.roles[0] as { code?: string } | undefined)?.code
+    : (caller?.roles as { code?: string } | null)?.code;
+  if (code === 'ADMIN') return true;
+
+  const [{ data: canOrders }, { data: canUsers }] = await Promise.all([
+    admin.rpc('user_has_permission', { p_uid: data.user.id, p_code: 'orders.manage' }),
+    admin.rpc('user_has_permission', { p_uid: data.user.id, p_code: 'users.manage' }),
+  ]);
+  return canOrders === true || canUsers === true;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return json({ error: 'Metodo no permitido' }, 405);
+
+  try {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const providedSecret = req.headers.get('x-push-secret') ?? '';
+    const secretOk = PUSH_SEND_SECRET.length > 0 && providedSecret === PUSH_SEND_SECRET;
+    if (!secretOk && !(await isPrivilegedCaller(admin, req))) {
+      return json({ error: 'No autorizado' }, 403);
+    }
+
+    if (!FIREBASE_SERVICE_ACCOUNT) {
+      return json({ error: 'Falta configurar FIREBASE_SERVICE_ACCOUNT' }, 500);
+    }
+    const account = JSON.parse(FIREBASE_SERVICE_ACCOUNT) as ServiceAccount;
+
+    const body = (await req.json()) as Body;
+    const userIds = Array.isArray(body.userIds) ? body.userIds.filter(Boolean) : [];
+    if (userIds.length === 0) return json({ error: 'Falta userIds' }, 400);
+
+    const { data: rows, error } = await admin
+      .from('push_tokens')
+      .select('token')
+      .in('user_id', userIds);
+    if (error) return json({ error: error.message }, 500);
+
+    const tokens = [...new Set((rows ?? []).map((r) => r.token as string))];
+    if (tokens.length === 0) return json({ ok: true, sent: 0, tokens: 0 });
+
+    const bearer = await accessToken(account);
+    let sent = 0;
+    const invalid: string[] = [];
+    for (const token of tokens) {
+      const result = await sendToToken(account.project_id, token, bearer, body);
+      if (result === 'ok') sent += 1;
+      else if (result === 'invalid') invalid.push(token);
+    }
+    if (invalid.length > 0) {
+      await admin.from('push_tokens').delete().in('token', invalid);
+    }
+    return json({ ok: true, sent, tokens: tokens.length, removed: invalid.length });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Error inesperado';
+    return json({ error: message }, 500);
+  }
+});

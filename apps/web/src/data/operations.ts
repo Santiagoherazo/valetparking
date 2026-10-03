@@ -923,3 +923,37 @@ export async function setUserStations(userId: string, stationIds: string[]): Pro
   const inserted = await client.from('user_stations').insert(rows);
   if (inserted.error) throw new Error(describeError(inserted.error));
 }
+
+/* --------------------------- Notificaciones push --------------------------- */
+
+export interface PushTokenRecord {
+  userId: string;
+  token: string;
+  platform: string;
+  userAgent: string | null;
+}
+
+/**
+ * Registra (o reemplaza) el token FCM del dispositivo para el usuario actual.
+ * Se borra primero por token para evitar conflictos de unicidad entre cuentas
+ * distintas que compartan el mismo navegador.
+ */
+export async function registerPushToken(
+  userId: string,
+  token: string,
+  platform = 'web',
+  userAgent: string | null = null,
+): Promise<void> {
+  const client = requireSupabase();
+  const removed = await client.from('push_tokens').delete().eq('token', token);
+  if (removed.error) throw new Error(describeError(removed.error));
+  const inserted = await client
+    .from('push_tokens')
+    .insert({ user_id: userId, token, platform, user_agent: userAgent });
+  if (inserted.error) throw new Error(describeError(inserted.error));
+}
+
+export async function removePushToken(token: string): Promise<void> {
+  const { error } = await requireSupabase().from('push_tokens').delete().eq('token', token);
+  if (error) throw new Error(describeError(error));
+}

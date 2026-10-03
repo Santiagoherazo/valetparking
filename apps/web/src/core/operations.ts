@@ -44,6 +44,8 @@ export const {
   updateService,
   listUserStations,
   setUserStations,
+  registerPushToken,
+  removePushToken,
 } = container.operations;
 
 export type {
@@ -74,4 +76,5 @@ export type {
   ServiceInput,
   ServicePatch,
   UserStationLink,
+  PushTokenRecord,
 } from '@/data/operations';

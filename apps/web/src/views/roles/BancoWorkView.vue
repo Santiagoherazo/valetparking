@@ -42,6 +42,7 @@ import {
   type StationOption,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -453,6 +454,14 @@ async function delegate(row: DeliveryTarget): Promise<void> {
     return;
   }
   await run(() => setOrderDeliveryAssignment(row.orderId, userId), `Entrega delegada · ${row.plate}`);
+  if (!error.value) {
+    void notifyPush({
+      userIds: [userId],
+      title: 'Entrega delegada',
+      body: `Te asignaron la entrega del vehiculo ${row.plate} (orden ${row.orderNumber}).`,
+      url: '/',
+    });
+  }
 }
 
 function assigneeName(orderId: string): string {
