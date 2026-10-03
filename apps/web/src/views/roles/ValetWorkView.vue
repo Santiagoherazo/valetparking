@@ -14,16 +14,20 @@ import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { AssignmentStatus } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
+import DeliveryModal from '@/components/DeliveryModal.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import { createParkingOperation, setAssignmentStatus } from '@/core/operations';
-import { dateTime } from '@/lib/format';
+import { dateTime, money } from '@/lib/format';
 
 const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run, clear } = useOpsAction();
+const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
+  useDeliveryCheckout(run);
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
 
@@ -111,6 +115,17 @@ const assignmentPlate = (orderId: string) => {
   return order ? vehiclePlate(order.vehicleId) : '—';
 };
 
+/* --------------------------- 3. Entregas delegadas -------------------------- */
+
+/** Entregas que el BANCO delego a este valet (listas para entregar y cobrar). */
+const delegated = computed<DeliveryTarget[]>(() =>
+  dataset.value.parkingOperations
+    .filter((op) => op.status === 'READY_FOR_DELIVERY')
+    .filter((op) => orderOf(op.orderId)?.deliveryAssignedTo === auth.profile?.id)
+    .map((op) => buildTarget(op))
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
+);
+
 async function advanceAssignment(id: string, current: AssignmentStatus): Promise<void> {
   const next = NEXT[current];
   if (!next) return;
@@ -185,6 +200,44 @@ const doneAssignments = computed(() =>
       </div>
     </article>
 
+    <article v-if="delegated.length" class="card">
+      <header class="card__head">
+        <h2>Entregas delegadas</h2>
+        <span class="card__hint">El BANCO te delego estas entregas</span>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Orden</th>
+              <th>Cliente</th>
+              <th>Vehiculo</th>
+              <th>Saldo</th>
+              <th>Accion</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in delegated" :key="row.opId">
+              <td class="mono">{{ row.orderNumber }}</td>
+              <td>{{ row.client }}</td>
+              <td class="mono">{{ row.plate }}</td>
+              <td>{{ money(row.due) }}</td>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn--tiny btn--primary"
+                  :disabled="busy || !store.live"
+                  @click="openDelivery(row)"
+                >
+                  Entregar y cobrar
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
     <article class="card">
       <header class="card__head">
         <h2>Mis asignaciones</h2>
@@ -244,6 +297,20 @@ const doneAssignments = computed(() =>
 
     <p class="role-head__sub">Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}</p>
     <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
+
+    <DeliveryModal
+      v-if="delivering"
+      :title="`Entregar ${delivering.plate}`"
+      :subtitle="`${delivering.client} · ${delivering.orderNumber}`"
+      :total="delivering.total"
+      :paid="delivering.paid"
+      :due="delivering.due"
+      :me-id="auth.profile?.id ?? null"
+      :me-label="auth.displayName"
+      :staff="collectorOptions"
+      @confirm="confirmDelivery"
+      @cancel="delivering = null"
+    />
   </section>
 </template>
 

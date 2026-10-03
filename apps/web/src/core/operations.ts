@@ -24,6 +24,7 @@ export const {
   setOrderStatus,
   setOrderReceivedBy,
   setOrderDeliveredBy,
+  setOrderDeliveryAssignment,
   setOrderItemStatus,
   createInspection,
   addInspectionPhoto,

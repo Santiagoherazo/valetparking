@@ -17,13 +17,12 @@ import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import SignaturePad from '@/components/SignaturePad.vue';
-import DeliveryModal, { type DeliveryPayload } from '@/components/DeliveryModal.vue';
+import DeliveryModal from '@/components/DeliveryModal.vue';
+import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import {
   createCustomer,
-  createDamageClaim,
   createInspection,
   createOrder,
-  createPayment,
   createVehicle,
   findCustomerByPhone,
   findVehicleByPlate,
@@ -32,8 +31,7 @@ import {
   listUserStations,
   listStations,
   saveSignature,
-  setOrderDeliveredBy,
-  setOrderItemStatus,
+  setOrderDeliveryAssignment,
   setOrderReceivedBy,
   setOrderStatus,
   setParkingOperationStatus,
@@ -436,137 +434,33 @@ async function requestExit(row: ExitRow): Promise<void> {
   );
 }
 
-interface DeliveryTarget {
-  opId: string;
-  orderId: string;
-  itemId: string;
-  vehicleId: string;
-  orderNumber: string;
-  plate: string;
-  client: string;
-  phone: string;
-  total: number;
-  paid: number;
-  due: number;
-}
-
-function paidFor(orderId: string): number {
-  return dataset.value.payments
-    .filter((p) => p.orderId === orderId && p.status === 'APPROVED')
-    .reduce((sum, p) => sum + p.amount - p.refundedAmount, 0);
-}
+const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
+  useDeliveryCheckout(run);
 
 const deliverable = computed<DeliveryTarget[]>(() =>
   dataset.value.parkingOperations
     .filter((op) => op.status === 'READY_FOR_DELIVERY' && opInScope(op))
-    .map((op) => {
-      const order = orderOfId(op.orderId);
-      const user = dataset.value.users.find((u) => u.id === order?.userId);
-      const total = order?.total ?? 0;
-      const paid = paidFor(op.orderId);
-      return {
-        opId: op.id,
-        orderId: op.orderId,
-        itemId: op.orderItemId,
-        vehicleId: op.vehicleId,
-        orderNumber: order?.orderNumber ?? '—',
-        plate: vehiclePlateOf(op.vehicleId),
-        client: user ? `${user.name} ${user.lastName}`.trim() : '—',
-        phone: user?.phone ?? '—',
-        total,
-        paid,
-        due: Math.max(0, total - paid),
-      };
-    })
+    .map((op) => buildTarget(op))
     .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
 );
 
-const delivering = ref<DeliveryTarget | null>(null);
+const delegatee = reactive<Record<string, string>>({});
 
-function openDelivery(target: DeliveryTarget): void {
-  delivering.value = target;
-}
-
-const collectorOptions = computed(() =>
-  otherStaff.value.map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.role}` })),
-);
-
-async function maybeCompleteDelivery(orderId: string): Promise<void> {
-  const order = orderOfId(orderId);
-  if (!order || order.status !== 'IN_PROGRESS') return;
-  if (order.items.some((i) => i.status !== 'COMPLETED')) return;
-  if (paidFor(orderId) < order.total) return;
-  await run(() => setOrderStatus(orderId, 'COMPLETED'), 'Orden completada');
-}
-
-async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
-  const target = delivering.value;
-  if (!target) return;
-
-  const ok = await run(async () => {
-    const hasExit = dataset.value.inspections.some(
-      (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
-    );
-    let inspectionId: string | null = null;
-    if (!hasExit) {
-      inspectionId = await createInspection({
-        orderId: target.orderId,
-        vehicleId: target.vehicleId,
-        inspectionType: 'EXIT',
-        hasDamage: payload.incidentHas,
-        customerSigned: false,
-        observations: payload.incidentNote || 'Entrega de vehiculo',
-        inspectedBy: auth.profile?.id ?? null,
-      });
-    }
-
-    for (const media of payload.vehicleMedia) {
-      await uploadOrderMedia({
-        orderId: target.orderId,
-        inspectionId,
-        kind: 'VEHICLE',
-        file: media.file,
-        mediaType: media.mediaType,
-        description: media.description || 'Evidencia de entrega',
-      });
-    }
-
-    if (payload.incidentHas) {
-      await createDamageClaim({
-        orderId: target.orderId,
-        description: payload.incidentNote || 'Novedad reportada en la entrega',
-      });
-      for (const media of payload.incidentMedia) {
-        await uploadOrderMedia({
-          orderId: target.orderId,
-          inspectionId,
-          kind: 'DAMAGE',
-          file: media.file,
-          mediaType: media.mediaType,
-          description: media.description || payload.incidentNote || 'Novedad reportada',
-        });
-      }
-    }
-
-    if (payload.amount > 0) {
-      await createPayment({
-        orderId: target.orderId,
-        amount: payload.amount,
-        method: payload.method,
-        collectedBy: payload.collectedBy ?? null,
-      });
-    }
-
-    await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
-    await setParkingOperationStatus(target.opId, 'DELIVERED');
-    await setOrderItemStatus(target.itemId, 'COMPLETED');
-    return true;
-  }, `Vehiculo entregado · ${target.plate}`);
-
-  if (ok) {
-    delivering.value = null;
-    await maybeCompleteDelivery(target.orderId);
+async function delegate(row: DeliveryTarget): Promise<void> {
+  const userId = delegatee[row.opId];
+  if (!userId) {
+    error.value = 'Selecciona a quien delegar la entrega.';
+    return;
   }
+  await run(() => setOrderDeliveryAssignment(row.orderId, userId), `Entrega delegada · ${row.plate}`);
+}
+
+function assigneeName(orderId: string): string {
+  const assigned = orderOfId(orderId)?.deliveryAssignedTo;
+  if (!assigned) return '—';
+  if (assigned === auth.profile?.id) return `${auth.displayName} (yo)`;
+  const person = dataset.value.users.find((u) => u.id === assigned);
+  return person ? `${person.name} ${person.lastName}`.trim() : 'Otra persona';
 }
 </script>
 
@@ -867,6 +761,7 @@ async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
               <th>Cliente</th>
               <th>Vehiculo</th>
               <th>Saldo</th>
+              <th>Delegada a</th>
               <th>Accion</th>
             </tr>
           </thead>
@@ -876,6 +771,27 @@ async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
               <td>{{ row.client }}</td>
               <td class="mono">{{ row.plate }}</td>
               <td>{{ money(row.due) }}</td>
+              <td>
+                <div class="delegate">
+                  <span class="delegate__who">{{ assigneeName(row.orderId) }}</span>
+                  <div class="delegate__controls">
+                    <select v-model="delegatee[row.opId]" :disabled="busy || !store.live">
+                      <option value="">Delegar a…</option>
+                      <option v-for="s in otherStaff" :key="s.id" :value="s.id">
+                        {{ s.name }} {{ s.lastName }}
+                      </option>
+                    </select>
+                    <button
+                      type="button"
+                      class="btn btn--tiny"
+                      :disabled="busy || !store.live || !delegatee[row.opId]"
+                      @click="delegate(row)"
+                    >
+                      Delegar
+                    </button>
+                  </div>
+                </div>
+              </td>
               <td>
                 <button
                   type="button"
@@ -1117,6 +1033,31 @@ async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
   font-size: 0.72rem;
   color: var(--muted);
   margin-top: 0.5rem;
+}
+
+.delegate {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.delegate__who {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.delegate__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.delegate__controls select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  max-width: 11rem;
 }
 
 @media print {

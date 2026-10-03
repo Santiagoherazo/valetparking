@@ -495,6 +495,20 @@ export async function setOrderDeliveredBy(orderId: string, userId: string | null
   if (error) throw new Error(describeError(error));
 }
 
+export async function setOrderDeliveryAssignment(
+  orderId: string,
+  userId: string | null,
+): Promise<void> {
+  const { error } = await requireSupabase()
+    .from('orders')
+    .update({
+      delivery_assigned_to: userId,
+      delivery_assigned_at: userId ? new Date().toISOString() : null,
+    })
+    .eq('id', orderId);
+  if (error) throw new Error(describeError(error));
+}
+
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   const { error } = await requireSupabase().from('order_items').update({ status }).eq('id', itemId);
   if (error) throw new Error(describeError(error));

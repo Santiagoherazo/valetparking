@@ -128,6 +128,7 @@ export interface DemoOrder {
   stationId?: string | null;
   receivedBy?: string | null;
   deliveredBy?: string | null;
+  deliveryAssignedTo?: string | null;
   couponId: string | null;
   status: OrderStatus;
   source: OrderSource;
