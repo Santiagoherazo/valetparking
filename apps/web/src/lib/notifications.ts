@@ -1,9 +1,13 @@
 /**
- * Notificaciones push de la app nativa (Android/iOS) via Capacitor + Firebase.
+ * Notificaciones push para las tres plataformas.
  *
- * Fuera de la app (navegador) no hay push: `notificationsSupported()` devuelve
- * `false` y el resto es no-op. La app Android necesita
- * `android/app/google-services.json` para que Firebase Cloud Messaging funcione.
+ *   * App nativa (Android/iOS, Capacitor): Firebase Cloud Messaging via
+ *     `@capacitor/push-notifications`. Requiere `google-services.json` (Android)
+ *     o `GoogleService-Info.plist` (iOS).
+ *   * Navegador (web/iOS Safari): Web Push via Firebase JS + service worker.
+ *
+ * Preferencia: si corremos dentro de la app nativa se usa SIEMPRE el modo
+ * nativo; el Web Push queda deshabilitado. En el navegador se usa Web Push.
  */
 
 import { isNativePlatform } from '@/lib/updates';
@@ -14,13 +18,52 @@ export type PushPermission = 'unsupported' | 'default' | 'granted' | 'denied';
 
 const TOKEN_KEY = 'cp-push-token';
 
-export function notificationsSupported(): boolean {
+interface FirebaseWebConfig {
+  apiKey: string;
+  authDomain?: string;
+  projectId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId: string;
+}
+
+function webConfig(): FirebaseWebConfig | null {
+  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+  const appId = import.meta.env.VITE_FIREBASE_APP_ID;
+  const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+  if (!apiKey || !projectId || !appId || !vapidKey) return null;
+  return {
+    apiKey,
+    projectId,
+    appId,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  };
+}
+
+/** Corre dentro de la app nativa (Capacitor). */
+export function isNative(): boolean {
   return isNativePlatform();
 }
 
-/** En la app nativa el push esta disponible (FCM via google-services.json). */
+function webPushSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    'Notification' in window &&
+    'serviceWorker' in navigator &&
+    typeof (window as unknown as { PushManager?: unknown }).PushManager !== 'undefined'
+  );
+}
+
+export function notificationsSupported(): boolean {
+  return isNative() || webPushSupported();
+}
+
+/** Hay algun modo de push disponible/ configurado. */
 export function isPushConfigured(): boolean {
-  return isNativePlatform();
+  return isNative() || webConfig() !== null;
 }
 
 export function storedPushToken(): string | null {
@@ -40,6 +83,8 @@ function storePushToken(token: string | null): void {
   }
 }
 
+/* ------------------------------- Nativo ---------------------------------- */
+
 function platform(): string {
   const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
   return cap?.getPlatform?.() ?? 'android';
@@ -47,7 +92,7 @@ function platform(): string {
 
 type PushPlugin = typeof import('@capacitor/push-notifications')['PushNotifications'];
 
-async function plugin(): Promise<PushPlugin> {
+async function nativePlugin(): Promise<PushPlugin> {
   const mod = await import('@capacitor/push-notifications');
   return mod.PushNotifications;
 }
@@ -69,7 +114,7 @@ function settle(token: string | null): void {
 async function ensureListeners(userId: string): Promise<void> {
   if (listenersReady) return;
   listenersReady = true;
-  const push = await plugin();
+  const push = await nativePlugin();
   await push.addListener('registration', (token) => {
     storePushToken(token.value);
     void registerPushToken(userId, token.value, platform(), null).catch(() => undefined);
@@ -81,10 +126,9 @@ async function ensureListeners(userId: string): Promise<void> {
   });
 }
 
-export async function pushPermission(): Promise<PushPermission> {
-  if (!notificationsSupported()) return 'unsupported';
+async function nativePermission(): Promise<PushPermission> {
   try {
-    const push = await plugin();
+    const push = await nativePlugin();
     const status = await push.checkPermissions();
     return status.receive === 'granted'
       ? 'granted'
@@ -96,14 +140,8 @@ export async function pushPermission(): Promise<PushPermission> {
   }
 }
 
-/**
- * Pide permiso (si hace falta), registra el dispositivo en FCM y guarda el
- * token. Devuelve el token si se obtuvo; `null` en caso contrario.
- */
-export async function enablePushNotifications(userId: string): Promise<string | null> {
-  if (!notificationsSupported()) return null;
-  const push = await plugin();
-
+async function enableNative(userId: string): Promise<string | null> {
+  const push = await nativePlugin();
   let status = await push.checkPermissions();
   if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') {
     status = await push.requestPermissions();
@@ -111,7 +149,6 @@ export async function enablePushNotifications(userId: string): Promise<string | 
   if (status.receive !== 'granted') return null;
 
   await ensureListeners(userId);
-
   const token = new Promise<string | null>((resolve) => {
     pendingResolve = resolve;
     pendingTimer = setTimeout(() => settle(null), 8000);
@@ -120,22 +157,98 @@ export async function enablePushNotifications(userId: string): Promise<string | 
   return token;
 }
 
-/** Desregistra el dispositivo y devuelve el token que estaba guardado. */
-export async function releasePushToken(): Promise<string | null> {
+async function releaseNative(): Promise<string | null> {
   const previous = storedPushToken();
   storePushToken(null);
   settle(null);
-  if (notificationsSupported()) {
-    try {
-      const push = await plugin();
-      await push.unregister();
-      await push.removeAllListeners();
-    } catch {
-      /* sin listeners que quitar */
-    }
+  try {
+    const push = await nativePlugin();
+    await push.unregister();
+    await push.removeAllListeners();
+  } catch {
+    /* sin listeners que quitar */
   }
   listenersReady = false;
   return previous;
+}
+
+/* -------------------------------- Web ------------------------------------ */
+
+function notificationFor(payload: {
+  notification?: { title?: string; body?: string };
+  data?: Record<string, string>;
+}): void {
+  const title = payload.notification?.title ?? payload.data?.title ?? 'Cars Parking';
+  const body = payload.notification?.body ?? payload.data?.body ?? '';
+  const notice = new Notification(title, { body, icon: '/icon-192.png' });
+  notice.onclick = () => {
+    window.focus();
+    notice.close();
+  };
+}
+
+async function enableWeb(userId: string): Promise<string | null> {
+  if (!webPushSupported()) return null;
+  const config = webConfig();
+  if (!config) return null;
+
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') return null;
+
+  const [{ initializeApp, getApps }, messaging] = await Promise.all([
+    import('firebase/app'),
+    import('firebase/messaging'),
+  ]);
+  if (!(await messaging.isSupported())) return null;
+
+  const app = getApps()[0] ?? initializeApp(config);
+  const registration = await navigator.serviceWorker.ready;
+  const token = await messaging.getToken(messaging.getMessaging(app), {
+    vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY,
+    serviceWorkerRegistration: registration,
+  });
+  storePushToken(token);
+  void registerPushToken(userId, token, 'web', navigator.userAgent).catch(() => undefined);
+  messaging.onMessage(messaging.getMessaging(app), notificationFor);
+  return token;
+}
+
+async function releaseWeb(): Promise<string | null> {
+  const previous = storedPushToken();
+  const config = webConfig();
+  if (config) {
+    try {
+      const [{ initializeApp, getApps }, messaging] = await Promise.all([
+        import('firebase/app'),
+        import('firebase/messaging'),
+      ]);
+      const app = getApps()[0] ?? initializeApp(config);
+      await messaging.deleteToken(messaging.getMessaging(app));
+    } catch {
+      /* el token local se limpia igual */
+    }
+  }
+  storePushToken(null);
+  return previous;
+}
+
+/* ------------------------------ API comun -------------------------------- */
+
+export async function pushPermission(): Promise<PushPermission> {
+  if (isNative()) return nativePermission();
+  if (!webPushSupported()) return 'unsupported';
+  return Notification.permission as PushPermission;
+}
+
+/** Pide permiso y registra el dispositivo; devuelve el token o null. */
+export async function enablePushNotifications(userId: string): Promise<string | null> {
+  if (!notificationsSupported()) return null;
+  return isNative() ? enableNative(userId) : enableWeb(userId);
+}
+
+/** Desregistra el dispositivo y devuelve el token que estaba guardado. */
+export async function releasePushToken(): Promise<string | null> {
+  return isNative() ? releaseNative() : releaseWeb();
 }
 
 export interface PushNotice {
