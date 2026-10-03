@@ -44,6 +44,7 @@ import type {
   DemoRole,
   DemoService,
   DemoServiceRate,
+  DemoShift,
   DemoSpace,
   DemoUser,
   DemoVehicle,
@@ -333,6 +334,15 @@ interface RawRating {
   created_at: string;
 }
 
+interface RawShift {
+  id: string;
+  code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  is_active: boolean;
+}
+
 /* -------------------------------- Mapeadores ------------------------------ */
 
 function mapOrderItem(row: RawOrderItem): DemoOrderItem {
@@ -366,6 +376,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     inspections,
     damageClaims,
     ratings,
+    shifts,
   ] = await Promise.all([
     selectAll<RawRole>('roles', 'id, code, name'),
     selectAll<RawBranch>('branches', 'id, code, name, city, address, total_capacity, timezone'),
@@ -422,6 +433,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
       'id, order_id, description, estimated_cost, paid_cost, status, opened_at, resolved_at',
     ),
     selectAll<RawRating>('ratings', 'id, order_id, user_id, staff_id, score, nps, comment, created_at'),
+    selectAll<RawShift>('shift_schedules', 'id, code, name, start_time, end_time, is_active'),
   ]);
 
   const mappedRoles: DemoRole[] = roles.map((r) => ({ id: r.id, code: r.code, name: r.name }));
@@ -626,6 +638,15 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     createdAt: r.created_at,
   }));
 
+  const mappedShifts: DemoShift[] = shifts.map((s) => ({
+    id: s.id,
+    code: s.code,
+    name: s.name,
+    startTime: s.start_time.slice(0, 5),
+    endTime: s.end_time.slice(0, 5),
+    isActive: s.is_active,
+  }));
+
   return {
     roles: mappedRoles,
     branches: mappedBranches,
@@ -643,5 +664,6 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     inspections: mappedInspections,
     damageClaims: mappedDamageClaims,
     ratings: mappedRatings,
+    shifts: mappedShifts,
   };
 }

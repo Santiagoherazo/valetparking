@@ -18,6 +18,7 @@ import {
   createParkingOperation,
   saveSignature,
   setOrderItemStatus,
+  setParkingOperationSpace,
   setParkingOperationStatus,
   uploadOrderMedia,
 } from '@/core/operations';
@@ -48,6 +49,7 @@ const spaceFor = reactive<Record<string, string>>({});
 
 interface ParkRow {
   itemId: string;
+  operationId: string | null;
   orderId: string;
   orderNumber: string;
   vehicleId: string;
@@ -73,17 +75,26 @@ const availableSpaces = computed(() =>
   dataset.value.spaces.filter((s) => s.status === 'AVAILABLE'),
 );
 
-/** Items PARKING de ordenes activas sin operacion (el valet aun no los trajo). */
+/**
+ * Items PARKING de ordenes activas pendientes de estacionar: sin operacion
+ * (el valet aun no los trajo) o con operacion en RECEIVED (el valet entrego
+ * las llaves y el key debe asignarles espacio y estacionarlos).
+ */
 const parkable = computed(() => {
-  const used = new Set(dataset.value.parkingOperations.map((o) => o.orderItemId));
-  const rows: { itemId: string; orderId: string; orderNumber: string; vehicleId: string; plate: string }[] = [];
+  const opByItem = new Map(
+    dataset.value.parkingOperations.map((o) => [o.orderItemId, o] as const),
+  );
+  const rows: ParkRow[] = [];
   for (const order of dataset.value.orders) {
     if (order.status === 'CANCELLED' || order.status === 'COMPLETED') continue;
     if (branchId.value && order.branchId !== branchId.value) continue;
     for (const item of order.items) {
-      if (serviceOf(item.serviceId)?.serviceType !== 'PARKING' || used.has(item.id)) continue;
+      if (serviceOf(item.serviceId)?.serviceType !== 'PARKING') continue;
+      const op = opByItem.get(item.id);
+      if (op && op.status !== 'RECEIVED') continue;
       rows.push({
         itemId: item.id,
+        operationId: op?.id ?? null,
         orderId: order.id,
         orderNumber: order.orderNumber,
         vehicleId: order.vehicleId,
@@ -131,16 +142,18 @@ async function confirmPark(payload: { signature: string | null; receivedBy: stri
   const mediaType = evidence.mediaType;
   const description = notes.value || null;
 
-  const opId = await run(
-    () =>
-      createParkingOperation({
-        orderItemId: row.itemId,
-        vehicleId: row.vehicleId,
-        parkingSpaceId: spaceId,
-        ticketCode: row.orderNumber,
-      }),
-    'Vehiculo recibido en parqueadero',
-  );
+  const opId = await run(async () => {
+    if (row.operationId) {
+      await setParkingOperationSpace(row.operationId, spaceId);
+      return row.operationId;
+    }
+    return createParkingOperation({
+      orderItemId: row.itemId,
+      vehicleId: row.vehicleId,
+      parkingSpaceId: spaceId,
+      ticketCode: row.orderNumber,
+    });
+  }, 'Vehiculo recibido en parqueadero');
   if (!opId) return;
 
   await run(async () => {

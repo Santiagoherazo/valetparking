@@ -34,6 +34,7 @@ function emptyDataset(): DemoDataset {
     inspections: [],
     damageClaims: [],
     ratings: [],
+    shifts: [],
   };
 }
 

@@ -30,6 +30,7 @@ export const {
   addInspectionPhoto,
   createParkingOperation,
   setParkingOperationStatus,
+  setParkingOperationSpace,
   setSpaceStatus,
   createAssignment,
   setAssignmentStatus,
@@ -44,6 +45,8 @@ export const {
   updateService,
   listUserStations,
   setUserStations,
+  listShifts,
+  updateShift,
   registerPushToken,
   removePushToken,
 } = container.operations;
@@ -76,5 +79,7 @@ export type {
   ServiceInput,
   ServicePatch,
   UserStationLink,
+  ShiftRecord,
+  ShiftPatch,
   PushTokenRecord,
 } from '@/data/operations';

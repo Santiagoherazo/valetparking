@@ -240,6 +240,15 @@ export interface Rating {
   createdAt: string;
 }
 
+export interface DemoShift {
+  id: string;
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  isActive: boolean;
+}
+
 export interface DemoDataset {
   roles: DemoRole[];
   branches: DemoBranch[];
@@ -257,6 +266,7 @@ export interface DemoDataset {
   inspections: DemoInspection[];
   damageClaims: DamageClaim[];
   ratings: Rating[];
+  shifts: DemoShift[];
 }
 
 export const ACTIVE_OPERATION_STATUSES: readonly ParkingOperationStatus[] = [

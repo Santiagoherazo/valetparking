@@ -20,18 +20,22 @@ import {
   listServices,
   listUserStations,
   listStations,
+  listShifts,
   setUserStations,
   updateService,
+  updateShift,
   updateStation,
   type ServiceRecord,
+  type ShiftRecord,
   type StationOption,
 } from '@/core/operations';
+import { activeShift } from '@/lib/shifts';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run } = useOpsAction();
 
-type Tab = 'users' | 'services' | 'stations';
+type Tab = 'users' | 'services' | 'stations' | 'shifts';
 const tab = ref<Tab>('users');
 
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
@@ -174,6 +178,38 @@ async function addStation(): Promise<void> {
   }
 }
 
+/* --------------------------------- Turnos ---------------------------------- */
+
+const shifts = ref<ShiftRecord[]>([]);
+const shiftsBusy = ref(false);
+
+const currentShift = computed(() => activeShift(dataset.value.shifts));
+
+async function loadShifts(): Promise<void> {
+  shiftsBusy.value = true;
+  try {
+    shifts.value = await listShifts();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    shiftsBusy.value = false;
+  }
+}
+
+async function saveShift(s: ShiftRecord): Promise<void> {
+  await run(
+    () =>
+      updateShift(s.id, {
+        name: s.name,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        isActive: s.isActive,
+      }),
+    'Turno guardado',
+  );
+  await loadShifts();
+}
+
 /* ------------------------------- Servicios --------------------------------- */
 
 const services = ref<ServiceRecord[]>([]);
@@ -239,7 +275,7 @@ async function saveService(s: ServiceRecord): Promise<void> {
 onMounted(async () => {
   if (!store.live) return;
   stationForm.branchId = branches.value[0]?.id ?? '';
-  await Promise.all([loadStations(), loadServices(), loadAssignments()]);
+  await Promise.all([loadStations(), loadServices(), loadAssignments(), loadShifts()]);
 });
 </script>
 
@@ -271,6 +307,14 @@ onMounted(async () => {
           @click="tab = 'stations'"
         >
           Estaciones
+        </button>
+        <button
+          type="button"
+          class="tabs__btn"
+          :class="{ 'tabs__btn--on': tab === 'shifts' }"
+          @click="tab = 'shifts'"
+        >
+          Turnos
         </button>
       </div>
     </header>
@@ -583,6 +627,55 @@ onMounted(async () => {
             <button class="btn btn--primary" type="submit" :disabled="busy">Crear estacion</button>
           </div>
         </form>
+      </div>
+    </template>
+
+    <!-- -------------------------------- Turnos ------------------------------ -->
+    <template v-else-if="tab === 'shifts'">
+      <div class="card">
+        <div class="card__head">
+          <h2>Turnos operativos</h2>
+          <p class="card__hint">
+            Fuera de turno, quien cierre la operacion se encarga de las solicitudes de retiro
+            pendientes.
+          </p>
+        </div>
+        <p v-if="currentShift" class="banner banner--info">
+          Turno actual: <strong>{{ currentShift.name }}</strong>
+          ({{ currentShift.startTime }}–{{ currentShift.endTime }})
+        </p>
+        <p v-else class="banner banner--warn">No hay turno activo en este momento.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Codigo</th>
+                <th>Nombre</th>
+                <th>Desde</th>
+                <th>Hasta</th>
+                <th>Activo</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in shifts" :key="s.id">
+                <td class="mono">{{ s.code }}</td>
+                <td><input v-model="s.name" class="input" type="text" /></td>
+                <td><input v-model="s.startTime" class="input input--time" type="time" /></td>
+                <td><input v-model="s.endTime" class="input input--time" type="time" /></td>
+                <td><input v-model="s.isActive" type="checkbox" /></td>
+                <td>
+                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="saveShift(s)">
+                    Guardar
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="!shiftsBusy && shifts.length === 0">
+                <td colspan="6" class="empty">Sin turnos configurados.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </template>
   </section>

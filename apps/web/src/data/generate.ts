@@ -34,6 +34,7 @@ import type {
   DemoRole,
   DemoService,
   DemoServiceRate,
+  DemoShift,
   DemoSpace,
   DemoUser,
   DemoVehicle,
@@ -963,6 +964,12 @@ export function generateDataset(seed = 20260101): DemoDataset {
 
   orders.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+  const shifts: DemoShift[] = [
+    { id: 'shift-t1', code: 'T1', name: 'Turno 1 · dia', startTime: '06:00', endTime: '18:30', isActive: true },
+    { id: 'shift-t2', code: 'T2', name: 'Turno 2 · tarde/noche', startTime: '18:30', endTime: '00:00', isActive: true },
+    { id: 'shift-t3', code: 'T3', name: 'Turno 3 · madrugada', startTime: '00:00', endTime: '04:00', isActive: true },
+  ];
+
   return {
     roles,
     branches,
@@ -980,5 +987,6 @@ export function generateDataset(seed = 20260101): DemoDataset {
     inspections,
     damageClaims,
     ratings,
+    shifts,
   };
 }

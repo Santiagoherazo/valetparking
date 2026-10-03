@@ -28,8 +28,10 @@ export interface DeliveryPayload {
  * operaciones.
  */
 
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { money } from '@/lib/format';
+import { listOrderMedia, type OrderMediaItem } from '@/core/operations';
+import MediaGallery from './MediaGallery.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -38,6 +40,7 @@ const props = withDefaults(
     total: number;
     paid: number;
     due: number;
+    orderId?: string | null;
     meId?: string | null;
     meLabel?: string;
     staff?: { id: string; label: string }[];
@@ -45,11 +48,24 @@ const props = withDefaults(
   {
     title: 'Entregar vehiculo',
     subtitle: 'Cobra el saldo y deja la evidencia de la entrega.',
+    orderId: null,
     meId: null,
     meLabel: 'Yo',
     staff: () => [],
   },
 );
+
+const registeredMedia = ref<OrderMediaItem[]>([]);
+
+onMounted(async () => {
+  if (!props.orderId) return;
+  try {
+    registeredMedia.value = await listOrderMedia(props.orderId);
+  } catch {
+    registeredMedia.value = [];
+  }
+});
+
 
 const emit = defineEmits<{
   (event: 'confirm', payload: DeliveryPayload): void;
@@ -170,6 +186,12 @@ function confirm(): void {
         <p class="hint">
           Cobrado {{ money(charged) }} · queda debiendo {{ money(remaining) }}
         </p>
+      </template>
+
+      <template v-if="registeredMedia.length">
+        <h4 class="subhead">Evidencia registrada del vehiculo</h4>
+        <p class="hint">Revisa fotos y videos del ingreso antes de entregar.</p>
+        <MediaGallery :items="registeredMedia" />
       </template>
 
       <h4 class="subhead">Evidencia de la entrega</h4>

@@ -613,6 +613,18 @@ export async function setParkingOperationStatus(
   if (error) throw new Error(describeError(error));
 }
 
+/** Asigna (o cambia) el espacio fisico de una operacion de parqueo. */
+export async function setParkingOperationSpace(
+  operationId: string,
+  spaceId: string | null,
+): Promise<void> {
+  const { error } = await requireSupabase()
+    .from('parking_operations')
+    .update({ parking_space_id: spaceId })
+    .eq('id', operationId);
+  if (error) throw new Error(describeError(error));
+}
+
 export async function setSpaceStatus(spaceId: string, status: string): Promise<void> {
   const { error } = await requireSupabase()
     .from('parking_spaces')
@@ -922,6 +934,51 @@ export async function setUserStations(userId: string, stationIds: string[]): Pro
   }));
   const inserted = await client.from('user_stations').insert(rows);
   if (inserted.error) throw new Error(describeError(inserted.error));
+}
+
+/* --------------------------------- Turnos ---------------------------------- */
+
+export interface ShiftRecord {
+  id: string;
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  isActive: boolean;
+}
+
+export async function listShifts(): Promise<ShiftRecord[]> {
+  const { data, error } = await requireSupabase()
+    .from('shift_schedules')
+    .select('id, code, name, start_time, end_time, is_active')
+    .order('start_time', { ascending: true });
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((r) => ({
+    id: r.id as string,
+    code: r.code as string,
+    name: r.name as string,
+    startTime: (r.start_time as string).slice(0, 5),
+    endTime: (r.end_time as string).slice(0, 5),
+    isActive: Boolean(r.is_active),
+  }));
+}
+
+export interface ShiftPatch {
+  name?: string;
+  startTime?: string;
+  endTime?: string;
+  isActive?: boolean;
+}
+
+export async function updateShift(id: string, patch: ShiftPatch): Promise<void> {
+  const row: Record<string, unknown> = {};
+  if (patch.name !== undefined) row.name = patch.name.trim();
+  if (patch.startTime !== undefined) row.start_time = patch.startTime;
+  if (patch.endTime !== undefined) row.end_time = patch.endTime;
+  if (patch.isActive !== undefined) row.is_active = patch.isActive;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await requireSupabase().from('shift_schedules').update(row).eq('id', id);
+  if (error) throw new Error(describeError(error));
 }
 
 /* --------------------------- Notificaciones push --------------------------- */

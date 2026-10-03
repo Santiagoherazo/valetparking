@@ -10,16 +10,24 @@
  *      cobrar el saldo.
  */
 
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { AssignmentStatus } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
+import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
+import MediaGallery from '@/components/MediaGallery.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
-import { createParkingOperation, setAssignmentStatus } from '@/core/operations';
+import {
+  createParkingOperation,
+  listOrderMedia,
+  setAssignmentStatus,
+  uploadOrderMedia,
+  type OrderMediaItem,
+} from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 
 const auth = useAuthStore();
@@ -88,15 +96,50 @@ const pickups = computed<PickupRow[]>(() => {
 });
 
 async function takeKeys(row: PickupRow): Promise<void> {
-  await run(
-    () =>
-      createParkingOperation({
-        orderItemId: row.itemId,
-        vehicleId: row.vehicleId,
-        ticketCode: row.orderNumber,
-      }),
-    `Llaves recibidas · ${row.plate}`,
-  );
+  takingKeys.value = row;
+}
+
+async function confirmTakeKeys(payload: {
+  file: File;
+  mediaType: 'PHOTO' | 'VIDEO';
+  note: string;
+}): Promise<void> {
+  const row = takingKeys.value;
+  if (!row) return;
+  const ok = await run(async () => {
+    await createParkingOperation({
+      orderItemId: row.itemId,
+      vehicleId: row.vehicleId,
+      ticketCode: row.orderNumber,
+    });
+    await uploadOrderMedia({
+      orderId: row.orderId,
+      kind: 'VEHICLE',
+      file: payload.file,
+      mediaType: payload.mediaType,
+      description: payload.note || 'Foto de placa (valet)',
+    });
+    return true as const;
+  }, `Llaves recibidas · ${row.plate}`);
+  if (ok) takingKeys.value = null;
+}
+
+/* ------------------- Ver el estado con el que llega el vehiculo ------------- */
+
+const takingKeys = ref<PickupRow | null>(null);
+const viewing = ref<{ orderNumber: string; plate: string; items: OrderMediaItem[] } | null>(null);
+const analyzing = ref(false);
+
+async function viewStatus(row: PickupRow): Promise<void> {
+  analyzing.value = true;
+  try {
+    const items = await listOrderMedia(row.orderId);
+    viewing.value = { orderNumber: row.orderNumber, plate: row.plate, items };
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    analyzing.value = false;
+  }
 }
 
 /* ----------------------------- 2. Asignaciones ----------------------------- */
@@ -184,14 +227,24 @@ const doneAssignments = computed(() =>
               <td>{{ row.client }}</td>
               <td>{{ row.phone }}</td>
               <td>
-                <button
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="takeKeys(row)"
-                >
-                  Recibir llaves
-                </button>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="btn btn--tiny"
+                    :disabled="busy || !store.live || analyzing"
+                    @click="viewStatus(row)"
+                  >
+                    Ver estado
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--tiny btn--primary"
+                    :disabled="busy || !store.live"
+                    @click="takeKeys(row)"
+                  >
+                    Recibir llaves
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -298,6 +351,31 @@ const doneAssignments = computed(() =>
     <p class="role-head__sub">Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}</p>
     <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
 
+    <div v-if="viewing" class="modal" @click.self="viewing = null">
+      <div class="modal__box">
+        <header class="modal__head">
+          <div>
+            <h3>Estado del vehiculo</h3>
+            <p class="modal__sub">
+              {{ viewing.plate }} · orden {{ viewing.orderNumber }} — revisa el video/fotos del ingreso
+            </p>
+          </div>
+          <button type="button" class="modal__x" @click="viewing = null">×</button>
+        </header>
+        <MediaGallery :items="viewing.items" empty-text="El BANCO no registro evidencia del ingreso." />
+      </div>
+    </div>
+
+    <CaptureMediaModal
+      v-if="takingKeys"
+      title="Recibir llaves"
+      :subtitle="`${takingKeys.plate} · foto de la placa al recibir`"
+      hint="Estado, rayones, placa..."
+      confirm-label="Confirmar recepcion"
+      @confirm="confirmTakeKeys"
+      @cancel="takingKeys = null"
+    />
+
     <DeliveryModal
       v-if="delivering"
       :title="`Entregar ${delivering.plate}`"
@@ -305,6 +383,7 @@ const doneAssignments = computed(() =>
       :total="delivering.total"
       :paid="delivering.paid"
       :due="delivering.due"
+      :order-id="delivering.orderId"
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
       :staff="collectorOptions"
@@ -401,5 +480,62 @@ const doneAssignments = computed(() =>
   flex-direction: row;
   align-items: center;
   gap: 0.4rem;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.modal__box {
+  width: min(560px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.modal__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.modal__sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.modal__x {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.3rem;
+  line-height: 1;
 }
 </style>

@@ -435,6 +435,32 @@ async function requestExit(row: ExitRow): Promise<void> {
   );
 }
 
+/** Solicitud manual de retiro escribiendo la placa (cuando el cliente la pide). */
+const manualPlate = ref('');
+
+async function manualRequestExit(): Promise<void> {
+  const needle = manualPlate.value.trim().toUpperCase().replace(/\s+/g, '');
+  if (!needle) return;
+  const row = parkedOps.value.find(
+    (r) => r.plate.toUpperCase().replace(/\s+/g, '') === needle,
+  );
+  if (!row) {
+    error.value = `No hay un vehiculo estacionado con la placa ${needle}.`;
+    return;
+  }
+  await requestExit(row);
+  if (!error.value) manualPlate.value = '';
+}
+
+/** Enlace de WhatsApp (placeholder) para avisar del retiro al encargado. */
+function waLink(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+function waMessage(row: ExitRow): string {
+  return `Solicitud de retiro: vehiculo ${row.plate} (orden ${row.orderNumber}). Favor traerlo a la recepcion.`;
+}
+
 const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
   useDeliveryCheckout(run);
 
@@ -722,6 +748,17 @@ function assigneeName(orderId: string): string {
         <h2>Solicitar retiro</h2>
         <span class="card__hint">Avisa al patio para que saque el vehiculo</span>
       </header>
+      <form class="manual-exit" @submit.prevent="manualRequestExit">
+        <input
+          v-model="manualPlate"
+          class="input mono"
+          type="text"
+          placeholder="Placa del vehiculo"
+        />
+        <button class="btn btn--tiny" type="submit" :disabled="busy || !store.live">
+          Solicitar por placa
+        </button>
+      </form>
       <div class="table-wrap">
         <table>
           <thead>
@@ -738,14 +775,24 @@ function assigneeName(orderId: string): string {
               <td class="mono">{{ row.plate }}</td>
               <td :title="dateTime(row.since)">{{ dateTime(row.since) }}</td>
               <td>
-                <button
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="requestExit(row)"
-                >
-                  Solicitar retiro
-                </button>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="btn btn--tiny btn--primary"
+                    :disabled="busy || !store.live"
+                    @click="requestExit(row)"
+                  >
+                    Solicitar retiro
+                  </button>
+                  <a
+                    class="btn btn--tiny"
+                    :href="waLink(waMessage(row))"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    WhatsApp
+                  </a>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -827,6 +874,7 @@ function assigneeName(orderId: string): string {
       :total="delivering.total"
       :paid="delivering.paid"
       :due="delivering.due"
+      :order-id="delivering.orderId"
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
       :staff="collectorOptions"
@@ -1067,6 +1115,28 @@ function assigneeName(orderId: string): string {
   border-radius: 6px;
   font-size: 0.75rem;
   max-width: 11rem;
+}
+
+.manual-exit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.manual-exit .input {
+  max-width: 12rem;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.row-actions a {
+  text-decoration: none;
 }
 
 @media print {
