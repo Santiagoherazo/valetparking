@@ -4,12 +4,12 @@
  * Una orden necesita ENTRY antes de IN_PROGRESS y EXIT antes de COMPLETED.
  */
 
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { InspectionType } from '@valetparking/shared';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { createInspection } from '@/core/operations';
+import { createInspection, listOrderMedia, type OrderMediaItem } from '@/core/operations';
 import { dateTime } from '@/lib/format';
 
 const store = useDataStore();
@@ -17,6 +17,12 @@ const { dataset } = storeToRefs(store);
 const { busy, error, notice, run, clear } = useOpsAction();
 
 const live = store.live;
+
+const signatureOpen = ref(false);
+const signatureLoading = ref(false);
+const signatureError = ref('');
+const signatureItems = ref<OrderMediaItem[]>([]);
+const signatureLabel = ref('');
 
 const form = reactive({
   orderId: '',
@@ -59,6 +65,25 @@ async function submit(): Promise<void> {
     form.observations = '';
     form.hasDamage = false;
     form.customerSigned = false;
+  }
+}
+
+async function viewSignature(orderId: string): Promise<void> {
+  signatureLabel.value = orderOf(orderId)?.orderNumber ?? '—';
+  signatureItems.value = [];
+  signatureError.value = '';
+  signatureOpen.value = true;
+  signatureLoading.value = true;
+  try {
+    const media = await listOrderMedia(orderId);
+    signatureItems.value = media.filter((m) => m.kind === 'SIGNATURE' && m.mediaType === 'PHOTO');
+    if (signatureItems.value.length === 0) {
+      signatureError.value = 'Esta orden no tiene firma registrada.';
+    }
+  } catch (e) {
+    signatureError.value = e instanceof Error ? e.message : 'No se pudo cargar la firma.';
+  } finally {
+    signatureLoading.value = false;
   }
 }
 </script>
@@ -126,6 +151,7 @@ async function submit(): Promise<void> {
             <th>Tipo</th>
             <th>Danos</th>
             <th>Firmada</th>
+            <th>Firma</th>
             <th>Creada</th>
           </tr>
         </thead>
@@ -136,11 +162,38 @@ async function submit(): Promise<void> {
             <td>{{ i.inspectionType }}</td>
             <td>{{ i.hasDamage ? 'Si' : 'No' }}</td>
             <td>{{ i.customerSigned ? 'Si' : 'No' }}</td>
+            <td>
+              <button type="button" class="btn btn--tiny" @click="viewSignature(i.orderId)">
+                Ver firma
+              </button>
+            </td>
             <td :title="dateTime(i.createdAt)">{{ i.createdAt.slice(0, 16).replace('T', ' ') }}</td>
           </tr>
         </tbody>
       </table>
       <p v-if="inspections.length === 0" class="empty">Sin inspecciones.</p>
+    </div>
+
+    <div v-if="signatureOpen" class="lightbox" @click.self="signatureOpen = false">
+      <div class="lightbox__box">
+        <header class="lightbox__head">
+          <div>
+            <h3>Firma · {{ signatureLabel }}</h3>
+            <p class="lightbox__sub">Registro de conformidad del cliente</p>
+          </div>
+          <button type="button" class="lightbox__x" @click="signatureOpen = false">×</button>
+        </header>
+        <p v-if="signatureLoading" class="empty">Cargando firma...</p>
+        <p v-else-if="signatureError" class="banner banner--error">{{ signatureError }}</p>
+        <div v-else class="lightbox__imgs">
+          <figure v-for="s in signatureItems" :key="s.id">
+            <img :src="s.url" alt="Firma del cliente" />
+            <figcaption :title="dateTime(s.createdAt)">
+              {{ s.createdAt.slice(0, 16).replace('T', ' ') }}
+            </figcaption>
+          </figure>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -158,5 +211,81 @@ async function submit(): Promise<void> {
   gap: 0.35rem;
   font-size: 0.78rem;
   color: var(--text-2);
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.lightbox__box {
+  width: min(460px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+}
+
+.lightbox__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.lightbox__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.lightbox__sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.lightbox__x {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.lightbox__imgs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.lightbox__imgs figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lightbox__imgs img {
+  width: 100%;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.lightbox__imgs figcaption {
+  font-size: 0.7rem;
+  color: var(--muted);
 }
 </style>
