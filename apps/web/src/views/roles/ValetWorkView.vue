@@ -10,29 +10,15 @@
  *      cobrar el saldo.
  */
 
-import { computed, reactive, ref } from 'vue';
+import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import {
-  PAYMENT_METHODS,
-  type AssignmentStatus,
-  type PaymentMethod,
-} from '@valetparking/shared';
+import type { AssignmentStatus } from '@valetparking/shared';
 import StatusBadge from '@/components/StatusBadge.vue';
-import SignatureModal from '@/components/SignatureModal.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import {
-  createInspection,
-  createParkingOperation,
-  createPayment,
-  saveSignature,
-  setAssignmentStatus,
-  setOrderItemStatus,
-  setOrderStatus,
-  setParkingOperationStatus,
-} from '@/core/operations';
-import { dateTime, money } from '@/lib/format';
+import { createParkingOperation, setAssignmentStatus } from '@/core/operations';
+import { dateTime } from '@/lib/format';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -131,101 +117,6 @@ async function advanceAssignment(id: string, current: AssignmentStatus): Promise
   await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
 }
 
-/* -------------------------- 3. Entrega y cobro ----------------------------- */
-
-interface DeliverRow {
-  opId: string;
-  orderId: string;
-  itemId: string;
-  vehicleId: string;
-  orderNumber: string;
-  plate: string;
-  total: number;
-  paid: number;
-  due: number;
-}
-const deliverForm = reactive<Record<string, { method: PaymentMethod; hasDamage: boolean }>>({});
-
-const deliverable = computed<DeliverRow[]>(() =>
-  dataset.value.parkingOperations
-    .filter((op) => op.status === 'READY_FOR_DELIVERY')
-    .map((op) => {
-      const order = dataset.value.orders.find((o) => o.id === op.orderId);
-      const paid = dataset.value.payments
-        .filter((p) => p.orderId === op.orderId && p.status === 'APPROVED')
-        .reduce((sum, p) => sum + p.amount - p.refundedAmount, 0);
-      return {
-        opId: op.id,
-        orderId: op.orderId,
-        itemId: op.orderItemId,
-        vehicleId: op.vehicleId,
-        orderNumber: order?.orderNumber ?? '—',
-        plate: vehiclePlate(op.vehicleId),
-        total: order?.total ?? 0,
-        paid,
-        due: Math.max(0, (order?.total ?? 0) - paid),
-      };
-    }),
-);
-
-function formFor(id: string) {
-  if (!deliverForm[id]) deliverForm[id] = { method: 'CASH', hasDamage: false };
-  return deliverForm[id];
-}
-
-async function maybeComplete(orderId: string): Promise<void> {
-  const order = dataset.value.orders.find((o) => o.id === orderId);
-  if (!order || order.status !== 'IN_PROGRESS') return;
-  if (order.items.some((i) => i.status !== 'COMPLETED')) return;
-  const paid = dataset.value.payments
-    .filter((p) => p.orderId === orderId && p.status === 'APPROVED')
-    .reduce((sum, p) => sum + p.amount - p.refundedAmount, 0);
-  if (paid < order.total) return;
-  await run(() => setOrderStatus(orderId, 'COMPLETED'), 'Orden completada');
-}
-
-const delivering = ref<DeliverRow | null>(null);
-
-function deliver(row: DeliverRow): void {
-  delivering.value = row;
-}
-
-async function confirmDeliver(payload: { signature: string | null }): Promise<void> {
-  const row = delivering.value;
-  if (!row) return;
-  const form = formFor(row.opId);
-  const hasExit = dataset.value.inspections.some(
-    (i) => i.orderId === row.orderId && i.inspectionType === 'EXIT',
-  );
-
-  const ok = await run(async () => {
-    if (payload.signature) await saveSignature(row.orderId, payload.signature);
-    if (!hasExit) {
-      await createInspection({
-        orderId: row.orderId,
-        vehicleId: row.vehicleId,
-        inspectionType: 'EXIT',
-        hasDamage: form.hasDamage,
-        customerSigned: Boolean(payload.signature),
-        observations: 'Entrega de vehiculo',
-        inspectedBy: auth.profile?.id ?? null,
-      });
-    }
-    if (row.due > 0) {
-      await createPayment({
-        orderId: row.orderId,
-        amount: row.due,
-        method: form.method,
-      });
-    }
-    await setParkingOperationStatus(row.opId, 'DELIVERED');
-    await setOrderItemStatus(row.itemId, 'COMPLETED');
-  }, `Vehiculo entregado · ${row.plate}`);
-
-  delivering.value = null;
-  if (ok) await maybeComplete(row.orderId);
-}
-
 /* ------------------------------- Historial --------------------------------- */
 
 const doneAssignments = computed(() =>
@@ -240,12 +131,12 @@ const doneAssignments = computed(() =>
         <p class="role-head__eyebrow">Valet</p>
         <h1>Traslados y entregas</h1>
         <p class="role-head__sub">
-          Recibe las llaves, lleva el vehiculo al parqueadero y entregalo al cliente.
+          Recibe las llaves y lleva el vehiculo al parqueadero.
         </p>
       </div>
       <div class="role-head__stat">
-        <strong>{{ pickups.length + deliverable.length }}</strong>
-        <span>tareas activas</span>
+        <strong>{{ pickups.length }}</strong>
+        <span>por trasladar</span>
       </div>
     </header>
 
@@ -292,44 +183,6 @@ const doneAssignments = computed(() =>
         </table>
         <p v-if="pickups.length === 0" class="empty">No hay vehiculos listos para trasladar.</p>
       </div>
-    </article>
-
-    <article class="card">
-      <header class="card__head">
-        <h2>Entregar y cobrar</h2>
-        <span class="card__hint">{{ deliverable.length }} listos para salida</span>
-      </header>
-      <div v-for="row in deliverable" :key="row.opId" class="item-card">
-        <div class="deliver__head">
-          <span class="mono">{{ row.orderNumber }}</span>
-          <span class="mono">{{ row.plate }}</span>
-          <span class="deliver__due">
-            Total {{ money(row.total) }} · Pagado {{ money(row.paid) }} ·
-            <strong>Saldo {{ money(row.due) }}</strong>
-          </span>
-        </div>
-        <div class="grid grid--tight">
-          <label class="field">
-            <span>Medio de pago</span>
-            <select v-model="formFor(row.opId).method" class="input">
-              <option v-for="m in PAYMENT_METHODS" :key="m" :value="m">{{ m }}</option>
-            </select>
-          </label>
-          <label class="field field--check">
-            <input v-model="formFor(row.opId).hasDamage" type="checkbox" />
-            <span>Nuevos daños</span>
-          </label>
-        </div>
-        <button
-          type="button"
-          class="btn btn--tiny btn--primary"
-          :disabled="busy || !store.live"
-          @click="deliver(row)"
-        >
-          Entregar {{ row.due > 0 ? 'y cobrar' : '' }}
-        </button>
-      </div>
-      <p v-if="deliverable.length === 0" class="empty">Sin entregas pendientes.</p>
     </article>
 
     <article class="card">
@@ -391,14 +244,6 @@ const doneAssignments = computed(() =>
 
     <p class="role-head__sub">Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}</p>
     <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
-
-    <SignatureModal
-      v-if="delivering"
-      title="Entregar vehiculo"
-      :subtitle="`${delivering.plate} · firma de recibido`"
-      @confirm="confirmDeliver"
-      @cancel="delivering = null"
-    />
   </section>
 </template>
 

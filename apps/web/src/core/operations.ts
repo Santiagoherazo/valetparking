@@ -23,6 +23,7 @@ export const {
   createOrder,
   setOrderStatus,
   setOrderReceivedBy,
+  setOrderDeliveredBy,
   setOrderItemStatus,
   createInspection,
   addInspectionPhoto,

@@ -17,10 +17,13 @@ import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import SignaturePad from '@/components/SignaturePad.vue';
+import DeliveryModal, { type DeliveryPayload } from '@/components/DeliveryModal.vue';
 import {
   createCustomer,
+  createDamageClaim,
   createInspection,
   createOrder,
+  createPayment,
   createVehicle,
   findCustomerByPhone,
   findVehicleByPlate,
@@ -29,8 +32,11 @@ import {
   listUserStations,
   listStations,
   saveSignature,
+  setOrderDeliveredBy,
+  setOrderItemStatus,
   setOrderReceivedBy,
   setOrderStatus,
+  setParkingOperationStatus,
   uploadOrderMedia,
   type MediaType,
   type ServiceOption,
@@ -374,6 +380,194 @@ function clientOf(orderId: string): string {
 function printReceipt(): void {
   window.print();
 }
+
+/* --------------------------- 4. Retiro y entrega --------------------------- */
+
+function orderOfId(orderId: string) {
+  return dataset.value.orders.find((o) => o.id === orderId);
+}
+
+function vehiclePlateOf(vehicleId: string): string {
+  return dataset.value.vehicles.find((v) => v.id === vehicleId)?.plate ?? '—';
+}
+
+function opInScope(op: { orderId: string }): boolean {
+  const order = orderOfId(op.orderId);
+  return order ? inScope(order) : false;
+}
+
+interface ExitRow {
+  opId: string;
+  orderId: string;
+  vehicleId: string;
+  orderNumber: string;
+  plate: string;
+  since: string | null;
+}
+
+function toExitRow(op: { id: string; orderId: string; vehicleId: string; parkedAt: string | null }): ExitRow {
+  return {
+    opId: op.id,
+    orderId: op.orderId,
+    vehicleId: op.vehicleId,
+    orderNumber: orderOfId(op.orderId)?.orderNumber ?? '—',
+    plate: vehiclePlateOf(op.vehicleId),
+    since: op.parkedAt,
+  };
+}
+
+/** Vehiculos estacionados: aun no se ha pedido el retiro. */
+const parkedOps = computed<ExitRow[]>(() =>
+  dataset.value.parkingOperations
+    .filter((op) => op.status === 'PARKED' && opInScope(op))
+    .map(toExitRow)
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
+);
+
+/** Retiros ya avisados al patio, esperando que queden listos. */
+const waitingExit = computed(() =>
+  dataset.value.parkingOperations.filter((op) => op.status === 'EXIT_REQUESTED' && opInScope(op)),
+);
+
+async function requestExit(row: ExitRow): Promise<void> {
+  await run(
+    () => setParkingOperationStatus(row.opId, 'EXIT_REQUESTED'),
+    `Retiro solicitado · ${row.plate}`,
+  );
+}
+
+interface DeliveryTarget {
+  opId: string;
+  orderId: string;
+  itemId: string;
+  vehicleId: string;
+  orderNumber: string;
+  plate: string;
+  client: string;
+  phone: string;
+  total: number;
+  paid: number;
+  due: number;
+}
+
+function paidFor(orderId: string): number {
+  return dataset.value.payments
+    .filter((p) => p.orderId === orderId && p.status === 'APPROVED')
+    .reduce((sum, p) => sum + p.amount - p.refundedAmount, 0);
+}
+
+const deliverable = computed<DeliveryTarget[]>(() =>
+  dataset.value.parkingOperations
+    .filter((op) => op.status === 'READY_FOR_DELIVERY' && opInScope(op))
+    .map((op) => {
+      const order = orderOfId(op.orderId);
+      const user = dataset.value.users.find((u) => u.id === order?.userId);
+      const total = order?.total ?? 0;
+      const paid = paidFor(op.orderId);
+      return {
+        opId: op.id,
+        orderId: op.orderId,
+        itemId: op.orderItemId,
+        vehicleId: op.vehicleId,
+        orderNumber: order?.orderNumber ?? '—',
+        plate: vehiclePlateOf(op.vehicleId),
+        client: user ? `${user.name} ${user.lastName}`.trim() : '—',
+        phone: user?.phone ?? '—',
+        total,
+        paid,
+        due: Math.max(0, total - paid),
+      };
+    })
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
+);
+
+const delivering = ref<DeliveryTarget | null>(null);
+
+function openDelivery(target: DeliveryTarget): void {
+  delivering.value = target;
+}
+
+const collectorOptions = computed(() =>
+  otherStaff.value.map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.role}` })),
+);
+
+async function maybeCompleteDelivery(orderId: string): Promise<void> {
+  const order = orderOfId(orderId);
+  if (!order || order.status !== 'IN_PROGRESS') return;
+  if (order.items.some((i) => i.status !== 'COMPLETED')) return;
+  if (paidFor(orderId) < order.total) return;
+  await run(() => setOrderStatus(orderId, 'COMPLETED'), 'Orden completada');
+}
+
+async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
+  const target = delivering.value;
+  if (!target) return;
+
+  const ok = await run(async () => {
+    const hasExit = dataset.value.inspections.some(
+      (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
+    );
+    let inspectionId: string | null = null;
+    if (!hasExit) {
+      inspectionId = await createInspection({
+        orderId: target.orderId,
+        vehicleId: target.vehicleId,
+        inspectionType: 'EXIT',
+        hasDamage: payload.incidentHas,
+        customerSigned: false,
+        observations: payload.incidentNote || 'Entrega de vehiculo',
+        inspectedBy: auth.profile?.id ?? null,
+      });
+    }
+
+    for (const media of payload.vehicleMedia) {
+      await uploadOrderMedia({
+        orderId: target.orderId,
+        inspectionId,
+        kind: 'VEHICLE',
+        file: media.file,
+        mediaType: media.mediaType,
+        description: media.description || 'Evidencia de entrega',
+      });
+    }
+
+    if (payload.incidentHas) {
+      await createDamageClaim({
+        orderId: target.orderId,
+        description: payload.incidentNote || 'Novedad reportada en la entrega',
+      });
+      for (const media of payload.incidentMedia) {
+        await uploadOrderMedia({
+          orderId: target.orderId,
+          inspectionId,
+          kind: 'DAMAGE',
+          file: media.file,
+          mediaType: media.mediaType,
+          description: media.description || payload.incidentNote || 'Novedad reportada',
+        });
+      }
+    }
+
+    if (payload.amount > 0) {
+      await createPayment({
+        orderId: target.orderId,
+        amount: payload.amount,
+        method: payload.method,
+        collectedBy: payload.collectedBy ?? null,
+      });
+    }
+
+    await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
+    await setParkingOperationStatus(target.opId, 'DELIVERED');
+    await setOrderItemStatus(target.itemId, 'COMPLETED');
+    return true;
+  }, `Vehiculo entregado · ${target.plate}`);
+
+  if (ok) {
+    delivering.value = null;
+    await maybeCompleteDelivery(target.orderId);
+  }
+}
 </script>
 
 <template>
@@ -620,7 +814,100 @@ function printReceipt(): void {
       </div>
     </article>
 
+    <article class="card">
+      <header class="card__head">
+        <h2>Solicitar retiro</h2>
+        <span class="card__hint">Avisa al patio para que saque el vehiculo</span>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Orden</th>
+              <th>Vehiculo</th>
+              <th>Parqueado</th>
+              <th>Accion</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in parkedOps" :key="row.opId">
+              <td class="mono">{{ row.orderNumber }}</td>
+              <td class="mono">{{ row.plate }}</td>
+              <td :title="dateTime(row.since)">{{ dateTime(row.since) }}</td>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn--tiny btn--primary"
+                  :disabled="busy || !store.live"
+                  @click="requestExit(row)"
+                >
+                  Solicitar retiro
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="parkedOps.length === 0" class="empty">No hay vehiculos estacionados.</p>
+      </div>
+      <p v-if="waitingExit.length" class="hint">
+        {{ waitingExit.length }} retiro(s) avisado(s) al patio, esperando estar listo(s).
+      </p>
+    </article>
+
+    <article class="card">
+      <header class="card__head">
+        <h2>Entregar y cobrar</h2>
+        <span class="card__hint">Vehiculos listos para entregar al cliente</span>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Orden</th>
+              <th>Cliente</th>
+              <th>Vehiculo</th>
+              <th>Saldo</th>
+              <th>Accion</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in deliverable" :key="row.opId">
+              <td class="mono">{{ row.orderNumber }}</td>
+              <td>{{ row.client }}</td>
+              <td class="mono">{{ row.plate }}</td>
+              <td>{{ money(row.due) }}</td>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn--tiny btn--primary"
+                  :disabled="busy || !store.live"
+                  @click="openDelivery(row)"
+                >
+                  Entregar
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="deliverable.length === 0" class="empty">No hay vehiculos listos para entrega.</p>
+      </div>
+    </article>
+
     <button type="button" class="btn" @click="clearMessages">Limpiar mensajes</button>
+
+    <DeliveryModal
+      v-if="delivering"
+      :title="`Entregar ${delivering.plate}`"
+      :subtitle="`${delivering.client} · ${delivering.orderNumber}`"
+      :total="delivering.total"
+      :paid="delivering.paid"
+      :due="delivering.due"
+      :me-id="auth.profile?.id ?? null"
+      :me-label="auth.displayName"
+      :staff="collectorOptions"
+      @confirm="confirmDelivery"
+      @cancel="delivering = null"
+    />
   </section>
 </template>
 

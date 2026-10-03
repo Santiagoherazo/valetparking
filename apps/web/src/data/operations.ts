@@ -487,6 +487,14 @@ export async function setOrderReceivedBy(orderId: string, userId: string | null)
   if (error) throw new Error(describeError(error));
 }
 
+export async function setOrderDeliveredBy(orderId: string, userId: string | null): Promise<void> {
+  const { error } = await requireSupabase()
+    .from('orders')
+    .update({ delivered_by: userId })
+    .eq('id', orderId);
+  if (error) throw new Error(describeError(error));
+}
+
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   const { error } = await requireSupabase().from('order_items').update({ status }).eq('id', itemId);
   if (error) throw new Error(describeError(error));
@@ -645,6 +653,7 @@ export interface CreatePaymentInput {
   amount: number;
   method: PaymentMethod;
   reference?: string;
+  collectedBy?: string | null;
 }
 
 export async function createPayment(input: CreatePaymentInput): Promise<string> {
@@ -657,6 +666,7 @@ export async function createPayment(input: CreatePaymentInput): Promise<string> 
       method: input.method,
       status: 'APPROVED',
       reference,
+      created_by: input.collectedBy ?? null,
       paid_at: new Date().toISOString(),
     })
     .select('id')
@@ -700,7 +710,7 @@ export async function createDamageClaim(input: CreateDamageClaimInput): Promise<
 
 /* ----------------------- Medios de la orden (Storage) ---------------------- */
 
-export type MediaKind = 'VALUABLE' | 'VEHICLE' | 'SIGNATURE';
+export type MediaKind = 'VALUABLE' | 'VEHICLE' | 'SIGNATURE' | 'DAMAGE';
 export type MediaType = 'PHOTO' | 'VIDEO';
 
 const MEDIA_BUCKET = 'media';
