@@ -1,0 +1,36 @@
+:root {
+  /* Base */
+  --bg: #0f1115;
+  --surface: #16181f;
+  --surface-2: #1d2028;
+  --text: #e7e9ee;
+  --muted: #8b92a3;
+  --border: #2b313d;
+
+  /* Accent */
+  --accent: #e1251b;
+  --accent-soft: #e1251b1f;
+  --accent-line: #e1251b55;
+  --on-accent: #ffffff;
+
+  /* States */
+  --good: #35c98c;
+  --good-soft: #35c98c1f;
+  --good-line: #35c98c44;
+  --warn: #f2b134;
+  --warn-soft: #f2b1341f;
+  --warn-line: #f2b13444;
+  --bad: #ff5d6c;
+  --bad-soft: #ff5d6c1f;
+  --bad-line: #ff5d6c44;
+  --info: #4f8dff;
+  --info-soft: #4f8dff1f;
+  --info-line: #4f8dff44;
+
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --shadow-soft: 0 1px 1px rgba(0,0,0,0.02), 0 10px 40px -30px rgba(225,37,27,0.25);
+  --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+}
