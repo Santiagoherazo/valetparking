@@ -18,6 +18,12 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import SignaturePad from '@/components/SignaturePad.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
+import Icon from '@/components/Icon.vue';
+import StatusBadge from '@/components/StatusBadge.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import {
   createCustomer,
@@ -498,23 +504,69 @@ function assigneeName(orderId: string): string {
   return person ? `${person.name} ${person.lastName}`.trim() : 'Otra persona';
 }
 </script>
-
 <template>
   <section class="stack">
-    <header class="role-head">
-      <div>
-        <p class="role-head__eyebrow">Banco</p>
-        <h1>Recepcion de vehiculos</h1>
-        <p class="role-head__sub">
-          {{ assignedStation?.name ?? branchName }} ·
-          {{ assignedStation ? 'tu estacion asignada' : 'sin estacion asignada' }}
-        </p>
+    <Card
+      :level="1"
+      icon="dashboard"
+      title="Recepcion de vehiculos"
+      :hint="`${assignedStation?.name ?? branchName} · ${assignedStation ? 'tu estacion asignada' : 'sin estacion asignada'}`"
+    >
+      <template #title><span class="role-tag">Banco</span></template>
+
+      <!-- Efecto del turno: solo datos que la vista ya trae cargados. -->
+      <div class="grid stats">
+        <StatTile
+          label="En operacion"
+          :value="receivedList.length"
+          icon="clipboard-check"
+          tone="accent"
+          hint="Recibidos en tu estacion"
+        />
+        <StatTile
+          label="Estacionados"
+          :value="parkedOps.length"
+          icon="parking"
+          :tone="parkedOps.length ? 'warn' : 'neutral'"
+          hint="Sin retiro solicitado"
+        />
+        <StatTile
+          label="Retiros avisados"
+          :value="waitingExit.length"
+          icon="send"
+          :tone="waitingExit.length ? 'warn' : 'neutral'"
+          hint="Esperando que queden listos"
+        />
+        <StatTile
+          label="Listos para entregar"
+          :value="deliverable.length"
+          icon="circle-check"
+          :tone="deliverable.length ? 'good' : 'neutral'"
+          hint="Ya estan en recepcion"
+        />
+        <StatTile
+          label="Cobrado"
+          :value="money(deliverable.reduce((sum, row) => sum + row.paid, 0))"
+          icon="banknote"
+          tone="good"
+          hint="Abonado en ordenes por entregar"
+        />
+        <StatTile
+          label="Por cobrar"
+          :value="money(deliverable.reduce((sum, row) => sum + row.due, 0))"
+          icon="circle-dollar"
+          :tone="deliverable.reduce((sum, row) => sum + row.due, 0) > 0 ? 'bad' : 'neutral'"
+          hint="Saldo pendiente de entrega"
+        />
       </div>
-      <div class="role-head__stat">
-        <strong>{{ receivedList.length }}</strong>
-        <span>en operacion</span>
-      </div>
-    </header>
+
+      <template #footer>
+        <p class="foot-note">Turno del banco · se recibe, se entrega y se cobra en esta pantalla</p>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clearMessages">
+          Limpiar mensajes
+        </UiButton>
+      </template>
+    </Card>
 
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
@@ -522,202 +574,265 @@ function assigneeName(orderId: string): string {
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <article v-if="receipt" class="card receipt">
-      <header class="card__head">
-        <h2>Recibo de entrega</h2>
-        <span class="card__hint">{{ receipt.orderNumber }}</span>
-      </header>
-      <dl class="receipt__body">
+    <Card v-if="receipt" class="receipt" icon="receipt" title="Recibo de entrega" :hint="receipt.orderNumber">
+      <dl class="receipt__grid">
         <div><dt>Cliente</dt><dd>{{ receipt.client }}</dd></div>
-        <div><dt>Celular</dt><dd>{{ receipt.phone }}</dd></div>
-        <div><dt>Placa</dt><dd class="mono">{{ receipt.plate }}</dd></div>
+        <div><dt>Celular</dt><dd class="mono">{{ receipt.phone }}</dd></div>
+        <div><dt>Placa</dt><dd class="plate">{{ receipt.plate }}</dd></div>
         <div><dt>Servicio</dt><dd>{{ receipt.service }}</dd></div>
-        <div><dt>Total</dt><dd>{{ money(receipt.total) }}</dd></div>
+        <div><dt>Total</dt><dd class="mono">{{ money(receipt.total) }}</dd></div>
         <div><dt>Estacion</dt><dd>{{ receipt.station }}</dd></div>
         <div><dt>Recibe</dt><dd>{{ receipt.receiver }}</dd></div>
         <div><dt>Recibido</dt><dd>{{ dateTime(receipt.receivedAt) }}</dd></div>
-        <div><dt>Conformidad</dt><dd>{{ receipt.signed ? 'Firmada' : 'Pendiente' }}</dd></div>
+        <div>
+          <dt>Conformidad</dt>
+          <dd>
+            <StatusBadge
+              :status="receipt.signed ? 'CONFIRMED' : 'PENDING'"
+              :label="receipt.signed ? 'Firmada' : 'Pendiente'"
+            />
+          </dd>
+        </div>
       </dl>
       <p class="receipt__note">
         Conserve este recibo. El vehiculo sera trasladado al parqueadero y entregado contra
         presentacion del mismo.
       </p>
-      <div class="actions">
-        <button type="button" class="btn btn--primary" @click="printReceipt">Imprimir</button>
-        <button type="button" class="btn" @click="receipt = null">Cerrar</button>
-      </div>
-    </article>
-
-    <article v-else class="card">
-      <header class="card__head">
-        <h2>Recibir vehiculo</h2>
-        <span class="card__hint">Registra, evidencia y firma en un solo paso</span>
-      </header>
-
-      <h3 class="subhead">Cliente</h3>
-      <div class="grid">
-        <label class="field">
-          <span>Nombre *</span>
-          <input v-model="form.name" class="input" type="text" placeholder="Nombre" />
-        </label>
-        <label class="field">
-          <span>Apellido</span>
-          <input v-model="form.lastName" class="input" type="text" placeholder="Apellido" />
-        </label>
-        <label class="field">
-          <span>Celular *</span>
-          <span class="field__row">
-            <input v-model="form.phone" class="input" type="tel" placeholder="3001234567" />
-            <button type="button" class="btn btn--tiny" :disabled="busy" @click="lookup">Buscar</button>
-          </span>
-        </label>
-        <label class="field">
-          <span>Placa *</span>
-          <input v-model="form.plate" class="input mono" type="text" placeholder="ABC123" />
-        </label>
-        <label class="field">
-          <span>Marca</span>
-          <input v-model="form.brand" class="input" type="text" placeholder="Chevrolet" />
-        </label>
-        <label class="field">
-          <span>Modelo</span>
-          <input v-model="form.model" class="input" type="text" placeholder="Spark" />
-        </label>
-        <label class="field">
-          <span>Color</span>
-          <input v-model="form.color" class="input" type="text" placeholder="Rojo" />
-        </label>
-        <label class="field">
-          <span>Servicio *</span>
-          <select v-model="form.serviceId" class="input">
-            <option v-for="s in services" :key="s.id" :value="s.id">
-              {{ s.name }} · {{ money(s.price) }}
-            </option>
-          </select>
-        </label>
-      </div>
-
-      <h3 class="subhead">Objetos de valor</h3>
-      <label class="field field--check">
-        <input v-model="hasValuables" type="checkbox" />
-        <span>El cliente porta objetos de valor en el vehiculo</span>
-      </label>
-      <div v-if="hasValuables" class="media-list">
-        <div v-for="(item, index) in valuables" :key="item.id" class="media-row">
-          <div class="media-row__head">
-            <span class="media-row__index">Objeto {{ index + 1 }}</span>
-            <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
-            <button type="button" class="btn btn--tiny btn--danger" @click="removeValuable(item.id)">
-              Quitar
-            </button>
-          </div>
-          <input
-            v-model="item.description"
-            class="input"
-            type="text"
-            placeholder="Descripcion (ej. iPad en la silla trasera)"
-          />
-          <div class="media-row__file">
-            <input type="file" accept="image/*,video/*" capture="environment" @change="onMediaChange(item, $event)" />
-            <a
-              v-if="item.previewUrl && item.mediaType === 'VIDEO'"
-              :href="item.previewUrl"
-              target="_blank"
-              class="link"
-              >Ver video</a
-            >
-            <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
-          </div>
+      <template #footer>
+        <div class="receipt__actions">
+          <UiButton variant="primary" size="lg" icon="file" @click="printReceipt">Imprimir</UiButton>
+          <UiButton variant="secondary" size="lg" icon="x" @click="receipt = null">Cerrar</UiButton>
         </div>
-        <button type="button" class="btn btn--tiny" @click="addValuable">+ Añadir otro objeto</button>
-        <p class="hint">Solo se aceptan foto o video. Puedes grabar un video con todo.</p>
-      </div>
+      </template>
+    </Card>
 
-      <h3 class="subhead">Evidencia visual del vehiculo</h3>
-      <div class="capture-row">
-        <label class="btn btn--tiny btn--primary">
-          Grabar video
-          <input
-            type="file"
-            accept="video/*"
-            capture="environment"
-            class="hidden-input"
-            @change="captureVehicleMedia($event, 'VIDEO')"
-          />
-        </label>
-        <label class="btn btn--tiny">
-          Subir foto
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            class="hidden-input"
-            @change="captureVehicleMedia($event, 'PHOTO')"
-          />
-        </label>
-        <span class="hint">El video abre la camara directo; la foto es para enfocar algo puntual.</span>
-      </div>
-      <div v-if="vehicleMedia.length" class="media-list">
-        <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
-          <div class="media-row__head">
-            <span class="media-row__index">Evidencia {{ index + 1 }}</span>
-            <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
-            <button type="button" class="btn btn--tiny btn--danger" @click="removeVehicleMedia(item.id)">
-              Quitar
-            </button>
-          </div>
-          <input v-model="item.description" class="input" type="text" placeholder="Comentario (opcional)" />
-          <div class="media-row__file">
-            <a
-              v-if="item.mediaType === 'VIDEO' && item.previewUrl"
-              :href="item.previewUrl"
-              target="_blank"
-              class="link"
-              >Ver video</a
-            >
-            <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
-          </div>
+    <Card
+      v-else
+      class="phase phase--recepcion"
+      icon="inbox"
+      title="Recibir vehiculo"
+      hint="Paso 1 · Registra, evidencia y firma en un solo paso"
+    >
+      <div class="block">
+        <h3 class="subhead"><Icon name="user" :size="14" /> Cliente</h3>
+        <div class="form-grid">
+          <label class="field">
+            <span class="field__label">Nombre *</span>
+            <input v-model="form.name" class="input" type="text" placeholder="Nombre" />
+          </label>
+          <label class="field">
+            <span class="field__label">Apellido</span>
+            <input v-model="form.lastName" class="input" type="text" placeholder="Apellido" />
+          </label>
+          <label class="field">
+            <span class="field__label">Celular *</span>
+            <span class="field__row">
+              <input v-model="form.phone" class="input" type="tel" placeholder="3001234567" />
+              <UiButton size="sm" variant="outline" icon="search" :disabled="busy" @click="lookup">
+                Buscar
+              </UiButton>
+            </span>
+          </label>
+          <label class="field">
+            <span class="field__label">Placa *</span>
+            <input
+              v-model="form.plate"
+              class="input input--plate"
+              type="text"
+              placeholder="ABC123"
+            />
+          </label>
+          <label class="field">
+            <span class="field__label">Marca</span>
+            <input v-model="form.brand" class="input" type="text" placeholder="Chevrolet" />
+          </label>
+          <label class="field">
+            <span class="field__label">Modelo</span>
+            <input v-model="form.model" class="input" type="text" placeholder="Spark" />
+          </label>
+          <label class="field">
+            <span class="field__label">Color</span>
+            <input v-model="form.color" class="input" type="text" placeholder="Rojo" />
+          </label>
+          <label class="field">
+            <span class="field__label">Servicio *</span>
+            <select v-model="form.serviceId" class="input">
+              <option v-for="s in services" :key="s.id" :value="s.id">
+                {{ s.name }} · {{ money(s.price) }}
+              </option>
+            </select>
+          </label>
         </div>
       </div>
 
-      <label class="field field--wide">
-        <span>Comentarios / observaciones</span>
-        <input
-          v-model="form.observations"
-          class="input"
-          type="text"
-          placeholder="Rayon lateral, espejo, estado general..."
-        />
-      </label>
-      <label class="field field--check">
-        <input v-model="form.hasDamage" type="checkbox" />
-        <span>Presenta daños visibles</span>
-      </label>
-
-      <h3 class="subhead">Firma del cliente</h3>
-      <SignaturePad ref="signaturePad" />
-      <label class="field field--wide">
-        <span>Recibe</span>
-        <select v-model="receiverId" class="input">
-          <option :value="auth.profile?.id ?? ''">{{ auth.displayName }} (yo)</option>
-          <option v-for="s in otherStaff" :key="s.id" :value="s.id">
-            {{ s.name }} {{ s.lastName }} · {{ s.role }}
-          </option>
-        </select>
-      </label>
-
-      <div class="actions">
-        <button type="button" class="btn btn--primary" :disabled="busy || !store.live" @click="receive">
-          {{ busy ? 'Procesando...' : 'Recibir vehiculo' }}
-        </button>
+      <div class="block">
+        <h3 class="subhead"><Icon name="package" :size="14" /> Objetos de valor</h3>
+        <label class="field field--check">
+          <input v-model="hasValuables" type="checkbox" />
+          <span>El cliente porta objetos de valor en el vehiculo</span>
+        </label>
+        <div v-if="hasValuables" class="media-list">
+          <div v-for="(item, index) in valuables" :key="item.id" class="media-row">
+            <div class="media-row__head">
+              <span class="media-row__index">Objeto {{ index + 1 }}</span>
+              <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                :aria-label="`Quitar objeto ${index + 1} de valor`"
+                @click="removeValuable(item.id)"
+              />
+            </div>
+            <input
+              v-model="item.description"
+              class="input"
+              type="text"
+              placeholder="Descripcion (ej. iPad en la silla trasera)"
+            />
+            <div class="media-row__file">
+              <label class="pick">
+                <Icon name="camera" :size="14" /> Adjuntar foto o video
+                <input
+                  class="hidden-input"
+                  type="file"
+                  accept="image/*,video/*"
+                  capture="environment"
+                  @change="onMediaChange(item, $event)"
+                />
+              </label>
+              <a
+                v-if="item.previewUrl && item.mediaType === 'VIDEO'"
+                :href="item.previewUrl"
+                target="_blank"
+                class="link"
+                >Ver video</a
+              >
+              <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
+            </div>
+          </div>
+          <UiButton variant="outline" size="sm" icon="plus" @click="addValuable">
+            + Anadir otro objeto
+          </UiButton>
+          <p class="hint">Solo se aceptan foto o video. Puedes grabar un video con todo.</p>
+        </div>
       </div>
-    </article>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Vehiculos recibidos</h2>
-        <span class="card__hint">En operacion en tu estacion</span>
-      </header>
+      <div class="block">
+        <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehiculo</h3>
+        <div class="capture-row">
+          <label class="pick pick--primary">
+            <Icon name="camera" :size="14" /> Grabar video
+            <input
+              class="hidden-input"
+              type="file"
+              accept="video/*"
+              capture="environment"
+              @change="captureVehicleMedia($event, 'VIDEO')"
+            />
+          </label>
+          <label class="pick">
+            <Icon name="image" :size="14" /> Subir foto
+            <input
+              class="hidden-input"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              @change="captureVehicleMedia($event, 'PHOTO')"
+            />
+          </label>
+          <span class="hint">El video abre la camara directo; la foto es para enfocar algo puntual.</span>
+        </div>
+        <div v-if="vehicleMedia.length" class="media-list">
+          <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
+            <div class="media-row__head">
+              <span class="media-row__index">Evidencia {{ index + 1 }}</span>
+              <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                :aria-label="`Quitar evidencia ${index + 1} del vehiculo`"
+                @click="removeVehicleMedia(item.id)"
+              />
+            </div>
+            <input
+              v-model="item.description"
+              class="input"
+              type="text"
+              placeholder="Comentario (opcional)"
+            />
+            <div class="media-row__file">
+              <a
+                v-if="item.mediaType === 'VIDEO' && item.previewUrl"
+                :href="item.previewUrl"
+                target="_blank"
+                class="link"
+                >Ver video</a
+              >
+              <img v-else-if="item.previewUrl" :src="item.previewUrl" class="thumb" alt="Evidencia" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="block">
+        <h3 class="subhead"><Icon name="file" :size="14" /> Estado del ingreso</h3>
+        <div class="form-grid">
+          <label class="field field--span">
+            <span class="field__label">Comentarios / observaciones</span>
+            <input
+              v-model="form.observations"
+              class="input"
+              type="text"
+              placeholder="Rayon lateral, espejo, estado general..."
+            />
+          </label>
+        </div>
+        <label class="field field--check">
+          <input v-model="form.hasDamage" type="checkbox" />
+          <span>Presenta danos visibles</span>
+        </label>
+      </div>
+
+      <div class="block">
+        <h3 class="subhead"><Icon name="signature" :size="14" /> Firma del cliente</h3>
+        <SignaturePad ref="signaturePad" />
+        <div class="form-grid">
+          <label class="field">
+            <span class="field__label">Recibe</span>
+            <select v-model="receiverId" class="input">
+              <option :value="auth.profile?.id ?? ''">{{ auth.displayName }} (yo)</option>
+              <option v-for="s in otherStaff" :key="s.id" :value="s.id">
+                {{ s.name }} {{ s.lastName }} · {{ s.role }}
+              </option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <template #footer>
+        <UiButton
+          variant="primary"
+          size="lg"
+          icon="check"
+          :loading="busy"
+          :disabled="!store.live"
+          @click="receive"
+        >
+          Recibir vehiculo
+        </UiButton>
+        <p class="foot-note">Nombre, celular, placa y firma son obligatorios.</p>
+      </template>
+    </Card>
+
+    <Card
+      class="phase phase--recepcion"
+      icon="clipboard-check"
+      title="Vehiculos recibidos"
+      hint="Paso 1 · En operacion en tu estacion"
+      flush
+    >
       <div class="table-wrap">
         <table>
           <thead>
@@ -733,32 +848,51 @@ function assigneeName(orderId: string): string {
             <tr v-for="o in receivedList" :key="o.id">
               <td class="mono">{{ o.orderNumber }}</td>
               <td>{{ clientOf(o.id) }}</td>
-              <td class="mono">{{ plateOf(o.id) }}</td>
+              <td><span class="plate">{{ plateOf(o.id) }}</span></td>
               <td>{{ receiverName(o.receivedBy ?? null) }}</td>
               <td :title="dateTime(o.createdAt)">{{ dateTime(o.createdAt) }}</td>
             </tr>
           </tbody>
         </table>
-        <p v-if="receivedList.length === 0" class="empty">Aun no hay vehiculos recibidos.</p>
       </div>
-    </article>
+      <EmptyState
+        v-if="receivedList.length === 0"
+        class="flush-state"
+        compact
+        icon="inbox"
+        title="Aun no hay vehiculos recibidos."
+        hint="Registra el vehiculo en el paso 1 y aparece aqui con su placa y hora de ingreso."
+      >
+        <UiButton variant="outline" size="sm" icon="refresh" @click="store.reload()">
+          Actualizar
+        </UiButton>
+      </EmptyState>
+    </Card>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Solicitar retiro</h2>
-        <span class="card__hint">Avisa al patio para que saque el vehiculo</span>
-      </header>
-      <form class="manual-exit" @submit.prevent="manualRequestExit">
-        <input
-          v-model="manualPlate"
-          class="input mono"
-          type="text"
-          placeholder="Placa del vehiculo"
-        />
-        <button class="btn btn--tiny" type="submit" :disabled="busy || !store.live">
-          Solicitar por placa
-        </button>
+    <Card
+      id="fase-patio"
+      class="phase phase--patio"
+      icon="warehouse"
+      title="Solicitar retiro"
+      hint="Paso 2 · Avisa al patio para que saque el vehiculo"
+    >
+      <form class="plate-form" @submit.prevent="manualRequestExit">
+        <label class="field">
+          <span class="field__label">Placa del vehiculo</span>
+          <span class="field__row">
+            <input
+              v-model="manualPlate"
+              class="input input--plate"
+              type="text"
+              placeholder="ABC123"
+            />
+            <UiButton type="submit" variant="primary" size="lg" icon="send" :disabled="busy || !store.live">
+              Solicitar por placa
+            </UiButton>
+          </span>
+        </label>
       </form>
+
       <div class="table-wrap">
         <table>
           <thead>
@@ -772,100 +906,195 @@ function assigneeName(orderId: string): string {
           <tbody>
             <tr v-for="row in parkedOps" :key="row.opId">
               <td class="mono">{{ row.orderNumber }}</td>
-              <td class="mono">{{ row.plate }}</td>
+              <td><span class="plate">{{ row.plate }}</span></td>
               <td :title="dateTime(row.since)">{{ dateTime(row.since) }}</td>
               <td>
                 <div class="row-actions">
-                  <button
-                    type="button"
-                    class="btn btn--tiny btn--primary"
+                  <UiButton
+                    variant="primary"
+                    size="md"
+                    icon="send"
                     :disabled="busy || !store.live"
                     @click="requestExit(row)"
                   >
                     Solicitar retiro
-                  </button>
+                  </UiButton>
                   <a
-                    class="btn btn--tiny"
+                    class="wa"
                     :href="waLink(waMessage(row))"
                     target="_blank"
                     rel="noopener"
+                    :aria-label="`Avisar al encargado por WhatsApp el retiro de ${row.plate}`"
                   >
-                    WhatsApp
+                    <Icon name="phone" :size="14" /> WhatsApp
                   </a>
                 </div>
               </td>
             </tr>
           </tbody>
         </table>
-        <p v-if="parkedOps.length === 0" class="empty">No hay vehiculos estacionados.</p>
       </div>
-      <p v-if="waitingExit.length" class="hint">
-        {{ waitingExit.length }} retiro(s) avisado(s) al patio, esperando estar listo(s).
+
+      <EmptyState
+        v-if="parkedOps.length === 0"
+        compact
+        icon="parking"
+        title="No hay vehiculos estacionados."
+        hint="Cuando el patio estacione un vehiculo aparece aqui para solicitar su retiro por placa."
+      >
+        <UiButton variant="outline" size="sm" icon="refresh" @click="store.reload()">
+          Actualizar
+        </UiButton>
+      </EmptyState>
+
+      <template #footer>
+        <p v-if="waitingExit.length" class="foot-note">
+          <Icon name="clock" :size="13" />
+          {{ waitingExit.length }} retiro(s) avisado(s) al patio, esperando estar listo(s).
+        </p>
+        <p v-else class="foot-note">
+          <Icon name="clock" :size="13" />
+          Ningun retiro avisado al patio.
+        </p>
+      </template>
+    </Card>
+
+    <Card
+      class="phase phase--entrega"
+      icon="circle-dollar"
+      title="Entregar y cobrar"
+      hint="Paso 3 · Vehiculos listos para entregar al cliente"
+    >
+      <p class="rule-note">
+        <Icon name="info" :size="14" />
+        <span>
+          La entrega se cobra solo en efectivo o transferencia. No se pide firma: la evidencia si
+          queda, en foto o video.
+        </span>
       </p>
-    </article>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Entregar y cobrar</h2>
-        <span class="card__hint">Vehiculos listos para entregar al cliente</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Cliente</th>
-              <th>Vehiculo</th>
-              <th>Saldo</th>
-              <th>Delegada a</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in deliverable" :key="row.opId">
-              <td class="mono">{{ row.orderNumber }}</td>
-              <td>{{ row.client }}</td>
-              <td class="mono">{{ row.plate }}</td>
-              <td>{{ money(row.due) }}</td>
-              <td>
-                <div class="delegate">
-                  <span class="delegate__who">{{ assigneeName(row.orderId) }}</span>
-                  <div class="delegate__controls">
-                    <select v-model="delegatee[row.opId]" :disabled="busy || !store.live">
-                      <option value="">Delegar a…</option>
-                      <option v-for="s in otherStaff" :key="s.id" :value="s.id">
-                        {{ s.name }} {{ s.lastName }}
-                      </option>
-                    </select>
-                    <button
-                      type="button"
-                      class="btn btn--tiny"
-                      :disabled="busy || !store.live || !delegatee[row.opId]"
-                      @click="delegate(row)"
-                    >
-                      Delegar
-                    </button>
-                  </div>
-                </div>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="openDelivery(row)"
-                >
-                  Entregar
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="deliverable.length === 0" class="empty">No hay vehiculos listos para entrega.</p>
-      </div>
-    </article>
+      <ul v-if="deliverable.length" class="job-list">
+        <li v-for="row in deliverable" :key="row.opId" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="plate plate--lg">{{ row.plate }}</p>
+              <p class="job__order">Orden {{ row.orderNumber }} · {{ row.client }}</p>
+            </div>
+            <div class="job__money">
+              <p class="job__due">{{ money(row.due) }}</p>
+              <StatusBadge
+                :status="row.due === 0 ? 'PAID' : 'PENDING'"
+                :label="row.due === 0 ? 'Sin saldo' : 'Saldo pendiente'"
+              />
+            </div>
+          </div>
 
-    <button type="button" class="btn" @click="clearMessages">Limpiar mensajes</button>
+          <div class="delegate">
+            <span class="delegate__who">
+              <Icon name="user" :size="13" />
+              Delegada a {{ assigneeName(row.orderId) }}
+            </span>
+            <div class="delegate__controls">
+              <select
+                v-model="delegatee[row.opId]"
+                class="input"
+                :disabled="busy || !store.live"
+                :aria-label="`Delegar la entrega de ${row.plate}`"
+              >
+                <option value="">Delegar a…</option>
+                <option v-for="s in otherStaff" :key="s.id" :value="s.id">
+                  {{ s.name }} {{ s.lastName }}
+                </option>
+              </select>
+              <UiButton
+                variant="outline"
+                size="sm"
+                icon="user-cog"
+                :disabled="busy || !store.live || !delegatee[row.opId]"
+                @click="delegate(row)"
+              >
+                Delegar
+              </UiButton>
+            </div>
+          </div>
+
+          <div class="job__actions">
+            <UiButton
+              class="tap"
+              variant="primary"
+              size="lg"
+              icon="circle-check"
+              :disabled="busy || !store.live || !!delivering"
+              @click="openDelivery(row)"
+            >
+              Entregar y cobrar
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+
+      <EmptyState
+        v-else
+        icon="circle-check"
+        tone="neutral"
+        title="No hay vehiculos listos para entrega."
+        hint="Solicita el retiro en el paso 2: cuando el patio los marque listos vuelven a esta lista con su saldo."
+      >
+        <a class="jump" href="#fase-patio">Ir a solicitar retiro</a>
+      </EmptyState>
+    </Card>
+
+    <Card
+      class="phase phase--novedad"
+      icon="warning"
+      title="Novedades"
+      hint="Paso 4 · Danos reportados en entregas de tu estacion"
+    >
+      <ul v-if="dataset.damageClaims.filter(opInScope).length" class="claim-list">
+        <li v-for="claim in dataset.damageClaims.filter(opInScope)" :key="claim.id" class="claim">
+          <div class="claim__top">
+            <span class="plate">{{ plateOf(claim.orderId) }}</span>
+            <StatusBadge
+              :status="claim.status"
+              :label="
+                claim.status === 'OPEN'
+                  ? 'Abierta'
+                  : claim.status === 'IN_REVIEW'
+                    ? 'En revision'
+                    : claim.status === 'APPROVED'
+                      ? 'Aprobada'
+                      : claim.status === 'PAID'
+                        ? 'Pagada'
+                        : 'Rechazada'
+              "
+            />
+          </div>
+          <p class="claim__note">{{ claim.description }}</p>
+          <dl class="facts">
+            <div class="facts__item">
+              <dt class="facts__label">Orden</dt>
+              <dd class="facts__value">{{ orderOfId(claim.orderId)?.orderNumber ?? '—' }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Cliente</dt>
+              <dd class="facts__value">{{ clientOf(claim.orderId) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Abierta</dt>
+              <dd class="facts__value">{{ dateTime(claim.openedAt) }}</dd>
+            </div>
+          </dl>
+        </li>
+      </ul>
+      <EmptyState
+        v-else
+        compact
+        icon="shield"
+        tone="neutral"
+        title="Sin novedades registradas."
+        hint="La novedad se reporta durante el paso 3, al entregar el vehiculo: queda en el historial de esa orden."
+      />
+    </Card>
 
     <DeliveryModal
       v-if="delivering"
@@ -891,65 +1120,68 @@ function assigneeName(orderId: string): string {
   gap: 0.85rem;
 }
 
-.role-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0.75rem;
+/* StatTile a dos columnas: en el telefono cabe la fila de turno sin-scroll. */
+.stats {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
-.role-head__eyebrow {
-  font-size: 0.64rem;
+.role-tag {
+  margin-left: 0.45rem;
+  font-size: 0.62rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--accent);
+  vertical-align: middle;
 }
 
-.role-head h1 {
-  font-size: 1.35rem;
-  margin: 0.15rem 0;
-}
-
-.role-head__sub {
-  font-size: 0.82rem;
+.foot-note {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: auto;
+  font-size: 0.72rem;
   color: var(--muted);
 }
 
-.role-head__stat {
-  text-align: right;
+/* Cada fase lleva su color de borde: de un vistazo se sabe en que punto esta. */
+.phase {
+  border-left: 3px solid var(--border-strong);
 }
 
-.role-head__stat strong {
-  display: block;
-  font-size: 1.8rem;
-  font-family: var(--mono);
+.phase--recepcion {
+  border-left-color: var(--accent);
 }
 
-.role-head__stat span {
-  font-size: 0.68rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+.phase--patio {
+  border-left-color: var(--info);
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.6rem;
-  margin-bottom: 0.5rem;
+.phase--entrega {
+  border-left-color: var(--good);
 }
 
-.field {
+.phase--novedad {
+  border-left-color: var(--warn);
+}
+
+.block {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.5rem;
+}
+
+.subhead {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--text-2);
 }
 
-.field--wide {
+.field--span {
   grid-column: 1 / -1;
 }
 
@@ -957,7 +1189,6 @@ function assigneeName(orderId: string): string {
   flex-direction: row;
   align-items: center;
   gap: 0.45rem;
-  margin: 0.4rem 0;
 }
 
 .field__row {
@@ -965,17 +1196,18 @@ function assigneeName(orderId: string): string {
   gap: 0.35rem;
 }
 
-.subhead {
-  font-size: 0.8rem;
-  color: var(--text-2);
-  margin: 0.7rem 0 0.4rem;
+.field__row > .input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
+/* La placa se teclea contra un papel: mono, grande y en mayusculas. */
+.input--plate {
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .hint {
@@ -983,29 +1215,57 @@ function assigneeName(orderId: string): string {
   color: var(--muted);
 }
 
+/* Etiqueta que abre el selector de archivo: no puede ser un boton real. */
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.pick:hover {
+  background: var(--surface-3);
+}
+
+.pick--primary {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.hidden-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .capture-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-  margin-bottom: 0.4rem;
-}
-
-.hidden-input {
-  display: none;
 }
 
 .media-list {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  margin-bottom: 0.4rem;
 }
 
 .media-row {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem;
+  border-radius: var(--radius-md);
+  padding: 0.55rem 0.6rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -1028,12 +1288,13 @@ function assigneeName(orderId: string): string {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--accent);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-line);
   border-radius: 999px;
   padding: 0.05rem 0.4rem;
 }
 
-.media-row__head .btn {
+/* El boton de quitar es solo icono, asi que el margen lo pone el contenedor. */
+.media-row__head > :last-child {
   margin-left: auto;
 }
 
@@ -1041,20 +1302,15 @@ function assigneeName(orderId: string): string {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  flex-wrap: wrap;
   font-size: 0.7rem;
-}
-
-.media-row__file input[type='file'] {
-  font-size: 0.7rem;
-  color: var(--text-2);
-  max-width: 100%;
 }
 
 .thumb {
   width: 48px;
   height: 48px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
 
@@ -1062,34 +1318,140 @@ function assigneeName(orderId: string): string {
   font-size: 0.72rem;
 }
 
-.receipt__body {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0.5rem 1rem;
-  margin: 0.4rem 0;
+/* Placa en mono y con peso: es el dato que se compara con el papel. */
+.plate {
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text);
 }
 
-.receipt__body div {
+.plate--lg {
+  display: inline-block;
+  font-size: 1.15rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+}
+
+.plate-form {
   display: flex;
-  justify-content: space-between;
-  border-bottom: 1px dashed var(--border);
-  padding: 0.25rem 0;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
-.receipt__body dt {
-  color: var(--muted);
-  font-size: 0.75rem;
+.plate-form .field__row .input {
+  max-width: 16rem;
 }
 
-.receipt__body dd {
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 32px;
+  padding: 0 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.74rem;
+  text-decoration: none;
+}
+
+.wa:hover {
+  background: var(--surface-3);
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* Regla de la entrega (solo efectivo o transferencia), legible sin abrir el modal. */
+.rule-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--info-line);
+  border-radius: var(--radius-md);
+  background: var(--info-soft);
+  color: var(--text-2);
+  font-size: 0.74rem;
+}
+
+.rule-note > :first-child {
+  color: var(--info);
+  margin-top: 0.1rem;
+}
+
+.job-list {
+  list-style: none;
   margin: 0;
-  font-size: 0.82rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
-.receipt__note {
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--good-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.job__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.job__ident {
+  min-width: 0;
+}
+
+.job__order {
+  margin-top: 0.25rem;
+  font-family: var(--mono);
   font-size: 0.72rem;
   color: var(--muted);
-  margin-top: 0.5rem;
+}
+
+.job__money {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.job__due {
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.job__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Objetivo tactil: 44px en la accion que cobra y entrega. */
+.tap {
+  min-height: 44px;
+  flex: 1 1 auto;
 }
 
 .delegate {
@@ -1099,6 +1461,9 @@ function assigneeName(orderId: string): string {
 }
 
 .delegate__who {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
   font-size: 0.72rem;
   color: var(--muted);
 }
@@ -1110,45 +1475,150 @@ function assigneeName(orderId: string): string {
 }
 
 .delegate__controls select {
-  padding: 0.3rem 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.75rem;
-  max-width: 11rem;
-}
-
-.manual-exit {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
-}
-
-.manual-exit .input {
   max-width: 12rem;
 }
 
-.row-actions {
+.claim-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
-.row-actions a {
+.claim {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.claim__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.claim__note {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.facts__label {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.facts__value {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+/* Enlace interno del estado vacio: lleva al paso que desbloquea la lista. */
+.jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 0.76rem;
   text-decoration: none;
 }
 
+.jump:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.receipt__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.3rem 1rem;
+  margin: 0;
+}
+
+.receipt__grid > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border-bottom: 1px dashed var(--border);
+  padding: 0.25rem 0;
+}
+
+.receipt__grid dt {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.receipt__grid dd {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text);
+  text-align: right;
+}
+
+.receipt__note {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.receipt__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* En una Card flush el estado vacio necesita el aireo que el Card ya no da. */
+.flush-state {
+  margin: 0.85rem 1.05rem 1.05rem;
+}
+
+/* Al imprimir solo sale el recibo: el resto de la pantalla es operacion. */
 @media print {
-  .card:not(.receipt),
-  .role-head,
-  .banner,
-  .actions,
-  button {
+  .stack > *:not(.receipt),
+  .receipt__actions {
     display: none !important;
   }
-  .receipt {
-    border: none;
+}
+
+@media (min-width: 48rem) {
+  .job__actions {
+    justify-content: flex-end;
+  }
+
+  .tap {
+    flex: 0 0 auto;
+    min-width: 15rem;
   }
 }
 </style>

@@ -9,6 +9,11 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { ParkingOperationStatus } from '@valetparking/shared';
+import Icon from '@/components/Icon.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import SignatureModal from '@/components/SignatureModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -193,19 +198,53 @@ function elapsed(entryAt: string | null): string {
 
 <template>
   <section class="stack">
-    <header class="role-head">
-      <div>
-        <p class="role-head__eyebrow">Key</p>
-        <h1>Parqueadero</h1>
-        <p class="role-head__sub">
-          {{ branchName }} · administra llaves y tickets de salida.
-        </p>
+    <Card :level="1" icon="parking" title="Parqueadero"
+      :hint="`${branchName} · administra llaves y tickets de salida.`">
+      <template #title><span class="role-tag">Key</span></template>
+      <div class="grid stats">
+        <StatTile
+          label="Por estacionar"
+          :value="parkable.length"
+          icon="circle-parking"
+          :tone="parkable.length ? 'warn' : 'neutral'"
+          hint="Llaves por recibir"
+        />
+        <StatTile
+          label="En patio"
+          :value="activeOperations.length"
+          icon="parking"
+          tone="accent"
+          hint="Tickets activos"
+        />
+        <StatTile
+          label="Salidas solicitadas"
+          :value="activeOperations.filter((op) => op.status === 'EXIT_REQUESTED').length"
+          icon="timer"
+          tone="warn"
+          hint="Marcarlas listas"
+        />
+        <StatTile
+          label="Listos para entrega"
+          :value="activeOperations.filter((op) => op.status === 'READY_FOR_DELIVERY').length"
+          icon="circle-check"
+          tone="good"
+          hint="Esperando al valet"
+        />
+        <StatTile
+          label="Espacios libres"
+          :value="availableSpaces.length"
+          icon="warehouse"
+          tone="neutral"
+          hint="Disponibles ahora"
+        />
       </div>
-      <div class="role-head__stat">
-        <strong>{{ activeOperations.length }}</strong>
-        <span>vehiculos en patio</span>
-      </div>
-    </header>
+      <template #footer>
+        <p class="foot-note">Turno de parqueadero · llaves y tickets</p>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">
+          Limpiar mensajes
+        </UiButton>
+      </template>
+    </Card>
 
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
@@ -213,97 +252,106 @@ function elapsed(entryAt: string | null): string {
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Recibir y estacionar</h2>
-        <span class="card__hint">{{ availableSpaces.length }} espacios libres</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Vehiculo</th>
-              <th>Espacio</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in parkable" :key="row.itemId">
-              <td class="mono">{{ row.orderNumber }}</td>
-              <td class="mono">{{ row.plate }}</td>
-              <td>
-                <select v-model="spaceFor[row.itemId]" class="input">
-                  <option value="">Sin asignar</option>
-                  <option v-for="s in availableSpaces" :key="s.id" :value="s.id">
-                    {{ s.code }} · {{ s.zone }}
-                  </option>
-                </select>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="openReceive(row)"
-                >
-                  Recibir y estacionar
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="parkable.length === 0" class="empty">No hay vehiculos pendientes de estacionar.</p>
-      </div>
-    </article>
+    <Card icon="circle-parking" title="Recibir y estacionar"
+      :hint="`${availableSpaces.length} espacios libres`">
+      <ul v-if="parkable.length" class="job-list">
+        <li v-for="row in parkable" :key="row.itemId" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="job__plate">{{ row.plate }}</p>
+              <p class="job__order">Orden {{ row.orderNumber }}</p>
+            </div>
+            <StatusBadge
+              :status="row.operationId ? 'RECEIVED' : 'PENDING'"
+              :label="row.operationId ? 'Llaves recibidas' : 'Sin recibir'"
+            />
+          </div>
+          <label class="field">
+            <span class="field__label">Espacio</span>
+            <select v-model="spaceFor[row.itemId]" class="input">
+              <option value="">Sin asignar</option>
+              <option v-for="s in availableSpaces" :key="s.id" :value="s.id">
+                {{ s.code }} · {{ s.zone }}
+              </option>
+            </select>
+          </label>
+          <div class="job__actions">
+            <UiButton
+              class="tap"
+              variant="primary"
+              size="lg"
+              icon="parking"
+              :disabled="busy || !store.live"
+              @click="openReceive(row)"
+            >
+              Recibir y estacionar
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+      <EmptyState
+        v-else
+        title="No hay vehiculos pendientes de estacionar."
+        hint="Cuando el valet entregue las llaves de un vehiculo aparece aqui para asignarle espacio."
+        icon="inbox"
+      >
+        <UiButton variant="outline" icon="refresh" @click="store.reload()">
+          Actualizar
+        </UiButton>
+      </EmptyState>
+    </Card>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Patio · tickets de salida</h2>
-        <span class="card__hint">Organiza la salida y marca listo</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Ticket</th>
-              <th>Vehiculo</th>
-              <th>Orden</th>
-              <th>Espacio</th>
-              <th>Ingreso</th>
-              <th>Permanencia</th>
-              <th>Estado</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="op in activeOperations" :key="op.id">
-              <td class="mono">{{ op.ticketCode ?? '—' }}</td>
-              <td class="mono">{{ vehicleOf(op.vehicleId)?.plate ?? '—' }}</td>
-              <td class="mono">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</td>
-              <td>{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</td>
-              <td>{{ time(op.entryAt) }}</td>
-              <td>{{ elapsed(op.entryAt) }}</td>
-              <td><StatusBadge :status="op.status" /></td>
-              <td>
-                <button
-                  v-if="NEXT[op.status]"
-                  type="button"
-                  class="btn btn--tiny"
-                  :disabled="busy || !store.live"
-                  @click="advance(op)"
-                >
-                  {{ ACTION[op.status] }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="activeOperations.length === 0" class="empty">Sin vehiculos en el parqueadero.</p>
-      </div>
-    </article>
-
-    <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
+    <Card icon="qr" title="Patio · tickets de salida" hint="Organiza la salida y marca listo">
+      <ul v-if="activeOperations.length" class="job-list">
+        <li v-for="op in activeOperations" :key="op.id" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="job__plate">{{ op.ticketCode ?? '—' }}</p>
+              <p class="job__order">{{ vehicleOf(op.vehicleId)?.plate ?? '—' }} · orden {{ orderOf(op.orderId)?.orderNumber ?? '—' }}</p>
+            </div>
+            <StatusBadge :status="op.status" />
+          </div>
+          <dl class="facts">
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="pin" :size="13" /> Espacio</dt>
+              <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="clock" :size="13" /> Ingreso</dt>
+              <dd class="facts__value">{{ time(op.entryAt) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="timer" :size="13" /> Permanencia</dt>
+              <dd class="facts__value">{{ elapsed(op.entryAt) }}</dd>
+            </div>
+          </dl>
+          <div class="job__actions">
+            <UiButton
+              v-if="NEXT[op.status]"
+              class="tap"
+              variant="primary"
+              size="lg"
+              :icon="op.status === 'EXIT_REQUESTED' ? 'check' : op.status === 'DELIVERED' ? 'circle-check' : 'send'"
+              :disabled="busy || !store.live"
+              @click="advance(op)"
+            >
+              {{ ACTION[op.status] }}
+            </UiButton>
+            <p v-else class="job__idle">Sin accion pendiente</p>
+          </div>
+        </li>
+      </ul>
+      <EmptyState
+        v-else
+        title="Sin vehiculos en el parqueadero."
+        hint="Cuando el valet deje un vehiculo en el patio aparece aqui su ticket de salida."
+        icon="parking"
+      >
+        <UiButton variant="outline" icon="refresh" @click="store.reload()">
+          Actualizar
+        </UiButton>
+      </EmptyState>
+    </Card>
 
     <SignatureModal
       v-if="receiving"
@@ -313,7 +361,7 @@ function elapsed(entryAt: string | null): string {
       @cancel="receiving = null"
     >
       <label class="field">
-        <span>Comentarios / observaciones</span>
+        <span class="field__label">Comentarios / observaciones</span>
         <input
           v-model="notes"
           class="input"
@@ -321,12 +369,22 @@ function elapsed(entryAt: string | null): string {
           placeholder="Estado, rayones, objetos, ubicacion..."
         />
       </label>
-      <div class="media-row__file">
+      <div class="media-row">
         <input type="file" accept="image/*,video/*" capture="environment" @change="onEvidence" />
-        <a v-if="evidence.previewUrl && evidence.mediaType === 'VIDEO'" :href="evidence.previewUrl" target="_blank" class="link">
+        <a
+          v-if="evidence.previewUrl && evidence.mediaType === 'VIDEO'"
+          :href="evidence.previewUrl"
+          target="_blank"
+          class="link"
+        >
           Ver video
         </a>
-        <img v-else-if="evidence.previewUrl" :src="evidence.previewUrl" class="thumb" alt="Evidencia" />
+        <img
+          v-else-if="evidence.previewUrl"
+          :src="evidence.previewUrl"
+          class="thumb"
+          alt="Evidencia"
+        />
       </div>
     </SignatureModal>
   </section>
@@ -339,50 +397,142 @@ function elapsed(entryAt: string | null): string {
   gap: 0.85rem;
 }
 
-.role-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0.75rem;
+/* StatTile a dos columnas: en el telefono cabe la fila de turno sin-scroll. */
+.stats {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
-.role-head__eyebrow {
-  font-size: 0.64rem;
+.role-tag {
+  margin-left: 0.45rem;
+  font-size: 0.62rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--accent);
+  vertical-align: middle;
 }
 
-.role-head h1 {
-  font-size: 1.35rem;
-  margin: 0.15rem 0;
-}
-
-.role-head__sub {
-  font-size: 0.82rem;
+.foot-note {
+  font-size: 0.72rem;
   color: var(--muted);
+  margin-right: auto;
 }
 
-.role-head__stat {
-  text-align: right;
+.job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
-.role-head__stat strong {
-  display: block;
-  font-size: 1.8rem;
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.job__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.job__ident {
+  min-width: 0;
+}
+
+/* Placa o ticket en mono y destacado: es el dato que se compara con el papel. */
+.job__plate {
+  display: inline-block;
   font-family: var(--mono);
-}
-
-.role-head__stat span {
-  font-size: 0.68rem;
-  color: var(--muted);
-  text-transform: uppercase;
+  font-size: 1.15rem;
+  font-weight: 700;
   letter-spacing: 0.06em;
+  color: var(--text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  padding: 0.1rem 0.45rem;
 }
 
-.media-row__file {
+.job__order {
+  margin-top: 0.25rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.job__idle {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.facts__label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.facts__value {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.job__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.job__actions > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Objetivo tactil de campo: 44px en toda accion. */
+.tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (min-width: 48rem) {
+  .job__actions {
+    justify-content: flex-end;
+  }
+
+  .job__actions > * {
+    flex: 0 0 auto;
+    min-width: 14rem;
+  }
+}
+
+.media-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -393,7 +543,7 @@ function elapsed(entryAt: string | null): string {
   width: 56px;
   height: 56px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
 

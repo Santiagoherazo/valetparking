@@ -11,6 +11,8 @@ import { storeToRefs } from 'pinia';
 import type { EChartsOption } from 'echarts';
 import EChart from '@/components/EChart.vue';
 import KpiCard from '@/components/KpiCard.vue';
+import Card from '@/components/ui/Card.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { barOption, lineOption, pieOption } from '@/lib/chart-theme';
 import { count, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
@@ -171,6 +173,20 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
 
 <template>
   <section class="stack">
+    <!-- 1) KPIs cabecera -->
+    <Card :level="1" title="Resumen ejecutivo" icon="dashboard" hint="Como va el negocio">
+      <div class="stat-tiles">
+        <StatTile
+          v-for="item in headline.slice(0, 5)"
+          :key="item.id"
+          :label="item.label"
+          :value="item.value === null ? 'n/d' : count(item.value)"
+          :hint="item.deltaPct === null ? 'sin comparacion' : (item.deltaPct > 0 ? '+' : '') + item.deltaPct + '% vs periodo anterior'"
+          :tone="item.deltaPct === null ? 'neutral' : (item.higherIsBetter ? (item.deltaPct >= 0 ? 'good' : 'bad') : (item.deltaPct <= 0 ? 'good' : 'bad'))"
+        />
+      </div>
+    </Card>
+
     <div class="grid kpi-grid">
       <KpiCard
         v-for="item in headline"
@@ -184,57 +200,39 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
       />
     </div>
 
-    <div class="grid grid-2">
-      <article class="card">
-        <header class="card__head">
-          <h2>Ingreso neto por dia</h2>
-          <span class="card__hint">Cobrado menos reembolsos</span>
-        </header>
-        <EChart :option="revenueOption" height="240px" />
-      </article>
+    <!-- 2) Estado de operacion -->
+    <Card :level="2" title="Estado de operacion" icon="activity" hint="Estado actual del negocio">
+      <div class="grid grid-2">
+        <Card title="Ingreso neto por dia" hint="Cobrado menos reembolsos" icon="dollar">
+          <EChart :option="revenueOption" height="240px" />
+        </Card>
 
-      <article class="card">
-        <header class="card__head">
-          <h2>Ordenes por dia</h2>
-          <span class="card__hint">Creadas en el periodo</span>
-        </header>
-        <EChart :option="ordersByDayOption" height="240px" />
-      </article>
+        <Card title="Ordenes por dia" hint="Creadas en el periodo" icon="receipt">
+          <EChart :option="ordersByDayOption" height="240px" />
+        </Card>
 
-      <article class="card">
-        <header class="card__head">
-          <h2>Llegadas por hora</h2>
-          <span class="card__hint">Picos de manana y tarde</span>
-        </header>
-        <EChart :option="hourOption" height="240px" />
-      </article>
+        <Card title="Estado de las ordenes" :hint="count(statusBreakdown.reduce((a, b) => a + b.value, 0)) + ' en total'" icon="circle-alert">
+          <EChart :option="statusOption" height="240px" />
+        </Card>
 
-      <article class="card">
-        <header class="card__head">
-          <h2>Ingreso por servicio</h2>
-          <span class="card__hint">{{ store.rangeLabel }}</span>
-        </header>
-        <EChart :option="serviceOption" height="240px" />
-      </article>
+        <Card title="Llegadas por hora" hint="Picos de manana y tarde" icon="clock">
+          <EChart :option="hourOption" height="240px" />
+        </Card>
+      </div>
+    </Card>
 
-      <article class="card">
-        <header class="card__head">
-          <h2>Ordenes por dia de la semana</h2>
-          <span class="card__hint">{{ store.rangeLabel }}</span>
-        </header>
-        <EChart :option="weekdayOption" height="240px" />
-      </article>
+    <!-- 3) Detalle -->
+    <Card :level="2" title="Detalle" icon="trending-up" hint="Descomposicion para analisis">
+      <div class="grid grid-2">
+        <Card title="Ingreso por servicio" :hint="store.rangeLabel" icon="circle-dollar">
+          <EChart :option="serviceOption" height="240px" />
+        </Card>
 
-      <article class="card">
-        <header class="card__head">
-          <h2>Estado de las ordenes</h2>
-          <span class="card__hint">
-            {{ count(statusBreakdown.reduce((a, b) => a + b.value, 0)) }} en total
-          </span>
-        </header>
-        <EChart :option="statusOption" height="240px" />
-      </article>
-    </div>
+        <Card title="Ordenes por dia de la semana" :hint="store.rangeLabel" icon="calendar">
+          <EChart :option="weekdayOption" height="240px" />
+        </Card>
+      </div>
+    </Card>
   </section>
 </template>
 
@@ -242,6 +240,12 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
 .stack {
   display: flex;
   flex-direction: column;
+  gap: 0.85rem;
+}
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 0.85rem;
 }
 </style>

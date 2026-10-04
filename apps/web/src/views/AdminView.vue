@@ -11,6 +11,12 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { BILLING_UNITS, SERVICE_TYPES } from '@valetparking/shared';
+import Icon from '@/components/Icon.vue';
+import StatusBadge from '@/components/StatusBadge.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import {
@@ -288,459 +294,692 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="admin">
-    <header class="admin__head">
-      <h1 class="section-title">Administracion</h1>
-      <div class="tabs">
-        <button
-          type="button"
-          class="tabs__btn"
-          :class="{ 'tabs__btn--on': tab === 'users' }"
-          @click="tab = 'users'"
-        >
-          Cuentas
-        </button>
-        <button
-          type="button"
-          class="tabs__btn"
-          :class="{ 'tabs__btn--on': tab === 'services' }"
-          @click="tab = 'services'"
-        >
-          Servicios
-        </button>
-        <button
-          type="button"
-          class="tabs__btn"
-          :class="{ 'tabs__btn--on': tab === 'stations' }"
-          @click="tab = 'stations'"
-        >
-          Estaciones
-        </button>
-        <button
-          type="button"
-          class="tabs__btn"
-          :class="{ 'tabs__btn--on': tab === 'shifts' }"
-          @click="tab = 'shifts'"
-        >
-          Turnos
-        </button>
+  <section class="stack">
+    <Card
+      :level="1"
+      title="Administracion"
+      icon="user-cog"
+      hint="Cuentas de acceso, catalogo de servicios, estaciones y turnos"
+    >
+      <div class="stat-tiles">
+        <StatTile label="Cuentas" :value="users.length" icon="users" tone="accent" />
+        <StatTile label="Estaciones" :value="stations.length" icon="warehouse" />
+        <StatTile
+          label="Recibiendo ahora"
+          :value="stations.filter((p) => p.acceptsIntake).length"
+          icon="circle-check"
+          tone="good"
+        />
+        <StatTile label="Servicios" :value="services.length" icon="boxes" />
+        <StatTile label="Turnos" :value="shifts.length" icon="clock" />
+        <StatTile label="Turno actual" :value="currentShift ? currentShift.name : 'Sin turno'" icon="timer" />
       </div>
-    </header>
 
-    <p v-if="!store.live" class="banner banner--warn">
+      <template #actions>
+        <!--
+          Sin roving tabindex: mover el foco con las flechas exigiria handlers en el
+          script, y tabindex="-1" dejaria las demas pestanas fuera del recorrido del
+          tab. Todos los botones quedan enfocables y `aria-selected` anuncia el estado.
+        -->
+        <div class="tabs" role="tablist" aria-label="Secciones de administracion">
+          <button
+            id="tab-users"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'users' }"
+            :aria-selected="tab === 'users'"
+            aria-controls="panel-users"
+            @click="tab = 'users'"
+          >
+            <Icon name="users" :size="14" />
+            Cuentas
+          </button>
+          <button
+            id="tab-services"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'services' }"
+            :aria-selected="tab === 'services'"
+            aria-controls="panel-services"
+            @click="tab = 'services'"
+          >
+            <Icon name="boxes" :size="14" />
+            Servicios
+          </button>
+          <button
+            id="tab-stations"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'stations' }"
+            :aria-selected="tab === 'stations'"
+            aria-controls="panel-stations"
+            @click="tab = 'stations'"
+          >
+            <Icon name="warehouse" :size="14" />
+            Estaciones
+          </button>
+          <button
+            id="tab-shifts"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'shifts' }"
+            :aria-selected="tab === 'shifts'"
+            aria-controls="panel-shifts"
+            @click="tab = 'shifts'"
+          >
+            <Icon name="clock" :size="14" />
+            Turnos
+          </button>
+        </div>
+      </template>
+    </Card>
+
+    <p v-if="!store.live" class="banner banner--warn alert" role="status">
+      <Icon name="info" :size="15" />
       La administracion solo funciona en modo en vivo (Supabase).
     </p>
-    <p v-if="error" class="banner banner--error">{{ error }}</p>
-    <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
+    <p v-if="error" class="banner banner--error alert" role="alert">
+      <Icon name="circle-alert" :size="15" />
+      {{ error }}
+    </p>
+    <p v-else-if="notice" class="banner banner--ok alert" role="status">
+      <Icon name="circle-check" :size="15" />
+      {{ notice }}
+    </p>
 
     <!-- ------------------------------- Cuentas ------------------------------ -->
     <template v-if="tab === 'users'">
-      <div class="card">
-        <div class="card__head">
-          <h2>Nueva cuenta</h2>
-          <p class="card__hint">El documento y la contrasena son las credenciales de acceso.</p>
-        </div>
-        <form class="form form-grid" @submit.prevent="createAccount">
-          <label class="field">
-            <span class="field__label">Documento</span>
-            <input
-              v-model="userForm.document"
-              class="input"
-              type="text"
-              required
-              placeholder="Ej. 222"
-            />
-          </label>
-          <label class="field">
-            <span class="field__label">Tipo documento</span>
-            <select v-model="userForm.documentType" class="input">
-              <option v-for="d in DOC_TYPES" :key="d" :value="d">{{ d }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Contrasena (min. 6)</span>
-            <input v-model="userForm.password" class="input" type="password" required minlength="6" />
-          </label>
-          <label class="field">
-            <span class="field__label">Rol</span>
-            <select v-model="userForm.roleCode" class="input">
-              <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Sede</span>
-            <select v-model="userForm.branchId" class="input">
-              <option value="">Todas las sedes</option>
-              <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Nombre</span>
-            <input v-model="userForm.name" class="input" type="text" />
-          </label>
-          <label class="field">
-            <span class="field__label">Apellido</span>
-            <input v-model="userForm.lastName" class="input" type="text" />
-          </label>
-          <label class="field">
-            <span class="field__label">Telefono</span>
-            <input v-model="userForm.phone" class="input" type="tel" />
-          </label>
-          <div class="field field--action">
-            <button class="btn btn--primary" type="submit" :disabled="busy">
-              {{ busy ? 'Creando...' : 'Crear cuenta' }}
-            </button>
-          </div>
-        </form>
-      </div>
+      <div id="panel-users" class="panels" role="tabpanel" aria-labelledby="tab-users">
+        <Card
+          id="nueva-cuenta"
+          :level="2"
+          icon="user-cog"
+          title="Nueva cuenta"
+          hint="El documento y la contrasena son las credenciales de acceso."
+        >
+          <form class="form form-grid" @submit.prevent="createAccount">
+            <label class="field">
+              <span class="field__label">Documento</span>
+              <input
+                v-model="userForm.document"
+                class="input"
+                type="text"
+                required
+                placeholder="Ej. 222"
+              />
+            </label>
+            <label class="field">
+              <span class="field__label">Tipo documento</span>
+              <select v-model="userForm.documentType" class="input">
+                <option v-for="d in DOC_TYPES" :key="d" :value="d">{{ d }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Contrasena (min. 6)</span>
+              <input v-model="userForm.password" class="input" type="password" required minlength="6" />
+            </label>
+            <label class="field">
+              <span class="field__label">Rol</span>
+              <select v-model="userForm.roleCode" class="input">
+                <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Sede</span>
+              <select v-model="userForm.branchId" class="input">
+                <option value="">Todas las sedes</option>
+                <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Nombre</span>
+              <input v-model="userForm.name" class="input" type="text" />
+            </label>
+            <label class="field">
+              <span class="field__label">Apellido</span>
+              <input v-model="userForm.lastName" class="input" type="text" />
+            </label>
+            <label class="field">
+              <span class="field__label">Telefono</span>
+              <input v-model="userForm.phone" class="input" type="tel" />
+            </label>
+            <div class="field field--action">
+              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
+                Crear cuenta
+              </UiButton>
+            </div>
+          </form>
+        </Card>
 
-      <div class="card">
-        <div class="card__head">
-          <h2>Restablecer contrasena</h2>
-        </div>
-        <form class="form form-grid" @submit.prevent="changePassword">
-          <label class="field">
-            <span class="field__label">Usuario</span>
-            <select v-model="pwdForm.userId" class="input" required>
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="u in users" :key="u.id" :value="u.id">
-                {{ u.email }} · {{ u.role }}
-              </option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Nueva contrasena</span>
-            <input v-model="pwdForm.password" class="input" type="password" minlength="6" required />
-          </label>
-          <div class="field field--action">
-            <button class="btn" type="submit" :disabled="busy">Actualizar</button>
-          </div>
-        </form>
-      </div>
+        <Card :level="2" icon="key" title="Restablecer contrasena" hint="Minimo 6 caracteres.">
+          <form class="form form-grid" @submit.prevent="changePassword">
+            <label class="field">
+              <span class="field__label">Usuario</span>
+              <select v-model="pwdForm.userId" class="input" required>
+                <option value="" disabled>Seleccione...</option>
+                <option v-for="u in users" :key="u.id" :value="u.id">
+                  {{ u.email }} · {{ u.role }}
+                </option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Nueva contrasena</span>
+              <input v-model="pwdForm.password" class="input" type="password" minlength="6" required />
+            </label>
+            <div class="field field--action">
+              <UiButton type="submit" icon="save" :loading="busy">Actualizar</UiButton>
+            </div>
+          </form>
+        </Card>
 
-      <div class="card">
-        <div class="card__head">
-          <h2>Usuarios</h2>
-          <span class="card__hint">{{ users.length }} cuentas</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Correo</th>
-                <th>Rol</th>
-                <th>Sede</th>
-                <th>Estado</th>
-                <th>Estaciones asignadas</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="u in users" :key="u.id">
-                <td>{{ u.name }} {{ u.lastName }}</td>
-                <td class="mono">{{ u.email }}</td>
-                <td>{{ u.role }}</td>
-                <td>{{ branchName(u.branchId) }}</td>
-                <td>{{ u.status }}</td>
-                <td>
-                  <template v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)">
-                    <div class="assign">
-                      <select v-model="links[u.id]" class="input" multiple size="3">
-                        <option v-for="p in stations" :key="p.id" :value="p.id">{{ p.name }}</option>
-                      </select>
-                      <button
-                        class="btn btn--tiny"
-                        type="button"
-                        :disabled="busy"
-                        @click="saveAssignments(u.id)"
-                      >
-                        Guardar
-                      </button>
-                    </div>
-                  </template>
-                </td>
-                <td>
-                  <button
-                    class="btn btn--danger btn--tiny"
-                    type="button"
-                    :disabled="busy"
-                    @click="removeAccount(u.id, u.email)"
-                  >
-                    Eliminar
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <Card :level="2" flush icon="users" title="Usuarios" :hint="`${users.length} cuentas`">
+          <div v-if="users.length > 0" class="table-wrap table-inset">
+            <table class="users-table">
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Correo</th>
+                  <th>Rol</th>
+                  <th>Sede</th>
+                  <th>Estado</th>
+                  <th>Estaciones asignadas</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="u in users" :key="u.id">
+                  <td>
+                    <span class="cell-strong">{{ u.name }} {{ u.lastName }}</span>
+                    <span v-if="u.phone" class="cell-sub mono">{{ u.phone }}</span>
+                  </td>
+                  <td class="mono">{{ u.email }}</td>
+                  <td><span class="role">{{ u.role }}</span></td>
+                  <td>{{ branchName(u.branchId) }}</td>
+                  <td><StatusBadge :status="u.status" /></td>
+                  <td>
+                    <template v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)">
+                      <div class="assign">
+                        <select
+                          v-model="links[u.id]"
+                          class="input"
+                          multiple
+                          size="3"
+                          :aria-label="`Estaciones asignadas a ${u.name} ${u.lastName}`"
+                        >
+                          <option v-for="p in stations" :key="p.id" :value="p.id">{{ p.name }}</option>
+                        </select>
+                        <UiButton
+                          size="xs"
+                          variant="outline"
+                          icon="save"
+                          :disabled="busy"
+                          @click="saveAssignments(u.id)"
+                        >
+                          Guardar
+                        </UiButton>
+                      </div>
+                    </template>
+                    <span v-else class="cell-sub">—</span>
+                  </td>
+                  <td class="act">
+                    <UiButton
+                      size="xs"
+                      variant="danger"
+                      icon="trash"
+                      :disabled="busy"
+                      :aria-label="`Eliminar la cuenta ${u.email}`"
+                      @click="removeAccount(u.id, u.email)"
+                    >
+                      Eliminar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-else class="empty-pad">
+            <EmptyState
+              icon="users"
+              tone="warn"
+              title="Sin cuentas registradas"
+              hint="El alta de personal empieza por el documento de identidad: el correo se deriva en el servidor."
+            >
+              <a class="jump" href="#nueva-cuenta">
+                <Icon name="plus" :size="14" />
+                Crear la primera cuenta
+              </a>
+            </EmptyState>
+          </div>
+        </Card>
       </div>
     </template>
 
     <!-- ------------------------------ Servicios ----------------------------- -->
     <template v-else-if="tab === 'services'">
-      <div class="card">
-        <div class="card__head">
-          <h2>Catalogo de servicios</h2>
-          <p class="card__hint">Los servicios activos aparecen en el formulario del BANCO.</p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Codigo</th>
-                <th>Nombre</th>
-                <th>Tipo</th>
-                <th>Unidad</th>
-                <th>Precio</th>
-                <th>Activo</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="s in services" :key="s.id">
-                <td class="mono">{{ s.code }}</td>
-                <td><input v-model="s.name" class="input" type="text" /></td>
-                <td>
-                  <select v-model="s.serviceType" class="input">
-                    <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
-                  </select>
-                </td>
-                <td>
-                  <select v-model="s.billingUnit" class="input">
-                    <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
-                  </select>
-                </td>
-                <td><input v-model.number="s.price" class="input input--num" type="number" min="0" /></td>
-                <td><input v-model="s.isActive" type="checkbox" /></td>
-                <td>
-                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="saveService(s)">
-                    Guardar
-                  </button>
-                </td>
-              </tr>
-              <tr v-if="!serviceBusy && services.length === 0">
-                <td colspan="7" class="empty">Sin servicios.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card__head">
-          <h2>Nuevo servicio</h2>
-        </div>
-        <form class="form form-grid" @submit.prevent="addService">
-          <label class="field">
-            <span class="field__label">Codigo</span>
-            <input v-model="serviceForm.code" class="input" type="text" required />
-          </label>
-          <label class="field">
-            <span class="field__label">Nombre</span>
-            <input v-model="serviceForm.name" class="input" type="text" required />
-          </label>
-          <label class="field">
-            <span class="field__label">Tipo</span>
-            <select v-model="serviceForm.serviceType" class="input">
-              <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Unidad</span>
-            <select v-model="serviceForm.billingUnit" class="input">
-              <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Precio</span>
-            <input v-model.number="serviceForm.price" class="input" type="number" min="0" />
-          </label>
-          <label class="field">
-            <span class="field__label">IVA (0-1)</span>
-            <input v-model.number="serviceForm.taxRate" class="input" type="number" min="0" max="1" step="0.01" />
-          </label>
-          <div class="field field--action">
-            <button class="btn btn--primary" type="submit" :disabled="busy">Crear servicio</button>
+      <div id="panel-services" class="panels" role="tabpanel" aria-labelledby="tab-services">
+        <Card
+          :level="2"
+          flush
+          icon="boxes"
+          title="Catalogo de servicios"
+          hint="Los servicios activos aparecen en el formulario del BANCO."
+        >
+          <div v-if="services.length > 0" class="table-wrap table-inset">
+            <table class="services-table">
+              <thead>
+                <tr>
+                  <th>Codigo</th>
+                  <th>Nombre</th>
+                  <th>Tipo</th>
+                  <th>Unidad</th>
+                  <th class="num">Precio</th>
+                  <th>Activo</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in services" :key="s.id">
+                  <td class="mono">{{ s.code }}</td>
+                  <td><input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" /></td>
+                  <td>
+                    <select v-model="s.serviceType" class="input" :aria-label="`Tipo de ${s.code}`">
+                      <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
+                    </select>
+                  </td>
+                  <td>
+                    <select v-model="s.billingUnit" class="input" :aria-label="`Unidad de ${s.code}`">
+                      <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
+                    </select>
+                  </td>
+                  <td class="num">
+                    <input
+                      v-model.number="s.price"
+                      class="input input--num"
+                      type="number"
+                      min="0"
+                      :aria-label="`Precio de ${s.code}`"
+                    />
+                  </td>
+                  <td>
+                    <div class="check">
+                      <input v-model="s.isActive" type="checkbox" :aria-label="`Activar ${s.code}`" />
+                    </div>
+                  </td>
+                  <td class="act">
+                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveService(s)">
+                      Guardar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </form>
+
+          <EmptyState
+            v-else-if="serviceBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando catalogo de servicios."
+          />
+
+          <div v-else class="empty-pad">
+            <EmptyState
+              icon="boxes"
+              tone="warn"
+              title="Sin servicios."
+              hint="El catalogo vacio deja al BANCO sin servicios que ofrecer."
+            >
+              <a class="jump" href="#nuevo-servicio">
+                <Icon name="plus" :size="14" />
+                Crear el primero
+              </a>
+            </EmptyState>
+          </div>
+        </Card>
+
+        <Card id="nuevo-servicio" :level="2" icon="plus" title="Nuevo servicio">
+          <form class="form form-grid" @submit.prevent="addService">
+            <label class="field">
+              <span class="field__label">Codigo</span>
+              <input v-model="serviceForm.code" class="input" type="text" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Nombre</span>
+              <input v-model="serviceForm.name" class="input" type="text" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Tipo</span>
+              <select v-model="serviceForm.serviceType" class="input">
+                <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Unidad</span>
+              <select v-model="serviceForm.billingUnit" class="input">
+                <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Precio</span>
+              <input v-model.number="serviceForm.price" class="input" type="number" min="0" />
+            </label>
+            <label class="field">
+              <span class="field__label">IVA (0-1)</span>
+              <input v-model.number="serviceForm.taxRate" class="input" type="number" min="0" max="1" step="0.01" />
+            </label>
+            <div class="field field--action">
+              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
+                Crear servicio
+              </UiButton>
+            </div>
+          </form>
+        </Card>
       </div>
     </template>
 
     <!-- ------------------------------ Estaciones ---------------------------- -->
     <template v-else-if="tab === 'stations'">
-      <div class="card">
-        <div class="card__head">
-          <h2>Horarios de recepcion</h2>
-          <p class="card__hint">Fuera de esta ventana la estacion solo entrega vehiculos.</p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Estacion</th>
-                <th>Sede</th>
-                <th>Desde</th>
-                <th>Hasta</th>
-                <th>Activo</th>
-                <th>Ahora</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in stations" :key="p.id">
-                <td>{{ p.name }}<span class="mono"> · {{ p.code }}</span></td>
-                <td>{{ branchName(p.branchId) }}</td>
-                <td><input v-model="p.receiveStart" class="input input--time" type="time" /></td>
-                <td><input v-model="p.receiveEnd" class="input input--time" type="time" /></td>
-                <td>
-                  <input v-model="p.isActive" type="checkbox" />
-                </td>
-                <td>
-                  <span :class="p.acceptsIntake ? 'pill pill--on' : 'pill'">
-                    {{ p.acceptsIntake ? 'Recibiendo' : 'Cerrado' }}
-                  </span>
-                </td>
-                <td>
-                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="saveStation(p)">
-                    Guardar
-                  </button>
-                </td>
-              </tr>
-              <tr v-if="!stationBusy && stations.length === 0">
-                <td colspan="7" class="empty">Sin estaciones.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card__head">
-          <h2>Nueva estacion</h2>
-        </div>
-        <form class="form form-grid" @submit.prevent="addStation">
-          <label class="field">
-            <span class="field__label">Codigo</span>
-            <input v-model="stationForm.code" class="input" type="text" required />
-          </label>
-          <label class="field">
-            <span class="field__label">Nombre</span>
-            <input v-model="stationForm.name" class="input" type="text" required />
-          </label>
-          <label class="field">
-            <span class="field__label">Sede</span>
-            <select v-model="stationForm.branchId" class="input" required>
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Desde</span>
-            <input v-model="stationForm.receiveStart" class="input" type="time" />
-          </label>
-          <label class="field">
-            <span class="field__label">Hasta</span>
-            <input v-model="stationForm.receiveEnd" class="input" type="time" />
-          </label>
-          <div class="field field--action">
-            <button class="btn btn--primary" type="submit" :disabled="busy">Crear estacion</button>
+      <div id="panel-stations" class="panels" role="tabpanel" aria-labelledby="tab-stations">
+        <Card
+          :level="2"
+          flush
+          icon="warehouse"
+          title="Horarios de recepcion"
+          hint="Fuera de esta ventana la estacion solo entrega vehiculos."
+        >
+          <div v-if="stations.length > 0" class="table-wrap table-inset">
+            <table class="stations-table">
+              <thead>
+                <tr>
+                  <th>Estacion</th>
+                  <th>Sede</th>
+                  <th>Desde</th>
+                  <th>Hasta</th>
+                  <th>Activo</th>
+                  <th>Ahora</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in stations" :key="p.id">
+                  <td>
+                    <span class="cell-strong">{{ p.name }}</span>
+                    <span class="cell-sub mono">{{ p.code }}</span>
+                  </td>
+                  <td>{{ branchName(p.branchId) }}</td>
+                  <td>
+                    <input
+                      v-model="p.receiveStart"
+                      class="input input--time"
+                      type="time"
+                      :aria-label="`Hora de inicio de ${p.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model="p.receiveEnd"
+                      class="input input--time"
+                      type="time"
+                      :aria-label="`Hora de cierre de ${p.name}`"
+                    />
+                  </td>
+                  <td>
+                    <div class="check">
+                      <input v-model="p.isActive" type="checkbox" :aria-label="`Activar ${p.name}`" />
+                    </div>
+                  </td>
+                  <td>
+                    <span class="pill" :class="p.acceptsIntake ? 'pill--on' : 'pill--off'">
+                      <Icon v-if="p.acceptsIntake" name="circle-check" :size="12" />
+                      <Icon v-else name="circle-x" :size="12" />
+                      {{ p.acceptsIntake ? 'Recibiendo' : 'Cerrado' }}
+                    </span>
+                  </td>
+                  <td class="act">
+                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveStation(p)">
+                      Guardar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </form>
+
+          <EmptyState
+            v-else-if="stationBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando estaciones."
+          />
+
+          <div v-else class="empty-pad">
+            <EmptyState
+              icon="warehouse"
+              tone="warn"
+              title="Sin estaciones."
+              hint="Sin estaciones no se pueden asignar usuarios ni recibir vehiculos."
+            >
+              <a class="jump" href="#nueva-estacion">
+                <Icon name="plus" :size="14" />
+                Crear la primera
+              </a>
+            </EmptyState>
+          </div>
+        </Card>
+
+        <Card id="nueva-estacion" :level="2" icon="plus" title="Nueva estacion">
+          <form class="form form-grid" @submit.prevent="addStation">
+            <label class="field">
+              <span class="field__label">Codigo</span>
+              <input v-model="stationForm.code" class="input" type="text" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Nombre</span>
+              <input v-model="stationForm.name" class="input" type="text" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Sede</span>
+              <select v-model="stationForm.branchId" class="input" required>
+                <option value="" disabled>Seleccione...</option>
+                <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Desde</span>
+              <input v-model="stationForm.receiveStart" class="input" type="time" />
+            </label>
+            <label class="field">
+              <span class="field__label">Hasta</span>
+              <input v-model="stationForm.receiveEnd" class="input" type="time" />
+            </label>
+            <div class="field field--action">
+              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
+                Crear estacion
+              </UiButton>
+            </div>
+          </form>
+        </Card>
       </div>
     </template>
 
     <!-- -------------------------------- Turnos ------------------------------ -->
     <template v-else-if="tab === 'shifts'">
-      <div class="card">
-        <div class="card__head">
-          <h2>Turnos operativos</h2>
-          <p class="card__hint">
-            Fuera de turno, quien cierre la operacion se encarga de las solicitudes de retiro
-            pendientes.
-          </p>
-        </div>
-        <p v-if="currentShift" class="banner banner--info">
-          Turno actual: <strong>{{ currentShift.name }}</strong>
-          ({{ currentShift.startTime }}–{{ currentShift.endTime }})
-        </p>
-        <p v-else class="banner banner--warn">No hay turno activo en este momento.</p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Codigo</th>
-                <th>Nombre</th>
-                <th>Desde</th>
-                <th>Hasta</th>
-                <th>Activo</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="s in shifts" :key="s.id">
-                <td class="mono">{{ s.code }}</td>
-                <td><input v-model="s.name" class="input" type="text" /></td>
-                <td><input v-model="s.startTime" class="input input--time" type="time" /></td>
-                <td><input v-model="s.endTime" class="input input--time" type="time" /></td>
-                <td><input v-model="s.isActive" type="checkbox" /></td>
-                <td>
-                  <button class="btn btn--tiny" type="button" :disabled="busy" @click="saveShift(s)">
-                    Guardar
-                  </button>
-                </td>
-              </tr>
-              <tr v-if="!shiftsBusy && shifts.length === 0">
-                <td colspan="6" class="empty">Sin turnos configurados.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div id="panel-shifts" class="panels" role="tabpanel" aria-labelledby="tab-shifts">
+        <Card
+          :level="2"
+          flush
+          icon="clock"
+          title="Turnos operativos"
+          hint="Fuera de turno, quien cierre la operacion se encarga de las solicitudes de retiro pendientes."
+        >
+          <div class="banner-zone">
+            <p v-if="currentShift" class="banner banner--info alert" role="status">
+              <Icon name="info" :size="15" />
+              <span>
+                Turno actual: <strong>{{ currentShift.name }}</strong>
+                ({{ currentShift.startTime }}–{{ currentShift.endTime }})
+              </span>
+            </p>
+            <p v-else class="banner banner--warn alert" role="status">
+              <Icon name="warning" :size="15" />
+              <span>No hay turno activo en este momento.</span>
+            </p>
+          </div>
+
+          <div v-if="shifts.length > 0" class="table-wrap table-inset">
+            <table class="shifts-table">
+              <thead>
+                <tr>
+                  <th>Codigo</th>
+                  <th>Nombre</th>
+                  <th>Desde</th>
+                  <th>Hasta</th>
+                  <th>Activo</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in shifts" :key="s.id">
+                  <td class="mono">{{ s.code }}</td>
+                  <td><input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" /></td>
+                  <td>
+                    <input
+                      v-model="s.startTime"
+                      class="input input--time"
+                      type="time"
+                      :aria-label="`Hora de inicio de ${s.code}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model="s.endTime"
+                      class="input input--time"
+                      type="time"
+                      :aria-label="`Hora de cierre de ${s.code}`"
+                    />
+                  </td>
+                  <td>
+                    <div class="check">
+                      <input v-model="s.isActive" type="checkbox" :aria-label="`Activar ${s.code}`" />
+                    </div>
+                  </td>
+                  <td class="act">
+                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveShift(s)">
+                      Guardar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <EmptyState
+            v-else-if="shiftsBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando turnos operativos."
+          />
+
+          <EmptyState v-else compact icon="clock" tone="warn" title="Sin turnos configurados." />
+        </Card>
       </div>
     </template>
   </section>
 </template>
 
 <style scoped>
-.admin {
+.stack {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.85rem;
 }
 
-.admin__head {
+.panels {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
 }
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.7rem;
+}
+
+/* --------------------------------- Pestanas -------------------------------- */
 
 .tabs {
   display: flex;
-  gap: 0.3rem;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.22rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.2rem;
+  border-radius: var(--radius-md);
 }
 
 .tabs__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0 0.65rem;
   background: transparent;
-  border: 0;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
-  cursor: pointer;
   font-family: inherit;
-  font-size: 0.8rem;
-  padding: 0.32rem 0.7rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
+.tabs__btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.tabs__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Activo = relleno, borde y peso: no basta un cambio de tono. */
 .tabs__btn--on {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
 }
+
+/* --------------------------------- Banners --------------------------------- */
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.alert > span {
+  min-width: 0;
+}
+
+.banner-zone {
+  padding: 0 1.05rem;
+}
+
+/* -------------------------------- Formularios ------------------------------ */
 
 .field--action {
   display: flex;
@@ -766,10 +1005,113 @@ onMounted(async () => {
   min-height: 3.2rem;
 }
 
+/* Enlace de receso al formulario asociado desde el estado vacio. */
+.jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.jump:hover {
+  text-decoration: none;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.jump:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* --------------------------------- Tablas ---------------------------------- */
+
+.table-inset {
+  margin: 0 1.05rem;
+}
+
+/* Anchos minimos: el scroll horizontal se vuelve un recurso, no un corte. */
+.users-table {
+  min-width: 1020px;
+}
+
+.services-table {
+  min-width: 900px;
+}
+
+.stations-table {
+  min-width: 860px;
+}
+
+.shifts-table {
+  min-width: 760px;
+}
+
+.empty-pad {
+  padding: 0.95rem 1.05rem 1.05rem;
+}
+
+.cell-strong {
+  display: block;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.cell-sub {
+  display: block;
+  font-size: 0.66rem;
+  color: var(--muted);
+}
+
+.role {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.act {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.check input {
+  accent-color: var(--accent);
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+
+.check input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 0.66rem;
+  font-weight: 600;
   padding: 0.12rem 0.5rem;
   color: var(--muted);
 }
@@ -778,5 +1120,10 @@ onMounted(async () => {
   color: var(--good);
   background: var(--good-soft);
   border-color: var(--good-line);
+}
+
+.pill--off {
+  color: var(--muted);
+  background: var(--surface-3);
 }
 </style>

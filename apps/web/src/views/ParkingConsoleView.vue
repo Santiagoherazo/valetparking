@@ -7,7 +7,12 @@
 import { computed, reactive } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { ParkingOperationStatus } from '@valetparking/shared';
+import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createParkingOperation, setParkingOperationStatus } from '@/core/operations';
@@ -112,16 +117,71 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 
 <template>
   <section class="stack">
+    <Card
+      :level="1"
+      icon="warehouse"
+      title="Consola de parqueo"
+      hint="Entrada al patio, permanencia y salida del vehiculo."
+    >
+      <div class="stats">
+        <StatTile
+          label="Por estacionar"
+          :value="parkableItems.length"
+          icon="circle-parking"
+          :tone="parkableItems.length ? 'warn' : 'neutral'"
+          hint="Items PARKING sin operacion"
+        />
+        <StatTile
+          label="En patio"
+          :value="activeOperations.filter((op) => op.status === 'PARKED').length"
+          icon="parking"
+          tone="accent"
+          hint="Estacionados"
+        />
+        <StatTile
+          label="Salidas solicitadas"
+          :value="activeOperations.filter((op) => op.status === 'EXIT_REQUESTED').length"
+          icon="bell"
+          tone="warn"
+          hint="Por marcar listas"
+        />
+        <StatTile
+          label="Listas para entregar"
+          :value="activeOperations.filter((op) => op.status === 'READY_FOR_DELIVERY').length"
+          icon="send"
+          tone="good"
+          hint="Esperando al valet"
+        />
+        <StatTile
+          label="Espacios libres"
+          :value="availableSpaces.length"
+          icon="warehouse"
+          tone="neutral"
+          hint="Disponibles ahora"
+        />
+      </div>
+      <template #actions>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
+      </template>
+    </Card>
+
     <p v-if="!live" class="banner banner--info">
+      <Icon name="info" :size="14" />
       Las acciones operativas requieren el modo live (Supabase configurado).
     </p>
+    <p v-if="error" class="banner banner--error" role="alert">
+      <Icon name="circle-alert" :size="14" />
+      {{ error }}
+    </p>
+    <p v-else-if="notice" class="banner banner--ok" role="status">
+      <Icon name="circle-check" :size="14" />
+      {{ notice }}
+    </p>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Registrar parqueo</h2>
-        <span class="card__hint">Solo items de servicio PARKING</span>
-      </header>
-
+    <Card icon="key" title="Registrar parqueo" :hint="`${availableSpaces.length} espacios libres`">
+      <template #actions>
+        <span class="hint-note">Solo items de servicio PARKING</span>
+      </template>
       <form class="form" @submit.prevent="submit">
         <div class="form-grid">
           <label class="field">
@@ -129,7 +189,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
             <select v-model="form.orderItemId" class="input" required>
               <option value="" disabled>Selecciona item</option>
               <option v-for="p in parkableItems" :key="p.itemId" :value="p.itemId">
-                {{ p.orderNumber }} · {{ p.plate }}
+                <span class="mono">{{ p.orderNumber }}</span> · <span class="mono">{{ p.plate }}</span>
               </option>
             </select>
           </label>
@@ -147,57 +207,95 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
             <input v-model="form.ticketCode" class="input" placeholder="T-0001" />
           </label>
         </div>
-        <div class="btn-row">
-          <button type="submit" class="btn btn--primary" :disabled="busy || !live || !form.orderItemId">
-            {{ busy ? 'Guardando...' : 'Registrar parqueo' }}
-          </button>
-          <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
-        </div>
+        <UiButton
+          type="submit"
+          variant="primary"
+          size="lg"
+          icon="parking"
+          :loading="busy"
+          :disabled="!live || !form.orderItemId"
+        >
+          {{ busy ? 'Guardando...' : 'Registrar parqueo' }}
+        </UiButton>
       </form>
+    </Card>
 
-      <p v-if="error" class="banner banner--error" style="margin-top: 0.7rem">{{ error }}</p>
-      <p v-else-if="notice" class="banner banner--ok" style="margin-top: 0.7rem">{{ notice }}</p>
-    </article>
+    <Card icon="qr" title="Patio" :hint="`${activeOperations.length} tickets de salida`">
+      <ul v-if="activeOperations.length" class="op-list">
+        <li v-for="op in activeOperations" :key="op.id" class="op">
+          <div class="op__top">
+            <div class="op__ident">
+              <p class="op__ticket">{{ op.ticketCode ?? '—' }}</p>
+              <p class="op__meta">
+                <span class="mono">{{ vehicleOf(op.vehicleId)?.plate ?? '—' }}</span> · orden
+                <span class="mono">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
+              </p>
+            </div>
+            <StatusBadge :status="op.status" />
+          </div>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Ticket</th>
-            <th>Vehiculo</th>
-            <th>Orden</th>
-            <th>Espacio</th>
-            <th>Estado</th>
-            <th>Entrada</th>
-            <th class="num">Min</th>
-            <th>Accion</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="op in activeOperations" :key="op.id">
-            <td class="mono">{{ op.ticketCode ?? '—' }}</td>
-            <td class="mono">{{ vehicleOf(op.vehicleId)?.plate ?? '—' }}</td>
-            <td class="mono">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</td>
-            <td>{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</td>
-            <td><StatusBadge :status="op.status" /></td>
-            <td :title="op.entryAt ? dateTime(op.entryAt) : ''">{{ op.entryAt?.slice(11, 16) ?? '—' }}</td>
-            <td class="num">{{ op.billedMinutes ?? '—' }}</td>
-            <td>
-              <button
-                v-if="NEXT_STATUS[op.status]"
-                type="button"
-                class="btn btn--tiny"
-                :disabled="busy || !live"
-                @click="advance(op.id, op.status)"
-              >
-                {{ NEXT_LABEL[op.status] }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="activeOperations.length === 0" class="empty">Sin operaciones de parqueo.</p>
-    </div>
+          <dl class="facts">
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="pin" :size="12" /> Espacio</dt>
+              <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="clock" :size="12" /> Entrada</dt>
+              <dd class="facts__value" :title="op.entryAt ? dateTime(op.entryAt) : ''">
+                {{ op.entryAt?.slice(11, 16) ?? '—' }}
+              </dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="timer" :size="12" /> Facturados</dt>
+              <dd class="facts__value">{{ op.billedMinutes ?? '—' }}</dd>
+            </div>
+          </dl>
+
+          <div class="op__actions">
+            <UiButton
+              v-if="NEXT_STATUS[op.status]"
+              class="tap"
+              variant="primary"
+              size="lg"
+              :icon="
+                op.status === 'RECEIVED'
+                  ? 'parking'
+                  : op.status === 'PARKED'
+                    ? 'bell'
+                    : op.status === 'EXIT_REQUESTED'
+                      ? 'check'
+                      : op.status === 'READY_FOR_DELIVERY'
+                        ? 'send'
+                        : 'circle-check'
+              "
+              :disabled="busy || !live"
+              @click="advance(op.id, op.status)"
+            >
+              {{ NEXT_LABEL[op.status] }}
+            </UiButton>
+            <p v-else class="op__idle">Sin accion pendiente</p>
+          </div>
+        </li>
+      </ul>
+
+      <EmptyState
+        v-else
+        title="Sin operaciones de parqueo."
+        hint="Registra el parqueo de un item PARKING para que su ticket aparezca en el patio."
+        icon="parking"
+        tone="info"
+      >
+        <UiButton
+          variant="primary"
+          size="sm"
+          icon="parking"
+          :disabled="busy || !live || !form.orderItemId"
+          @click="submit"
+        >
+          Registrar parqueo
+        </UiButton>
+      </EmptyState>
+    </Card>
   </section>
 </template>
 
@@ -206,5 +304,132 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 0.7rem;
+}
+
+/* El icono va dentro del banner, no antes del texto: el mensaje se lee igual. */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.hint-note {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+/* -------------------------------- Fila de patio ------------------------------- */
+
+.op-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.55rem;
+}
+
+.op {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.op__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.op__ident {
+  min-width: 0;
+}
+
+/* El ticket es el identificador fisico del vehiculo en el patio: mono y destacado. */
+.op__ticket {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  padding: 0.08rem 0.5rem;
+}
+
+.op__meta {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.facts__label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.63rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.facts__value {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.op__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
+.tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (max-width: 640px) {
+  .op__actions > * {
+    flex: 1 1 100%;
+  }
+}
+
+@media (min-width: 48rem) {
+  .op__actions {
+    justify-content: flex-end;
+  }
 }
 </style>

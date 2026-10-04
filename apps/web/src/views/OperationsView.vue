@@ -12,6 +12,8 @@ import type { EChartsOption } from 'echarts';
 import EChart from '@/components/EChart.vue';
 import KpiCard from '@/components/KpiCard.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
 import { useDataStore } from '@/stores/data';
 import { barOption, pieOption } from '@/lib/chart-theme';
 import { ACTIVE_OPERATION_STATUSES } from '@/data/types';
@@ -131,118 +133,117 @@ const customerName = (userId: string): string => {
 
 <template>
   <section class="stack">
-    <div class="grid kpi-grid">
-      <KpiCard
-        v-for="item in live"
-        :key="item.id"
-        :definition="item.definition!"
-        :value="item.value"
-        :unit="item.unit"
-        compact
-      />
-    </div>
-
-    <div class="grid grid-2">
-      <article class="card">
-        <header class="card__head">
-          <h2>Ocupacion por tipo de espacio</h2>
-          <span class="card__hint">{{ store.activeBranch?.name ?? 'Ambas sedes' }}</span>
-        </header>
-        <EChart :option="occupancyOption" height="220px" />
-      </article>
-
-      <article class="card">
-        <header class="card__head">
-          <h2>Pipeline de entrega</h2>
-          <span class="card__hint">{{ openOperations.length }} vehiculos dentro</span>
-        </header>
-        <EChart :option="pipelineOption" height="220px" />
-      </article>
-    </div>
-
-    <article class="card">
-      <header class="card__head">
-        <h2>Vehiculos dentro del parqueadero</h2>
-        <span class="card__hint">
-          {{ openOperations.length }} en sitio · ordenado por permanencia
-        </span>
-      </header>
-
-      <div v-if="openOperations.length === 0" class="empty">
-        No hay operaciones abiertas en este momento.
+    <!-- 1) KPIs cabecera -->
+    <Card :level="1" title="Operacion en vivo" icon="activity" hint="Estado operativo en tiempo real">
+      <div class="grid kpi-grid">
+        <KpiCard
+          v-for="item in live"
+          :key="item.id"
+          :definition="item.definition!"
+          :value="item.value"
+          :unit="item.unit"
+          compact
+        />
       </div>
+    </Card>
 
-      <div v-else class="table-wrap scroll-y" style="--scroll-h: 340px">
-        <table>
-          <thead>
-            <tr>
-              <th>Placa</th>
-              <th>Vehiculo</th>
-              <th>Sede</th>
-              <th>Espacio</th>
-              <th>Estado</th>
-              <th>Ingreso</th>
-              <th class="num">Permanencia</th>
-              <th class="num">Esperando entrega</th>
-              <th>Ticket</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="entry in openOperations" :key="entry.op.id">
-              <td class="mono">{{ entry.plate }}</td>
-              <td>{{ entry.brand }}</td>
-              <td>{{ entry.branch?.code ?? '—' }}</td>
-              <td class="mono">{{ entry.space?.code ?? '—' }}</td>
-              <td><StatusBadge :status="entry.op.status" /></td>
-              <td>{{ time(entry.op.entryAt) }}</td>
-              <td class="num">{{ duration(entry.stayMinutes) }}</td>
-              <td class="num">
-                <span :class="{ overdue: (entry.waitingSinceExitRequest ?? 0) > 20 }">
-                  {{ entry.waitingSinceExitRequest === null ? '—' : duration(entry.waitingSinceExitRequest) }}
-                </span>
-              </td>
-              <td class="mono">{{ entry.op.ticketCode }}</td>
-            </tr>
-          </tbody>
-        </table>
+    <!-- 2) Estado de operacion -->
+    <Card :level="2" title="Estado de operacion" icon="gauge" hint="Ocupacion y pipeline">
+      <div class="grid grid-2">
+        <Card title="Ocupacion por tipo de espacio" :hint="store.activeBranch?.name ?? 'Ambas sedes'" icon="parking">
+          <EChart :option="occupancyOption" height="220px" />
+        </Card>
+
+        <Card title="Pipeline de entrega" :hint="openOperations.length + ' vehiculos dentro'" icon="arrow-right-left">
+          <EChart :option="pipelineOption" height="220px" />
+        </Card>
       </div>
-    </article>
+    </Card>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Ordenes abiertas</h2>
-        <span class="card__hint">{{ count(openOrders.length) }} sin cerrar</span>
-      </header>
+    <!-- 3) Detalle -->
+    <section :level="2" class="detail">
+      <Card title="Vehiculos dentro del parqueadero" :hint="openOperations.length + ' en sitio · ordenado por permanencia'" icon="car" flush>
+        <EmptyState
+          v-if="openOperations.length === 0"
+          title="No hay operaciones abiertas"
+          hint="No hay vehiculos en el parqueadero en este momento"
+          icon="parking"
+          tone="neutral"
+          compact
+        />
+        <div v-else class="table-wrap scroll-y" style="--scroll-h: 340px">
+          <table class="table--dense">
+            <thead>
+              <tr>
+                <th>Placa</th>
+                <th>Vehiculo</th>
+                <th>Sede</th>
+                <th>Espacio</th>
+                <th>Estado</th>
+                <th>Ingreso</th>
+                <th class="num">Permanencia</th>
+                <th class="num">Esperando entrega</th>
+                <th>Ticket</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="entry in openOperations" :key="entry.op.id" :class="{ 'row--action': entry.op.status === 'EXIT_REQUESTED' || entry.op.status === 'READY_FOR_DELIVERY' || entry.waitingSinceExitRequest !== null }">
+                <td class="mono plate">{{ entry.plate }}</td>
+                <td>{{ entry.brand }}</td>
+                <td>{{ entry.branch?.code ?? '—' }}</td>
+                <td class="mono">{{ entry.space?.code ?? '—' }}</td>
+                <td><StatusBadge :status="entry.op.status" /></td>
+                <td>{{ time(entry.op.entryAt) }}</td>
+                <td class="num mono">{{ duration(entry.stayMinutes) }}</td>
+                <td class="num mono">
+                  <span :class="{ overdue: (entry.waitingSinceExitRequest ?? 0) > 20 }">
+                    {{ entry.waitingSinceExitRequest === null ? '—' : duration(entry.waitingSinceExitRequest) }}
+                  </span>
+                </td>
+                <td class="mono">{{ entry.op.ticketCode }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
-      <div v-if="openOrders.length === 0" class="empty">No hay ordenes abiertas.</div>
-
-      <div v-else class="table-wrap scroll-y" style="--scroll-h: 320px">
-        <table>
-          <thead>
-            <tr>
-              <th>Numero</th>
-              <th>Cliente</th>
-              <th>Sede</th>
-              <th>Estado</th>
-              <th>Origen</th>
-              <th class="num">Total</th>
-              <th>Creada</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="order in openOrders" :key="order.id">
-              <td class="mono">{{ order.orderNumber }}</td>
-              <td>{{ customerName(order.userId) }}</td>
-              <td>{{ dataset.branches.find((b) => b.id === order.branchId)?.code ?? '—' }}</td>
-              <td><StatusBadge :status="order.status" /></td>
-              <td>{{ order.source.toLowerCase() }}</td>
-              <td class="num">{{ count(order.total) }}</td>
-              <td :title="dateTime(order.createdAt)">{{ relative(order.createdAt, now) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </article>
+      <Card title="Ordenes abiertas" :hint="count(openOrders.length) + ' sin cerrar'" icon="receipt" flush>
+        <EmptyState
+          v-if="openOrders.length === 0"
+          title="No hay ordenes abiertas"
+          hint="Todas las ordenes estan cerradas"
+          icon="check"
+          tone="neutral"
+          compact
+        />
+        <div v-else class="table-wrap scroll-y" style="--scroll-h: 320px">
+          <table class="table--dense">
+            <thead>
+              <tr>
+                <th>Numero</th>
+                <th>Cliente</th>
+                <th>Sede</th>
+                <th>Estado</th>
+                <th>Origen</th>
+                <th class="num">Total</th>
+                <th>Creada</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="order in openOrders" :key="order.id" :class="{ 'row--action': order.status === 'IN_PROGRESS' }">
+                <td class="mono">{{ order.orderNumber }}</td>
+                <td>{{ customerName(order.userId) }}</td>
+                <td>{{ dataset.branches.find((b) => b.id === order.branchId)?.code ?? '—' }}</td>
+                <td><StatusBadge :status="order.status" /></td>
+                <td>{{ order.source.toLowerCase() }}</td>
+                <td class="num mono">{{ count(order.total) }}</td>
+                <td :title="dateTime(order.createdAt)">{{ relative(order.createdAt, now) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </section>
   </section>
 </template>
 
@@ -253,8 +254,33 @@ const customerName = (userId: string): string => {
   gap: 0.85rem;
 }
 
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
 .overdue {
   color: var(--bad);
   font-weight: 600;
+}
+
+.table--dense tbody tr {
+  height: 32px;
+}
+
+.table--dense td,
+.table--dense th {
+  padding: 0.4rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+.plate {
+  font-weight: 600;
+}
+
+.row--action {
+  background: linear-gradient(to right, var(--accent-soft), transparent 70%);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 </style>

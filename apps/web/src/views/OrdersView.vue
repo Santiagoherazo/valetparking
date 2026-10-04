@@ -3,7 +3,12 @@
 
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { count, dateTime, money, relative } from '@/lib/format';
 
@@ -80,84 +85,174 @@ function exportCsv(): void {
 
 <template>
   <section class="stack">
-    <article class="card">
-      <header class="card__head">
-        <h2>{{ count(orders.length) }} ordenes</h2>
-        <span class="card__hint">{{ store.rangeLabel }} · {{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
-      </header>
-
-      <div class="toolbar">
-        <input
-          v-model="search"
-          class="toolbar__input"
-          type="search"
-          placeholder="Buscar por numero, nombre o documento"
-          aria-label="Buscar ordenes"
+    <Card
+      :level="1"
+      title="Ordenes"
+      icon="receipt"
+      :hint="`${store.rangeLabel} · ${store.activeBranch?.name ?? 'Todas las sedes'}`"
+    >
+      <div class="stat-tiles">
+        <StatTile
+          label="Ordenes filtradas"
+          :value="count(orders.length)"
+          icon="receipt"
+          tone="accent"
+          :hint="store.rangeLabel"
         />
+        <StatTile
+          label="Completadas"
+          :value="count(orders.filter((o) => o.status === 'COMPLETED').length)"
+          icon="circle-check"
+          tone="good"
+        />
+        <StatTile
+          label="En proceso"
+          :value="count(orders.filter((o) => o.status === 'IN_PROGRESS' || o.status === 'PENDING').length)"
+          icon="timer"
+          tone="warn"
+        />
+        <StatTile
+          label="Canceladas"
+          :value="count(orders.filter((o) => o.status === 'CANCELLED').length)"
+          icon="circle-x"
+          tone="bad"
+        />
+        <StatTile
+          label="Valor total"
+          :value="money(orders.reduce((total, o) => total + o.total, 0))"
+          icon="dollar"
+        />
+      </div>
+      <template #actions>
+        <UiButton icon="download" size="sm" @click="exportCsv">Exportar CSV</UiButton>
+      </template>
+    </Card>
 
-        <div class="toolbar__segmented">
+    <Card :level="2" flush icon="filter" title="Listado" :hint="`${count(orders.length)} ordenes en el filtro`">
+      <div class="filters">
+        <div class="search">
+          <span class="search__icon"><Icon name="search" :size="14" /></span>
+          <input
+            id="orders-search"
+            v-model="search"
+            class="input search__input"
+            type="search"
+            placeholder="Buscar por numero, nombre o documento"
+            aria-label="Buscar ordenes"
+          />
+        </div>
+
+        <div class="segmented" role="group" aria-label="Filtrar ordenes por estado">
           <button
             v-for="s in STATUSES"
             :key="s"
             type="button"
-            class="toolbar__segment"
-            :class="{ 'toolbar__segment--active': statusFilter === s }"
+            class="segmented__btn"
+            :class="{ 'segmented__btn--on': statusFilter === s }"
+            :aria-pressed="statusFilter === s"
             @click="statusFilter = s"
           >
-            {{ s === 'all' ? 'Todas' : s.toLowerCase() }}
+            <Icon v-if="statusFilter === s" name="check" :size="13" />
+            <span>{{ s === 'all' ? 'Todas' : s.toLowerCase() }}</span>
           </button>
         </div>
-
-        <button type="button" class="toolbar__btn" @click="exportCsv">Exportar CSV</button>
       </div>
-    </article>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Numero</th>
-            <th>Cliente</th>
-            <th>Sede</th>
-            <th>Estado</th>
-            <th>Origen</th>
-            <th>Servicios</th>
-            <th class="num">Subtotal</th>
-            <th class="num">Descuento</th>
-            <th class="num">Total</th>
-            <th>Creada</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="order in visible" :key="order.id">
-            <td class="mono">{{ order.orderNumber }}</td>
-            <td>
-              <span class="cell-strong">{{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}</span>
-              <span class="cell-sub mono">{{ customerOf(order.userId)?.documentNumber }}</span>
-            </td>
-            <td>{{ branchOf(order.branchId)?.code ?? '—' }}</td>
-            <td><StatusBadge :status="order.status" /></td>
-            <td>{{ order.source.toLowerCase() }}</td>
-            <td>
-              <span v-for="item in order.items" :key="item.id" class="chip">
-                {{ dataset.services.find((s) => s.id === item.serviceId)?.code }}<template v-if="item.quantity > 1"> ×{{ item.quantity }}</template>
-              </span>
-            </td>
-            <td class="num">{{ money(order.subtotal) }}</td>
-            <td class="num">{{ order.discount > 0 ? `- ${money(order.discount)}` : '—' }}</td>
-            <td class="num cell-strong">{{ money(order.total) }}</td>
-            <td :title="dateTime(order.createdAt)">{{ relative(order.createdAt) }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-if="visible.length > 0" class="table-wrap orders-scroll">
+        <table class="orders-table">
+          <thead>
+            <tr>
+              <th>Numero</th>
+              <th>Cliente</th>
+              <th>Sede</th>
+              <th>Estado</th>
+              <th>Origen</th>
+              <th>Servicios</th>
+              <th class="num">Subtotal</th>
+              <th class="num">Descuento</th>
+              <th class="num">Total</th>
+              <th>Creada</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="order in visible" :key="order.id">
+              <td>
+                <span class="cell-order">
+                  <Icon name="receipt" :size="13" />
+                  <span class="mono">{{ order.orderNumber }}</span>
+                </span>
+              </td>
+              <td>
+                <span class="cell-strong">{{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}</span>
+                <span class="cell-sub mono">{{ customerOf(order.userId)?.documentNumber }}</span>
+              </td>
+              <td>{{ branchOf(order.branchId)?.code ?? '—' }}</td>
+              <td><StatusBadge :status="order.status" /></td>
+              <td><span class="cell-source">{{ order.source.toLowerCase() }}</span></td>
+              <td>
+                <span v-for="item in order.items" :key="item.id" class="chip">
+                  {{ dataset.services.find((s) => s.id === item.serviceId)?.code }}<template v-if="item.quantity > 1"> ×{{ item.quantity }}</template>
+                </span>
+              </td>
+              <td class="num">{{ money(order.subtotal) }}</td>
+              <td class="num">{{ order.discount > 0 ? `- ${money(order.discount)}` : '—' }}</td>
+              <td class="num cell-total">{{ money(order.total) }}</td>
+              <td>
+                {{ relative(order.createdAt) }}
+                <span class="cell-sub mono">{{ dateTime(order.createdAt) }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-      <p v-if="visible.length === 0" class="empty">Ninguna orden coincide con el filtro.</p>
-    </div>
+      <p v-if="visible.length > 0" class="scroll-hint">
+        <Icon name="arrow-left-right" :size="13" />
+        Tabla ancha: desliza en horizontal para ver todas las columnas.
+      </p>
 
-    <nav v-if="totalPages > 1" class="pager">
-      <button type="button" class="toolbar__btn" :disabled="currentPage === 0" @click="page -= 1">Anterior</button>
-      <span class="pager__label">Pagina {{ currentPage + 1 }} de {{ totalPages }}</span>
-      <button type="button" class="toolbar__btn" :disabled="currentPage >= totalPages - 1" @click="page += 1">Siguiente</button>
+      <div v-else class="empty-pad">
+        <EmptyState
+          title="Ninguna orden coincide con el filtro"
+          hint="Prueba con otro estado, otro rango de fechas o limpia la busqueda."
+          icon="search"
+          tone="warn"
+        >
+          <UiButton icon="refresh" size="sm" variant="primary" @click="search = ''; statusFilter = 'all'">
+            Limpiar filtros
+          </UiButton>
+        </EmptyState>
+      </div>
+    </Card>
+
+    <nav v-if="totalPages > 1" class="pager" aria-label="Paginacion del listado de ordenes">
+      <span class="pager__range">
+        {{ count(currentPage * PAGE_SIZE + 1) }}–{{ count(Math.min(orders.length, (currentPage + 1) * PAGE_SIZE)) }}
+        de {{ count(orders.length) }} ordenes
+      </span>
+      <span class="pager__nav">
+        <UiButton
+          variant="outline"
+          size="sm"
+          icon="chevron-left"
+          icon-position="left"
+          :disabled="currentPage === 0"
+          @click="page -= 1"
+        >
+          Anterior
+        </UiButton>
+        <span class="pager__label">Pagina {{ currentPage + 1 }} de {{ totalPages }}</span>
+        <UiButton
+          variant="outline"
+          size="sm"
+          icon="chevron-right"
+          icon-position="right"
+          :disabled="currentPage >= totalPages - 1"
+          @click="page += 1"
+        >
+          Siguiente
+        </UiButton>
+      </span>
     </nav>
   </section>
 </template>
@@ -169,76 +264,135 @@ function exportCsv(): void {
   gap: 0.85rem;
 }
 
-.toolbar {
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+  gap: 0.7rem;
+}
+
+/* ------------------------------- Filtros ------------------------------- */
+
+.filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
+  padding: 0.9rem 1.05rem 0;
 }
 
-.toolbar__input {
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1 1 260px;
+  min-width: 0;
+}
+
+.search__icon {
+  position: absolute;
+  left: 0.55rem;
+  display: flex;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* El icono va dentro del campo: el texto no puede pisarlo. */
+.search__input {
+  padding-left: 1.85rem;
+  height: 2.2rem;
+}
+
+.search__input::-webkit-search-cancel-button {
+  filter: invert(0.6);
+}
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.22rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  padding: 0.42rem 0.6rem;
-  font-size: 0.82rem;
-  font-family: inherit;
+  border-radius: var(--radius-md);
 }
 
-.toolbar__input:focus-visible {
+.segmented__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  padding: 0 0.6rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.74rem;
+  text-transform: capitalize;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.segmented__btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.segmented__btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.toolbar__segmented {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.toolbar__segment {
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 0.74rem;
-  padding: 0.42rem 0.6rem;
-  cursor: pointer;
-  border-right: 1px solid var(--border);
-  text-transform: capitalize;
-}
-
-.toolbar__segment:last-child {
-  border-right: 0;
-}
-
-.toolbar__segment--active {
+/* Activo = relleno + peso + check, no solo un cambio de tono. */
+.segmented__btn--on {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
 }
 
-.toolbar__btn {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+/* -------------------------------- Tabla -------------------------------- */
+
+.orders-scroll {
+  margin: 0 1.05rem;
+}
+
+/* Ancho minimo para que el scroll horizontal sea el recurso y no un corte. */
+.orders-table {
+  min-width: 1060px;
+}
+
+.scroll-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 1.05rem 1rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.empty-pad {
+  padding: 0.95rem 1.05rem 1.05rem;
+}
+
+.cell-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
   color: var(--text);
-  font-size: 0.76rem;
-  padding: 0.42rem 0.7rem;
-  cursor: pointer;
 }
 
-.toolbar__btn:hover:not(:disabled) {
-  background: var(--surface-3);
+.cell-order .mono {
+  font-weight: 500;
 }
 
-.toolbar__btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.cell-source {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
 }
 
 .cell-strong {
@@ -248,15 +402,20 @@ function exportCsv(): void {
 
 .cell-sub {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--muted);
+}
+
+.cell-total {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .chip {
   display: inline-block;
   background: var(--surface-3);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding: 0.05rem 0.32rem;
   margin: 0.05rem 0.14rem 0.05rem 0;
   font-size: 0.66rem;
@@ -264,16 +423,38 @@ function exportCsv(): void {
   color: var(--text-2);
 }
 
+/* ------------------------------- Paginacion ------------------------------ */
+
 .pager {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 0.9rem;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.pager__nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pager__range {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
 }
 
 .pager__label {
-  font-size: 0.78rem;
-  color: var(--muted);
   font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pager__range {
+    width: 100%;
+  }
 }
 </style>

@@ -13,6 +13,11 @@
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { AssignmentStatus } from '@valetparking/shared';
+import Icon from '@/components/Icon.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
@@ -184,19 +189,48 @@ const doneAssignments = computed(() =>
 
 <template>
   <section class="stack">
-    <header class="role-head">
-      <div>
-        <p class="role-head__eyebrow">Valet</p>
-        <h1>Traslados y entregas</h1>
-        <p class="role-head__sub">
-          Recibe las llaves y lleva el vehiculo al parqueadero.
+    <Card :level="1" icon="car" title="Traslados y entregas"
+      hint="Recibe las llaves y lleva el vehiculo al parqueadero.">
+      <template #title><span class="role-tag">Valet</span></template>
+      <div class="grid stats">
+        <StatTile
+          label="Por trasladar"
+          :value="pickups.length"
+          icon="car"
+          tone="accent"
+          hint="Llaves por recibir"
+        />
+        <StatTile
+          label="Entregas delegadas"
+          :value="delegated.length"
+          icon="send"
+          :tone="delegated.length ? 'warn' : 'neutral'"
+          hint="Listas para entregar y cobrar"
+        />
+        <StatTile
+          label="Traslados activos"
+          :value="openAssignments.length"
+          icon="arrow-right-left"
+          tone="neutral"
+          hint="Aceptar · iniciar · finalizar"
+        />
+        <StatTile
+          label="Completados"
+          :value="doneAssignments.length"
+          icon="circle-check"
+          tone="good"
+          hint="Historico del turno"
+        />
+      </div>
+      <template #footer>
+        <p class="foot-note">
+          Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}
         </p>
-      </div>
-      <div class="role-head__stat">
-        <strong>{{ pickups.length }}</strong>
-        <span>por trasladar</span>
-      </div>
-    </header>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">
+          Limpiar mensajes
+        </UiButton>
+      </template>
+    </Card>
 
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
@@ -204,165 +238,170 @@ const doneAssignments = computed(() =>
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Recibir llaves y llevar al parqueadero</h2>
-        <span class="card__hint">{{ pickups.length }} por trasladar</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Vehiculo</th>
-              <th>Cliente</th>
-              <th>Celular</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in pickups" :key="row.itemId">
-              <td class="mono">{{ row.orderNumber }}</td>
-              <td class="mono">{{ row.plate }}</td>
-              <td>{{ row.client }}</td>
-              <td>{{ row.phone }}</td>
-              <td>
-                <div class="row-actions">
-                  <button
-                    type="button"
-                    class="btn btn--tiny"
-                    :disabled="busy || !store.live || analyzing"
-                    @click="viewStatus(row)"
-                  >
-                    Ver estado
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--tiny btn--primary"
-                    :disabled="busy || !store.live"
-                    @click="takeKeys(row)"
-                  >
-                    Recibir llaves
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="pickups.length === 0" class="empty">No hay vehiculos listos para trasladar.</p>
-      </div>
-    </article>
+    <Card
+      icon="key"
+      title="Recibir llaves y llevar al parqueadero"
+      :hint="`${pickups.length} por trasladar`"
+    >
+      <ul v-if="pickups.length" class="job-list">
+        <li v-for="row in pickups" :key="row.itemId" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="job__plate">{{ row.plate }}</p>
+              <p class="job__order">Orden {{ row.orderNumber }}</p>
+            </div>
+            <UiButton
+              class="tap"
+              variant="outline"
+              icon="eye"
+              :loading="analyzing"
+              :disabled="busy || !store.live"
+              :aria-label="`Ver estado con el que ingreso ${row.plate}`"
+              @click="viewStatus(row)"
+            />
+          </div>
+          <p class="job__client">{{ row.client }}</p>
+          <p class="job__line">
+            <Icon name="phone" :size="14" />
+            <span class="job__value">{{ row.phone }}</span>
+          </p>
+          <div class="job__actions">
+            <UiButton
+              class="tap"
+              variant="primary"
+              size="lg"
+              icon="key"
+              :disabled="busy || !store.live"
+              @click="takeKeys(row)"
+            >
+              Recibir llaves
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+      <EmptyState
+        v-else
+        title="No hay vehiculos listos para trasladar."
+        hint="Cuando el BANCO registre el ingreso de un vehiculo aparece aqui para recibir las llaves."
+        icon="inbox"
+      >
+        <UiButton variant="outline" icon="refresh" @click="store.reload()">
+          Actualizar
+        </UiButton>
+      </EmptyState>
+    </Card>
 
-    <article v-if="delegated.length" class="card">
-      <header class="card__head">
-        <h2>Entregas delegadas</h2>
-        <span class="card__hint">El BANCO te delego estas entregas</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Cliente</th>
-              <th>Vehiculo</th>
-              <th>Saldo</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in delegated" :key="row.opId">
-              <td class="mono">{{ row.orderNumber }}</td>
-              <td>{{ row.client }}</td>
-              <td class="mono">{{ row.plate }}</td>
-              <td>{{ money(row.due) }}</td>
-              <td>
-                <button
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="openDelivery(row)"
-                >
-                  Entregar y cobrar
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </article>
-
-    <article class="card">
-      <header class="card__head">
-        <h2>Mis asignaciones</h2>
-        <span class="card__hint">Aceptar · iniciar · finalizar</span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Vehiculo</th>
-              <th>Rol</th>
-              <th>Estado</th>
-              <th>Accion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in openAssignments" :key="a.id">
-              <td class="mono">{{ orderOf(a.orderId)?.orderNumber ?? '—' }}</td>
-              <td class="mono">{{ assignmentPlate(a.orderId) }}</td>
-              <td>{{ a.assignmentRole }}</td>
-              <td><StatusBadge :status="a.status" /></td>
-              <td>
-                <button
-                  v-if="NEXT[a.status]"
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !store.live"
-                  @click="advanceAssignment(a.id, a.status)"
-                >
-                  {{ ACTION[a.status] }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="openAssignments.length === 0" class="empty">No tienes traslados asignados.</p>
-      </div>
-      <details v-if="doneAssignments.length">
-        <summary class="card__hint">Historial ({{ doneAssignments.length }})</summary>
-        <div class="table-wrap" style="margin-top: 0.6rem">
-          <table>
-            <thead>
-              <tr><th>Orden</th><th>Vehiculo</th><th>Estado</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in doneAssignments.slice(0, 10)" :key="a.id">
-                <td class="mono">{{ orderOf(a.orderId)?.orderNumber ?? '—' }}</td>
-                <td class="mono">{{ assignmentPlate(a.orderId) }}</td>
-                <td><StatusBadge :status="a.status" /></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
-    </article>
-
-    <p class="role-head__sub">Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}</p>
-    <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
-
-    <div v-if="viewing" class="modal" @click.self="viewing = null">
-      <div class="modal__box">
-        <header class="modal__head">
-          <div>
-            <h3>Estado del vehiculo</h3>
-            <p class="modal__sub">
-              {{ viewing.plate }} · orden {{ viewing.orderNumber }} — revisa el video/fotos del ingreso
+    <Card
+      v-if="delegated.length"
+      icon="send"
+      title="Entregas delegadas"
+      hint="El BANCO te delego estas entregas"
+    >
+      <ul class="job-list">
+        <li v-for="row in delegated" :key="row.opId" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="job__plate">{{ row.plate }}</p>
+              <p class="job__order">Orden {{ row.orderNumber }}</p>
+            </div>
+            <p class="job__money">
+              <span class="job__money-label">Saldo</span>
+              <span class="job__money-value">{{ money(row.due) }}</span>
             </p>
           </div>
-          <button type="button" class="modal__x" @click="viewing = null">×</button>
+          <p class="job__client">{{ row.client }}</p>
+          <div class="job__actions">
+            <UiButton
+              class="tap"
+              variant="primary"
+              size="lg"
+              icon="banknote"
+              :disabled="busy || !store.live"
+              @click="openDelivery(row)"
+            >
+              Entregar y cobrar
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+    </Card>
+
+    <Card icon="users" title="Mis asignaciones" hint="Aceptar · iniciar · finalizar">
+      <ul v-if="openAssignments.length" class="job-list">
+        <li v-for="a in openAssignments" :key="a.id" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="job__plate">{{ assignmentPlate(a.orderId) }}</p>
+              <p class="job__order">Orden {{ orderOf(a.orderId)?.orderNumber ?? '—' }}</p>
+            </div>
+            <div class="job__badges">
+              <span class="job__role">{{ a.assignmentRole }}</span>
+              <StatusBadge :status="a.status" />
+            </div>
+          </div>
+          <div v-if="NEXT[a.status]" class="job__actions">
+            <UiButton
+              class="tap"
+              variant="primary"
+              size="lg"
+              icon="arrow-right-left"
+              icon-position="right"
+              :disabled="busy || !store.live"
+              @click="advanceAssignment(a.id, a.status)"
+            >
+              {{ ACTION[a.status] }}
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+      <EmptyState
+        v-else
+        title="No tienes traslados asignados."
+        hint="Cuando el BANCO te asigne un traslado aparece aqui para aceptar, iniciar y finalizar."
+        icon="inbox"
+      >
+        <UiButton variant="outline" icon="refresh" @click="store.reload()">
+          Actualizar
+        </UiButton>
+      </EmptyState>
+
+      <details v-if="doneAssignments.length" class="history">
+        <summary class="history__summary">
+          <Icon name="clipboard" :size="15" />
+          <span>Historial ({{ doneAssignments.length }})</span>
+        </summary>
+        <ul class="history__list">
+          <li v-for="a in doneAssignments.slice(0, 10)" :key="a.id" class="history__item">
+            <span class="history__plate">{{ assignmentPlate(a.orderId) }}</span>
+            <span class="history__order">{{ orderOf(a.orderId)?.orderNumber ?? '—' }}</span>
+            <StatusBadge :status="a.status" />
+          </li>
+        </ul>
+      </details>
+    </Card>
+
+    <div v-if="viewing" class="overlay" @click.self="viewing = null">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Estado del vehiculo">
+        <header class="sheet__head">
+          <div class="sheet__titles">
+            <h2 class="sheet__title">Estado del vehiculo</h2>
+            <p class="sheet__sub">
+              {{ viewing.plate }} · orden {{ viewing.orderNumber }} — revisa el video/fotos del
+              ingreso
+            </p>
+          </div>
+          <UiButton
+            class="tap"
+            variant="ghost"
+            icon="x"
+            aria-label="Cerrar estado del vehiculo"
+            @click="viewing = null"
+          />
         </header>
-        <MediaGallery :items="viewing.items" empty-text="El BANCO no registro evidencia del ingreso." />
+        <MediaGallery
+          :items="viewing.items"
+          empty-text="El BANCO no registro evidencia del ingreso."
+        />
       </div>
     </div>
 
@@ -400,142 +439,244 @@ const doneAssignments = computed(() =>
   gap: 0.85rem;
 }
 
-.role-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0.75rem;
+/* StatTile a dos columnas: en el telefono cabe la fila de turno sin-scroll. */
+.stats {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
-.role-head__eyebrow {
-  font-size: 0.64rem;
+.role-tag {
+  margin-left: 0.45rem;
+  font-size: 0.62rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--accent);
+  vertical-align: middle;
 }
 
-.role-head h1 {
-  font-size: 1.35rem;
-  margin: 0.15rem 0;
-}
-
-.role-head__sub {
-  font-size: 0.82rem;
+.foot-note {
+  font-size: 0.72rem;
   color: var(--muted);
+  margin-right: auto;
 }
 
-.role-head__stat {
-  text-align: right;
-}
-
-.role-head__stat strong {
-  display: block;
-  font-size: 1.8rem;
-  font-family: var(--mono);
-}
-
-.role-head__stat span {
-  font-size: 0.68rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.deliver__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
-  margin-bottom: 0.45rem;
-  font-size: 0.82rem;
-}
-
-.deliver__due {
-  margin-left: auto;
-  color: var(--text-2);
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.grid--tight {
-  margin-bottom: 0.4rem;
-}
-
-.field {
+.job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.55rem;
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.job__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.job__ident {
+  min-width: 0;
+}
+
+/* La placa manda: es el dato que el valet reconoce a un golpe de vista. */
+.job__plate {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  padding: 0.1rem 0.45rem;
+}
+
+.job__order {
+  margin-top: 0.25rem;
+  font-family: var(--mono);
   font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.job__client {
+  font-size: 0.82rem;
   color: var(--text-2);
 }
 
-.field--check {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.row-actions {
+.job__line {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  flex-wrap: wrap;
+  font-size: 0.76rem;
+  color: var(--muted);
 }
 
-.modal {
+.job__value {
+  font-family: var(--mono);
+}
+
+.job__badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.3rem;
+}
+
+.job__role {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.job__money {
+  text-align: right;
+  flex: none;
+}
+
+.job__money-label {
+  display: block;
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.job__money-value {
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--warn);
+}
+
+.job__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.job__actions > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Objetivo tactil de campo: 44px en toda accion, incluso la de icono. */
+.tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (min-width: 48rem) {
+  .job__actions {
+    justify-content: flex-end;
+  }
+
+  .job__actions > * {
+    flex: 0 0 auto;
+    min-width: 13rem;
+  }
+}
+
+.history {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+
+.history__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.history__list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.history__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.76rem;
+}
+
+.history__plate {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.history__order {
+  font-family: var(--mono);
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.overlay {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(6, 8, 12, 0.7);
   display: grid;
   place-items: center;
   padding: 1rem;
 }
 
-.modal__box {
+.sheet {
   width: min(560px, 100%);
   max-height: 92vh;
   overflow-y: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-pop);
   padding: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.7rem;
 }
 
-.modal__head {
+.sheet__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.8rem;
 }
 
-.modal__head h3 {
-  margin: 0;
+.sheet__titles {
+  min-width: 0;
+}
+
+.sheet__title {
   font-size: 1rem;
 }
 
-.modal__sub {
-  font-size: 0.72rem;
-  color: var(--muted);
+.sheet__sub {
   margin-top: 0.15rem;
-}
-
-.modal__x {
-  background: transparent;
-  border: 0;
+  font-size: 0.74rem;
   color: var(--muted);
-  cursor: pointer;
-  font-size: 1.3rem;
-  line-height: 1;
 }
 </style>

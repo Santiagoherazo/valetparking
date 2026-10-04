@@ -9,7 +9,12 @@
 import { computed, reactive } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { OrderSource } from '@valetparking/shared';
+import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -148,177 +153,275 @@ async function cancelOrder(id: string): Promise<void> {
 
 <template>
   <section class="stack">
+    <Card
+      :level="1"
+      icon="clipboard-check"
+      title="Consola de ordenes"
+      hint="Alta de ordenes, arranque de servicios y cierre."
+    >
+      <div class="stats">
+        <StatTile
+          label="En cola"
+          :value="recentOrders.filter((o) => o.status === 'PENDING').length"
+          icon="inbox"
+          tone="warn"
+          hint="Pendientes de iniciar"
+        />
+        <StatTile
+          label="En progreso"
+          :value="recentOrders.filter((o) => o.status === 'IN_PROGRESS').length"
+          icon="timer"
+          tone="accent"
+          hint="Servicios en ejecucion"
+        />
+        <StatTile
+          label="Listas para cerrar"
+          :value="recentOrders.filter((o) => o.status === 'IN_PROGRESS' && canComplete(o)).length"
+          icon="circle-check"
+          tone="good"
+          hint="Servicios, pago e inspeccion EXIT"
+        />
+        <StatTile
+          label="Cobrado en la cola"
+          :value="money(recentOrders.reduce((sum, o) => sum + approvedPaid(o.id), 0))"
+          icon="circle-dollar"
+          hint="Pagos aprobados"
+        />
+      </div>
+      <template #actions>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
+      </template>
+    </Card>
+
     <p v-if="!live" class="banner banner--info">
+      <Icon name="info" :size="14" />
       Las acciones operativas requieren el modo live (Supabase configurado).
     </p>
+    <p v-if="error" class="banner banner--error" role="alert">
+      <Icon name="circle-alert" :size="14" />
+      {{ error }}
+    </p>
+    <p v-else-if="notice" class="banner banner--ok" role="status">
+      <Icon name="circle-check" :size="14" />
+      {{ notice }}
+    </p>
 
-    <article class="card">
-      <header class="card__head">
-        <h2>Nueva orden</h2>
-        <span class="card__hint">El total se calcula solo (trigger)</span>
-      </header>
+    <div class="grid grid-2">
+      <Card icon="plus" title="Nueva orden" hint="El total se calcula solo (trigger)">
+        <form class="form" @submit.prevent="submit">
+          <div class="form-grid">
+            <label class="field">
+              <span class="field__label">Sede</span>
+              <select v-model="form.branchId" class="input" :disabled="!!auth.profile?.branchId">
+                <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </select>
+            </label>
 
-      <form class="form" @submit.prevent="submit">
-        <div class="form-grid">
-          <label class="field">
-            <span class="field__label">Sede</span>
-            <select v-model="form.branchId" class="input" :disabled="!!auth.profile?.branchId">
-              <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
-          </label>
+            <label class="field">
+              <span class="field__label">Cliente</span>
+              <select v-model="form.userId" class="input" required @change="form.vehicleId = ''">
+                <option value="" disabled>Selecciona cliente</option>
+                <option v-for="c in clients" :key="c.id" :value="c.id">
+                  {{ c.name }} {{ c.lastName }}
+                </option>
+              </select>
+            </label>
 
-          <label class="field">
-            <span class="field__label">Cliente</span>
-            <select v-model="form.userId" class="input" required @change="form.vehicleId = ''">
-              <option value="" disabled>Selecciona cliente</option>
-              <option v-for="c in clients" :key="c.id" :value="c.id">
-                {{ c.name }} {{ c.lastName }}
-              </option>
-            </select>
-          </label>
+            <label class="field">
+              <span class="field__label">Vehiculo</span>
+              <select v-model="form.vehicleId" class="input" required :disabled="!form.userId">
+                <option value="" disabled>
+                  {{ form.userId ? 'Selecciona vehiculo' : 'Elige un cliente' }}
+                </option>
+                <option v-for="v in clientVehicles" :key="v.id" :value="v.id">
+                  {{ v.plate }} · {{ v.brand }} {{ v.model }}
+                </option>
+              </select>
+            </label>
 
-          <label class="field">
-            <span class="field__label">Vehiculo</span>
-            <select v-model="form.vehicleId" class="input" required :disabled="!form.userId">
-              <option value="" disabled>
-                {{ form.userId ? 'Selecciona vehiculo' : 'Elige un cliente' }}
-              </option>
-              <option v-for="v in clientVehicles" :key="v.id" :value="v.id">
-                {{ v.plate }} · {{ v.brand }} {{ v.model }}
-              </option>
-            </select>
-          </label>
+            <label class="field">
+              <span class="field__label">Origen</span>
+              <select v-model="form.source" class="input">
+                <option value="WALK_IN">WALK_IN</option>
+                <option value="APP">APP</option>
+                <option value="WEB">WEB</option>
+                <option value="PHONE">PHONE</option>
+              </select>
+            </label>
+          </div>
 
-          <label class="field">
-            <span class="field__label">Origen</span>
-            <select v-model="form.source" class="input">
-              <option value="WALK_IN">WALK_IN</option>
-              <option value="APP">APP</option>
-              <option value="WEB">WEB</option>
-              <option value="PHONE">PHONE</option>
-            </select>
-          </label>
-        </div>
-
-        <div>
-          <p class="field__label">Servicios</p>
-          <div v-for="(item, index) in form.items" :key="index" class="item-card">
-            <div class="form-grid">
-              <label class="field">
-                <span class="field__label">Servicio</span>
-                <select v-model="item.service_id" class="input" @change="onServiceChange(item)">
-                  <option value="" disabled>Selecciona servicio</option>
-                  <option v-for="s in activeServices" :key="s.id" :value="s.id">
-                    {{ s.name }} ({{ s.code }})
-                  </option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="field__label">Cantidad</span>
-                <input v-model.number="item.quantity" class="input" type="number" min="1" />
-              </label>
-              <label class="field">
-                <span class="field__label">Precio unitario</span>
-                <input v-model.number="item.unitPrice" class="input" type="number" min="0" step="100" />
-              </label>
-              <div class="field field--action">
-                <span class="field__label">&nbsp;</span>
-                <button type="button" class="btn btn--danger btn--tiny" @click="removeItem(index)">
-                  Quitar
-                </button>
+          <div class="items">
+            <div class="items__head">
+              <p class="field__label">Servicios</p>
+              <UiButton variant="outline" size="sm" icon="plus" @click="addItem">
+                Agregar servicio
+              </UiButton>
+            </div>
+            <div v-for="(item, index) in form.items" :key="index" class="item-card">
+              <div class="form-grid">
+                <label class="field">
+                  <span class="field__label">Servicio</span>
+                  <select v-model="item.service_id" class="input" @change="onServiceChange(item)">
+                    <option value="" disabled>Selecciona servicio</option>
+                    <option v-for="s in activeServices" :key="s.id" :value="s.id">
+                      {{ s.name }} ({{ s.code }})
+                    </option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field__label">Cantidad</span>
+                  <input v-model.number="item.quantity" class="input" type="number" min="1" />
+                </label>
+                <label class="field">
+                  <span class="field__label">Precio unitario</span>
+                  <input
+                    v-model.number="item.unitPrice"
+                    class="input"
+                    type="number"
+                    min="0"
+                    step="100"
+                  />
+                </label>
+                <div class="field field--action">
+                  <span class="field__label">&nbsp;</span>
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    icon="trash"
+                    aria-label="Quitar servicio"
+                    @click="removeItem(index)"
+                  />
+                </div>
               </div>
             </div>
           </div>
-          <button type="button" class="btn btn--tiny" @click="addItem">+ Agregar servicio</button>
-        </div>
 
-        <div class="btn-row">
-          <button type="submit" class="btn btn--primary" :disabled="busy || !live">
+          <UiButton
+            type="submit"
+            variant="primary"
+            size="lg"
+            icon="receipt"
+            :loading="busy"
+            :disabled="!live"
+          >
             {{ busy ? 'Guardando...' : `Crear orden · ${money(itemsTotal)}` }}
-          </button>
-          <button type="button" class="btn" @click="clear">Limpiar mensajes</button>
-        </div>
-      </form>
+          </UiButton>
+        </form>
+      </Card>
 
-      <p v-if="error" class="banner banner--error" style="margin-top: 0.7rem">{{ error }}</p>
-      <p v-else-if="notice" class="banner banner--ok" style="margin-top: 0.7rem">{{ notice }}</p>
-    </article>
+      <Card icon="clipboard" title="Cola de ordenes" :hint="`${recentOrders.length} ordenes recientes`">
+        <ul v-if="recentOrders.length" class="job-list">
+          <li v-for="order in recentOrders" :key="order.id" class="job">
+            <div class="job__top">
+              <div class="job__ident">
+                <p class="job__plate">
+                  {{ dataset.vehicles.find((v) => v.id === order.vehicleId)?.plate ?? '—' }}
+                </p>
+                <p class="job__order">
+                  <span class="mono">{{ order.orderNumber }}</span> ·
+                  {{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}
+                </p>
+              </div>
+              <StatusBadge :status="order.status" />
+            </div>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Orden</th>
-            <th>Cliente</th>
-            <th>Servicios</th>
-            <th class="num">Total</th>
-            <th class="num">Pagado</th>
-            <th>Estado</th>
-            <th>Creada</th>
-            <th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="order in recentOrders" :key="order.id">
-            <td class="mono">{{ order.orderNumber }}</td>
-            <td>{{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}</td>
-            <td>
-              <div v-for="item in order.items" :key="item.id" class="svc">
-                <span class="chip">{{ serviceOf(item.serviceId)?.code }}</span>
+            <ul class="svc-list">
+              <li v-for="item in order.items" :key="item.id" class="svc">
+                <span class="svc__code">{{ serviceOf(item.serviceId)?.code }}</span>
                 <span :class="['svc__state', item.status === 'COMPLETED' ? 'svc__state--ok' : '']">
+                  <Icon :name="item.status === 'COMPLETED' ? 'circle-check' : 'clock'" :size="12" />
                   {{ item.status }}
                 </span>
-                <button
+                <UiButton
                   v-if="order.status === 'IN_PROGRESS' && item.status !== 'COMPLETED'"
-                  type="button"
-                  class="btn btn--tiny"
+                  variant="outline"
+                  size="xs"
+                  icon="check"
                   :disabled="busy || !live"
                   @click="completeItem(item.id)"
                 >
                   Completar
-                </button>
+                </UiButton>
+              </li>
+            </ul>
+
+            <dl class="facts">
+              <div class="facts__item">
+                <dt class="facts__label">Total</dt>
+                <dd class="facts__value">{{ money(order.total) }}</dd>
               </div>
-            </td>
-            <td class="num">{{ money(order.total) }}</td>
-            <td class="num">{{ money(approvedPaid(order.id)) }}</td>
-            <td><StatusBadge :status="order.status" /></td>
-            <td :title="dateTime(order.createdAt)">{{ order.createdAt.slice(0, 16).replace('T', ' ') }}</td>
-            <td>
-              <div class="btn-row">
-                <button
-                  v-if="order.status === 'PENDING'"
-                  type="button"
-                  class="btn btn--tiny"
-                  :disabled="busy || !live"
-                  @click="startOrder(order.id)"
-                >
-                  Iniciar
-                </button>
-                <button
-                  v-if="order.status === 'IN_PROGRESS'"
-                  type="button"
-                  class="btn btn--tiny btn--primary"
-                  :disabled="busy || !live || !canComplete(order)"
-                  :title="canComplete(order) ? '' : 'Requiere servicios completados, pago total e inspeccion EXIT'"
-                  @click="completeOrder(order.id)"
-                >
-                  Completar
-                </button>
-                <button
-                  v-if="order.status === 'PENDING' || order.status === 'IN_PROGRESS'"
-                  type="button"
-                  class="btn btn--tiny btn--danger"
-                  :disabled="busy || !live"
-                  @click="cancelOrder(order.id)"
-                >
-                  Cancelar
-                </button>
+              <div class="facts__item">
+                <dt class="facts__label">Pagado</dt>
+                <dd class="facts__value">{{ money(approvedPaid(order.id)) }}</dd>
               </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="recentOrders.length === 0" class="empty">Sin ordenes todavia.</p>
+              <div class="facts__item">
+                <dt class="facts__label">Creada</dt>
+                <dd class="facts__value" :title="dateTime(order.createdAt)">
+                  {{ order.createdAt.slice(0, 16).replace('T', ' ') }}
+                </dd>
+              </div>
+            </dl>
+
+            <p v-if="order.status === 'IN_PROGRESS' && !canComplete(order)" class="job__note">
+              <Icon name="info" :size="13" />
+              Requiere servicios completados, pago total e inspeccion EXIT
+            </p>
+
+            <div class="job__actions">
+              <UiButton
+                v-if="order.status === 'PENDING'"
+                class="tap"
+                variant="primary"
+                size="lg"
+                icon="play"
+                :disabled="busy || !live"
+                @click="startOrder(order.id)"
+              >
+                Iniciar
+              </UiButton>
+              <UiButton
+                v-else-if="order.status === 'IN_PROGRESS'"
+                class="tap"
+                variant="primary"
+                size="lg"
+                icon="circle-check"
+                :disabled="busy || !live || !canComplete(order)"
+                :title="
+                  canComplete(order)
+                    ? ''
+                    : 'Requiere servicios completados, pago total e inspeccion EXIT'
+                "
+                @click="completeOrder(order.id)"
+              >
+                Completar
+              </UiButton>
+              <UiButton
+                v-if="order.status === 'PENDING' || order.status === 'IN_PROGRESS'"
+                variant="ghost"
+                size="sm"
+                icon="circle-x"
+                :disabled="busy || !live"
+                @click="cancelOrder(order.id)"
+              >
+                Cancelar
+              </UiButton>
+              <p v-else class="job__idle">Sin accion pendiente</p>
+            </div>
+          </li>
+        </ul>
+
+        <EmptyState
+          v-else
+          title="Sin ordenes todavia."
+          hint="Registra la primera orden en el formulario para empezar a operarla."
+          icon="inbox"
+          tone="info"
+        >
+          <UiButton variant="primary" size="sm" icon="plus" :disabled="busy || !live" @click="submit">
+            Crear orden
+          </UiButton>
+        </EmptyState>
+      </Card>
     </div>
   </section>
 </template>
@@ -330,18 +433,118 @@ async function cancelOrder(id: string): Promise<void> {
   gap: 0.85rem;
 }
 
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 0.7rem;
+}
+
+/* El icono va dentro del banner, no antes del texto: el mensaje se lee igual. */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.items__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
 .field--action {
   justify-content: flex-end;
 }
 
-.svc {
+/* ------------------------------- Fila de trabajo ------------------------------ */
+
+.job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.job__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.job__ident {
+  min-width: 0;
+}
+
+/* La placa es el dato que se compara con el papel: mono y con peso. */
+.job__plate {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  padding: 0.08rem 0.45rem;
+}
+
+.job__order {
+  margin-top: 0.25rem;
+  font-size: 0.76rem;
+  color: var(--text-2);
+}
+
+.svc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.svc {
+  display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  margin: 0.1rem 0;
+  padding: 0.2rem 0.4rem;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.svc__code {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--text);
 }
 
 .svc__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
   font-size: 0.64rem;
   color: var(--muted);
 }
@@ -350,14 +553,69 @@ async function cancelOrder(id: string): Promise<void> {
   color: var(--good);
 }
 
-.chip {
-  display: inline-block;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.02rem 0.3rem;
-  font-size: 0.64rem;
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.facts__label {
+  font-size: 0.63rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.facts__value {
+  margin: 0;
   font-family: var(--mono);
-  color: var(--text-2);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.job__note {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.7rem;
+  color: var(--warn);
+}
+
+.job__idle {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.job__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
+.tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (max-width: 640px) {
+  .job__actions > * {
+    flex: 1 1 100%;
+  }
+}
+
+@media (min-width: 48rem) {
+  .job__actions {
+    justify-content: flex-end;
+  }
 }
 </style>

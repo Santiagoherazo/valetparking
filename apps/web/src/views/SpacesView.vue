@@ -9,7 +9,12 @@
 
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import UiButton from '@/components/ui/Button.vue';
+import Card from '@/components/ui/Card.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { count } from '@/lib/format';
 
@@ -64,74 +69,163 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 
 <template>
   <section class="stack">
-    <article class="card">
-      <header class="card__head">
-        <h2>{{ count(spaces.length) }} espacios</h2>
-        <span class="card__hint">{{ store.activeBranch?.name ?? 'Ambas sedes' }}</span>
-      </header>
-
-      <div class="legend">
-        <span v-for="[status, total] in summary" :key="status" class="legend__item">
-          <span class="legend__dot" :class="`legend__dot--${status.toLowerCase()}`" />
-          <StatusBadge :status="status" />
-          <b>{{ total }}</b>
-        </span>
+    <Card
+      :level="1"
+      title="Espacios"
+      icon="parking"
+      :hint="`${count(spaces.length)} espacios · ${store.activeBranch?.name ?? 'Ambas sedes'}`"
+    >
+      <div class="stat-tiles">
+        <StatTile
+          label="Disponibles"
+          :value="count(spaces.filter((s) => s.status === 'AVAILABLE').length)"
+          icon="circle-check"
+          tone="good"
+        />
+        <StatTile
+          label="Ocupados"
+          :value="count(spaces.filter((s) => s.status === 'OCCUPIED').length)"
+          icon="car"
+          tone="warn"
+        />
+        <StatTile
+          label="Reservados"
+          :value="count(spaces.filter((s) => s.status === 'RESERVED').length)"
+          icon="clock"
+        />
+        <StatTile
+          label="Mantenimiento"
+          :value="count(spaces.filter((s) => s.status === 'MAINTENANCE').length)"
+          icon="wrench"
+          tone="bad"
+        />
       </div>
 
-      <div class="toolbar">
-        <label class="toolbar__label" for="type">Tipo</label>
-        <select id="type" v-model="typeFilter" class="toolbar__select">
-          <option value="all">Todos</option>
-          <option v-for="t in spaceTypes" :key="t" :value="t">{{ t.toLowerCase() }}</option>
-        </select>
-      </div>
-    </article>
+      <template #actions>
+        <div class="legend" aria-label="Leyenda de estados">
+          <span v-for="[status, total] in summary" :key="status" class="legend__item">
+            <span class="legend__dot" :class="`legend__dot--${status.toLowerCase()}`" />
+            <StatusBadge :status="status" />
+            <b class="mono">{{ total }}</b>
+          </span>
+        </div>
+      </template>
+    </Card>
 
-    <div v-if="selectedSpace" class="card detail">
-      <header class="card__head">
-        <h2>Espacio {{ selectedSpace.code }}</h2>
-        <button type="button" class="detail__close" @click="selected = null">Cerrar</button>
-      </header>
-      <dl class="detail__list">
-        <div><dt>Zona</dt><dd>{{ selectedSpace.zone }} · planta {{ selectedSpace.floor }}</dd></div>
-        <div><dt>Tipo</dt><dd>{{ selectedSpace.spaceType.toLowerCase() }}</dd></div>
-        <div><dt>Estado</dt><dd><StatusBadge :status="selectedSpace.status" /></dd></div>
-        <div v-if="selectedOccupant">
+    <Card :level="2" icon="filter" title="Filtro por tipo" hint="La sede se cambia en la barra superior">
+      <div class="filters">
+        <label class="field filters__field" for="type">
+          <span class="field__label">Tipo</span>
+          <select id="type" v-model="typeFilter" class="input filters__select">
+            <option value="all">Todos</option>
+            <option v-for="t in spaceTypes" :key="t" :value="t">{{ t.toLowerCase() }}</option>
+          </select>
+        </label>
+        <UiButton
+          v-if="typeFilter !== 'all'"
+          icon="refresh"
+          size="sm"
+          variant="outline"
+          @click="typeFilter = 'all'"
+        >
+          Ver todos los tipos
+        </UiButton>
+      </div>
+    </Card>
+
+    <Card
+      v-if="selectedSpace"
+      :level="2"
+      icon="pin"
+      :title="`Espacio ${selectedSpace.code}`"
+      :hint="`Zona ${selectedSpace.zone} · planta ${selectedSpace.floor}`"
+    >
+      <template #actions>
+        <UiButton icon="x" size="sm" variant="ghost" aria-label="Cerrar el detalle del espacio" @click="selected = null">
+          Cerrar
+        </UiButton>
+      </template>
+
+      <dl class="detail">
+        <div class="detail__pair">
+          <dt>Zona</dt>
+          <dd>{{ selectedSpace.zone }} · planta {{ selectedSpace.floor }}</dd>
+        </div>
+        <div class="detail__pair">
+          <dt>Tipo</dt>
+          <dd>{{ selectedSpace.spaceType.toLowerCase() }}</dd>
+        </div>
+        <div class="detail__pair">
+          <dt>Estado</dt>
+          <dd><StatusBadge :status="selectedSpace.status" /></dd>
+        </div>
+        <div v-if="selectedOccupant" class="detail__pair">
           <dt>Placa</dt>
           <dd class="mono">{{ selectedOccupant.vehicle?.plate }}</dd>
         </div>
-        <div v-if="selectedOccupant">
+        <div v-if="selectedOccupant" class="detail__pair">
           <dt>Ticket</dt>
           <dd class="mono">{{ selectedOccupant.op.ticketCode }}</dd>
         </div>
       </dl>
-    </div>
 
-    <p v-if="spaces.length === 0" class="empty">Ningun espacio coincide con el filtro.</p>
+      <EmptyState
+        v-if="!selectedOccupant"
+        compact
+        icon="parking"
+        title="Sin vehiculo estacionado"
+        hint="El espacio esta libre: se puede asignar en la consola de parqueo."
+      />
+    </Card>
 
-    <div v-for="[zone, list] in zones" v-else :key="zone" class="zone">
-      <div class="section-title">
-        <h2>Zona {{ zone }}</h2>
-        <span>{{ list.length }} espacios</span>
-      </div>
-      <div class="grid-grid">
-        <button
-          v-for="space in list"
-          :key="space.id"
-          type="button"
-          class="cell"
-          :class="[`cell--${space.status.toLowerCase()}`, { 'cell--selected': space.id === selected }]"
-          :title="`${space.code} · ${space.spaceType.toLowerCase()} · ${space.status.toLowerCase()}`"
-          @click="selected = space.id === selected ? null : space.id"
-        >
-          <span class="cell__code">{{ space.code }}</span>
-          <span v-if="occupantOf(space.id)" class="cell__plate mono">
-            {{ occupantOf(space.id)?.vehicle?.plate }}
-          </span>
-          <span v-else class="cell__type">{{ space.spaceType.toLowerCase().slice(0, 4) }}</span>
-        </button>
-      </div>
-    </div>
+    <template v-if="spaces.length > 0">
+      <Card
+        v-for="[zone, list] in zones"
+        :key="zone"
+        :level="2"
+        icon="boxes"
+        :title="`Zona ${zone}`"
+        :hint="`${list.length} espacios`"
+      >
+        <div class="cells">
+          <button
+            v-for="space in list"
+            :key="space.id"
+            type="button"
+            class="cell"
+            :class="[`cell--${space.status.toLowerCase()}`, { 'cell--selected': space.id === selected }]"
+            :title="`${space.code} · ${space.spaceType.toLowerCase()} · ${space.status.toLowerCase()}`"
+            :aria-label="`Espacio ${space.code}, tipo ${space.spaceType.toLowerCase()}, estado ${space.status.toLowerCase()}`"
+            :aria-pressed="space.id === selected"
+            @click="selected = space.id === selected ? null : space.id"
+          >
+            <span class="cell__code">{{ space.code }}</span>
+            <span v-if="occupantOf(space.id)" class="cell__plate mono">
+              {{ occupantOf(space.id)?.vehicle?.plate }}
+            </span>
+            <span v-else class="cell__type">{{ space.spaceType.toLowerCase().slice(0, 4) }}</span>
+            <span class="cell__mark" aria-hidden="true">
+              <Icon v-if="space.status === 'AVAILABLE'" name="circle-check" :size="12" />
+              <Icon v-else-if="space.status === 'OCCUPIED'" name="car" :size="12" />
+              <Icon v-else-if="space.status === 'RESERVED'" name="clock" :size="12" />
+              <Icon v-else name="wrench" :size="12" />
+            </span>
+          </button>
+        </div>
+      </Card>
+    </template>
+
+    <EmptyState
+      v-else
+      title="Ningun espacio coincide con el filtro"
+      hint="Cambia el tipo de espacio o selecciona otra sede en la barra superior."
+      icon="parking"
+      tone="warn"
+    >
+      <UiButton icon="refresh" size="sm" variant="primary" @click="typeFilter = 'all'">
+        Ver todos los tipos
+      </UiButton>
+    </EmptyState>
   </section>
 </template>
 
@@ -139,27 +233,41 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.85rem;
 }
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+  gap: 0.7rem;
+}
+
+/* -------------------------------- Leyenda -------------------------------- */
 
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.9rem;
-  margin-bottom: 0.8rem;
+  align-items: center;
+  gap: 0.7rem;
 }
 
 .legend__item {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: var(--text-2);
+}
+
+.legend__item b {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .legend__dot {
   width: 8px;
   height: 8px;
+  flex: none;
   border-radius: 2px;
 }
 
@@ -179,89 +287,82 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
   background: var(--bad);
 }
 
-.toolbar {
+/* -------------------------------- Filtro --------------------------------- */
+
+.filters {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
 }
 
-.toolbar__label {
-  font-size: 0.66rem;
+.filters__field {
+  flex: 0 1 220px;
+}
+
+.filters__select {
+  height: 2.2rem;
+}
+
+/* -------------------------------- Detalle -------------------------------- */
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.1rem 1.6rem;
+  margin: 0;
+}
+
+.detail__pair {
+  min-width: 8rem;
+}
+
+.detail__pair dt {
+  font-size: 0.64rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
 
-.toolbar__select {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  padding: 0.35rem 0.5rem;
-  font-size: 0.8rem;
-  font-family: inherit;
-}
-
-.detail {
-  border-color: var(--accent);
-}
-
-.detail__close {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text-2);
-  font-size: 0.72rem;
-  padding: 0.25rem 0.5rem;
-  cursor: pointer;
-}
-
-.detail__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.4rem;
-  margin: 0;
-}
-
-.detail__list dt {
-  font-size: 0.64rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
-.detail__list dd {
-  margin: 0.15rem 0 0;
+.detail__pair dd {
+  margin: 0.2rem 0 0;
   font-size: 0.82rem;
   color: var(--text);
 }
 
-.zone {
-  margin-bottom: 0.4rem;
-}
+/* ----------------------------- Rejilla de plano --------------------------- */
 
-.grid-grid {
+.cells {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 0.4rem;
 }
 
 .cell {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
   align-items: flex-start;
+  min-height: 3.3rem;
   padding: 0.5rem 0.55rem;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface);
   cursor: pointer;
   text-align: left;
-  transition: transform 0.1s ease;
+  transition:
+    transform 0.1s ease,
+    border-color 0.15s ease;
 }
 
 .cell:hover {
   transform: translateY(-1px);
+}
+
+.cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .cell--selected {
@@ -277,14 +378,23 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 
 .cell__plate {
   font-size: 0.66rem;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .cell__type {
   font-size: 0.62rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  opacity: 0.6;
+  opacity: 0.75;
+}
+
+/* Glifo por estado: el color solo nunca es la unica senal. */
+.cell__mark {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  display: flex;
+  opacity: 0.85;
 }
 
 .cell--available {
