@@ -9,6 +9,7 @@
  * `IconName` es la uncion de tipos del mapa, asi que un nombre mal escrito
  * falla en `vue-tsc` en vez de renderizar un hueco.
  */
+import { computed } from 'vue';
 import {
   Activity,
   Anchor,
@@ -127,7 +128,7 @@ const REGISTRY = {
   eye: Eye,
   'eye-off': EyeOff,
   file: FileText,
-  filter: Filter,
+  filter: ListFilter,
   gauge: Gauge,
   hash: Hash,
   id: IdCard,
@@ -137,7 +138,6 @@ const REGISTRY = {
   key: KeyRound,
   landmark: Landmark,
   dashboard: LayoutDashboard,
-  'list-filter': ListFilter,
   loader: Loader,
   lock: Lock,
   logout: LogOut,
@@ -186,12 +186,18 @@ const props = withDefaults(
   }>(),
   { size: 18, strokeWidth: 2, label: undefined },
 );
+
+/** `size` acepta string para ergonomicidad ("1.25rem"), pero lucide pide number. */
+const px = computed(() => {
+  const raw = typeof props.size === 'number' ? props.size : Number.parseFloat(props.size);
+  return Number.isFinite(raw) && raw > 0 ? raw : 18;
+});
 </script>
 
 <template>
   <component
     :is="REGISTRY[props.name]"
-    :size="props.size"
+    :size="px"
     :stroke-width="props.strokeWidth"
     :aria-hidden="props.label ? undefined : 'true'"
     :aria-label="props.label"
