@@ -1,53 +1,12 @@
 @import url(./tokens.css);
 /**
- * Tokens visuales y estilos base.
+ * Estilos base del producto.
  *
- * Todo el color pasa por variables CSS para que las vistas no lleven paletas
- * propias: asi el tablero en vivo y el catalogo de KPIs se leen como el mismo
+ * Los valores visuales (color, radios, tipografia) viven en `tokens.css`: aqui
+ * solo hay reset y las clases compartidas por tablas, formularios y tarjetas,
+ * para que el tablero en vivo y el catalogo de KPIs se lean como el mismo
  * producto.
  */
-
-:root {
-  color-scheme: dark;
-
-  /* Superficies: carbon neutro calido, sin negro puro (menos fatiga visual). */
-  --bg: #0d0f13;
-  --surface: #14171d;
-  --surface-2: #1a1e26;
-  --surface-3: #232833;
-  --border: #2b313d;
-  --border-strong: #3a414f88;
-
-  --text: #e9ecf2;
-  --text-2: #b3bac7;
-  --muted: #79839a;
-
-  /* Rojo de marca (tomado del logo Cars Parking). */
-  --accent: #e1251b;
-  --accent-soft: #e1251b22;
-  --accent-line: #e1251b55;
-  --on-accent: #ffffff;
-
-  --good: #35c98c;
-  --good-soft: #35c98c1f;
-  --good-line: #35c98c44;
-
-  --warn: #f2b134;
-  --warn-soft: #f2b1341f;
-  --warn-line: #f2b13444;
-
-  --bad: #ff5d6c;
-  --bad-soft: #ff5d6c1f;
-  --bad-line: #ff5d6c44;
-
-  --info: #4f8dff;
-  --info-soft: #4f8dff1f;
-  --info-line: #4f8dff44;
-
-  --radius: 10px;
-  --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
-  --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-}
 
 * {
   box-sizing: border-box;

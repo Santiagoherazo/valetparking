@@ -1,36 +1,63 @@
-:root {
-  /* Base */
-  --bg: #0f1115;
-  --surface: #16181f;
-  --surface-2: #1d2028;
-  --text: #e7e9ee;
-  --muted: #8b92a3;
-  --border: #2b313d;
+/**
+ * Tokens de diseno: fuente unica de verdad.
+ *
+ * `main.css` importa este archivo y ya no redefine variables: antes existian dos
+ * bloques `:root` con valores distintos para el mismo token y ganaba el ultimo
+ * en cargar, lo que hacia imposible saber cual era el valor real.
+ */
 
-  /* Accent */
+:root {
+  color-scheme: dark;
+
+  /* Superficies: carbon neutro calido, sin negro puro (menos fatiga visual). */
+  --bg: #0d0f13;
+  --surface: #14171d;
+  --surface-2: #1a1e26;
+  --surface-3: #232833;
+  --border: #2b313d;
+  --border-strong: #3a414f88;
+
+  /* Texto */
+  --text: #e9ecf2;
+  --text-2: #b3bac7;
+  --muted: #79839a;
+
+  /* Rojo de marca (tomado del logo Cars Parking). */
   --accent: #e1251b;
-  --accent-soft: #e1251b1f;
+  --accent-soft: #e1251b22;
   --accent-line: #e1251b55;
   --on-accent: #ffffff;
 
-  /* States */
+  /* Estados */
   --good: #35c98c;
   --good-soft: #35c98c1f;
   --good-line: #35c98c44;
+
   --warn: #f2b134;
   --warn-soft: #f2b1341f;
   --warn-line: #f2b13444;
+
   --bad: #ff5d6c;
   --bad-soft: #ff5d6c1f;
   --bad-line: #ff5d6c44;
+
   --info: #4f8dff;
   --info-soft: #4f8dff1f;
   --info-line: #4f8dff44;
 
-  --radius-sm: 8px;
+  /* Radios: --radius es el alias que usa el resto de la app. */
+  --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 12px;
   --radius-xl: 16px;
-  --shadow-soft: 0 1px 1px rgba(0,0,0,0.02), 0 10px 40px -30px rgba(225,37,27,0.25);
+  --radius: var(--radius-md);
+
+  /* Tipografia */
   --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+  --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Elevacion */
+  --shadow-soft:
+    0 1px 1px rgba(0, 0, 0, 0.02), 0 10px 40px -30px rgba(225, 37, 27, 0.25);
+  --shadow-pop: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
 }

@@ -3,17 +3,20 @@
  * Shell de la aplicacion: navegacion, barra de filtros y reloj.
  *
  * El reloj no es decorativo: los datos estan anclados a "ahora" y varias vistas
- * comparan contra la hora actual, asi que refrescarlo cada minuto mantiene
+ * comparan contra la hora actual, asi que refrescarlo cada 30s mantiene
  * coherentes los tiempos relativos.
  *
  * Las rutas `meta.public` (login/registro) se renderizan sin shell.
  */
 
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import FilterBar from '@/components/FilterBar.vue';
 import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import NotificationPrompt from '@/components/NotificationPrompt.vue';
+import Icon from '@/components/Icon.vue';
+import type { IconName } from '@/components/Icon.vue';
+import UiButton from '@/components/ui/Button.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
@@ -30,6 +33,9 @@ const router = useRouter();
 interface NavItem {
   to: string;
   label: string;
+  icon: IconName;
+  /** Destacado en la barra: son las acciones que el rol ejecuta a diario. */
+  primary?: boolean;
 }
 
 interface NavGroup {
@@ -41,34 +47,40 @@ const ADMIN_NAV: NavGroup[] = [
   {
     section: 'Tableros',
     items: [
-      { to: '/', label: 'Resumen' },
-      { to: '/operacion', label: 'Operacion en vivo' },
-      { to: '/ordenes', label: 'Ordenes' },
-      { to: '/espacios', label: 'Espacios' },
-      { to: '/kpis', label: '112 KPIs' },
+      { to: '/', label: 'Resumen', icon: 'dashboard' },
+      { to: '/operacion', label: 'Operacion en vivo', icon: 'activity' },
+      { to: '/ordenes', label: 'Ordenes', icon: 'clipboard' },
+      { to: '/espacios', label: 'Espacios', icon: 'parking' },
+      { to: '/kpis', label: 'KPIs', icon: 'gauge' },
     ],
   },
   {
     section: 'Operar',
     items: [
-      { to: '/operar/ordenes', label: 'Ordenes' },
-      { to: '/operar/parqueo', label: 'Parqueo' },
-      { to: '/operar/pagos', label: 'Pagos' },
-      { to: '/operar/inspecciones', label: 'Inspecciones' },
-      { to: '/operar/asignaciones', label: 'Asignaciones' },
+      { to: '/operar/ordenes', label: 'Ordenes', icon: 'clipboard-check', primary: true },
+      { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse', primary: true },
+      { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', primary: true },
+      { to: '/operar/inspecciones', label: 'Inspecciones', icon: 'shield', primary: true },
+      { to: '/operar/asignaciones', label: 'Asignaciones', icon: 'user-cog', primary: true },
     ],
   },
   {
     section: 'Administracion',
-    items: [{ to: '/admin', label: 'Cuentas y estaciones' }],
+    items: [{ to: '/admin', label: 'Cuentas y estaciones', icon: 'users' }],
   },
 ];
 
 /** Navegacion minima por rol: cada uno ve solo su estacion de trabajo. */
 const ROLE_NAV: Record<string, NavGroup[]> = {
   ADMIN: ADMIN_NAV,
-  VALET: [{ section: 'Mi trabajo', items: [{ to: '/', label: 'Mis traslados' }] }],
-  KEY: [{ section: 'Parqueadero', items: [{ to: '/', label: 'Estacionar' }] }],
+  VALET: [{ section: 'Mi trabajo', items: [{ to: '/', label: 'Mis traslados', icon: 'car', primary: true }] }],
+  KEY: [{ section: 'Parqueadero', items: [{ to: '/', label: 'Estacionar', icon: 'key', primary: true }] }],
+  BANCO: [
+    {
+      section: 'Mi trabajo',
+      items: [{ to: '/', label: 'Recepcion de vehiculo', icon: 'landmark', primary: true }],
+    },
+  ],
 };
 
 const ROLE_LABEL: Record<string, string> = {
@@ -78,15 +90,28 @@ const ROLE_LABEL: Record<string, string> = {
   KEY: 'Key',
 };
 
+const ROLE_ICON: Record<string, IconName> = {
+  ADMIN: 'shield',
+  VALET: 'car',
+  BANCO: 'landmark',
+  KEY: 'key',
+};
+
 const isAdmin = computed(() => auth.role === 'ADMIN');
 const myStation = ref('');
 const nav = computed<NavGroup[]>(() => {
   if (auth.role === 'BANCO') {
-    return [{ section: 'Banco', items: [{ to: '/', label: myStation.value || 'Mi estación' }] }];
+    return [
+      {
+        section: 'Banco',
+        items: [{ to: '/', label: myStation.value || 'Mi estacion', icon: 'landmark', primary: true }],
+      },
+    ];
   }
   return ROLE_NAV[auth.role ?? ''] ?? ADMIN_NAV;
 });
 const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
+const roleIcon = computed<IconName>(() => (auth.role ? ROLE_ICON[auth.role] ?? 'user' : 'user'));
 
 async function loadMyStation(): Promise<void> {
   if (auth.role !== 'BANCO' || !store.live) return;
@@ -105,6 +130,8 @@ const now = ref(new Date());
 let timer: ReturnType<typeof setInterval> | undefined;
 
 const menuOpen = ref(false);
+const collapsed = ref(false);
+const mobileNavOpen = ref(false);
 
 const initials = computed(() => {
   const source = auth.displayName.trim() || 'Usuario';
@@ -117,10 +144,17 @@ const initials = computed(() => {
 });
 
 function onDocumentClick(event: MouseEvent): void {
-  if (!menuOpen.value) return;
   const target = event.target as HTMLElement | null;
-  if (!target?.closest('.user')) menuOpen.value = false;
+  if (menuOpen.value && !target?.closest('.user')) menuOpen.value = false;
+  if (mobileNavOpen.value && !target?.closest('.shell') && !target?.closest('.nav-toggle')) {
+    mobileNavOpen.value = false;
+  }
 }
+
+// En movil el menu lateral se cierra al navegar: si no, tapa la vista.
+watch(() => route.fullPath, () => {
+  mobileNavOpen.value = false;
+});
 
 onMounted(() => {
   timer = setInterval(() => {
@@ -135,7 +169,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick);
 });
 
-const clock = computed(() => `${dateLong(now.value.toISOString())} · ${time(now.value.toISOString())}`);
+const clockTime = computed(() => time(now.value.toISOString()));
+const clockDate = computed(() => dateLong(now.value.toISOString()));
 
 const seed = ref(DEMO_SEEDS[0] as number);
 
@@ -159,32 +194,51 @@ async function logout(): Promise<void> {
 <template>
   <RouterView v-if="!showShell" />
 
-  <div v-else class="shell">
-    <aside class="shell__side">
-      <div class="brand">
-        <img class="brand__mark" :src="logo" alt="Cars Parking" />
-        <div>
-          <p class="brand__name">ValetParking</p>
-          <p class="brand__sub">Panel de operacion</p>
+  <div v-else class="shell" :class="{ 'shell--collapsed': collapsed }">
+    <aside class="side" :class="{ 'side--open': mobileNavOpen }">
+      <div class="side__brand">
+        <img class="side__mark" :src="logo" alt="Cars Parking" />
+        <div v-if="!collapsed" class="side__brandtext">
+          <p class="side__name">ValetParking</p>
+          <p class="side__sub">Panel de operacion</p>
         </div>
+        <button
+          type="button"
+          class="side__collapse"
+          :aria-label="collapsed ? 'Expandir menu' : 'Colapsar menu'"
+          @click="collapsed = !collapsed"
+        >
+          <Icon :name="collapsed ? 'panel-open' : 'panel-close'" :size="16" />
+        </button>
       </div>
 
-      <nav class="nav">
+      <nav class="nav" aria-label="Navegacion principal">
         <template v-for="group in nav" :key="group.section">
-          <p class="nav__section">{{ group.section }}</p>
-          <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav__link">
-            {{ item.label }}
+          <p v-if="!collapsed" class="nav__section">{{ group.section }}</p>
+          <hr v-else class="nav__rule" />
+          <RouterLink
+            v-for="item in group.items"
+            :key="item.to"
+            :to="item.to"
+            class="nav__link"
+            :class="{ 'nav__link--primary': item.primary && !isAdmin }"
+            :title="collapsed ? item.label : undefined"
+          >
+            <Icon :name="item.icon" :size="17" />
+            <span v-if="!collapsed" class="nav__label">{{ item.label }}</span>
           </RouterLink>
         </template>
       </nav>
 
-      <div class="shell__foot">
-        <div v-if="!store.live" class="seed">
+      <div class="side__foot">
+        <div v-if="!store.live && !collapsed" class="seed">
           <label class="seed__label" for="seed">Semilla</label>
           <select id="seed" v-model.number="seed" class="seed__select">
             <option v-for="s in DEMO_SEEDS" :key="s" :value="s">{{ s }}</option>
           </select>
-          <button type="button" class="seed__btn" @click="regenerate">Regenerar</button>
+          <UiButton size="sm" variant="outline" icon="refresh" full-width @click="regenerate">
+            Regenerar
+          </UiButton>
           <p class="seed__note">Modo demo · datos simulados</p>
         </div>
 
@@ -196,44 +250,73 @@ async function logout(): Promise<void> {
             @click="menuOpen = !menuOpen"
           >
             <span class="user__avatar">{{ initials }}</span>
-            <span class="user__meta">
+            <span v-if="!collapsed" class="user__meta">
               <span class="user__name">{{ auth.displayName || 'Sesion' }}</span>
               <span class="user__role">{{ roleLabel }}</span>
             </span>
-            <span class="user__caret" :class="{ 'user__caret--up': menuOpen }">▾</span>
+            <Icon v-if="!collapsed" name="chevron-down" :size="14" class="user__caret" />
           </button>
           <div v-if="menuOpen" class="user__menu">
-            <button type="button" class="user__item" @click="logout">Cerrar sesion</button>
+            <div class="user__menuhead">
+              <Icon :name="roleIcon" :size="16" />
+              <span>{{ roleLabel }}</span>
+            </div>
+            <UiButton variant="ghost" size="sm" icon="logout" full-width @click="logout">
+              Cerrar sesion
+            </UiButton>
           </div>
         </div>
 
-        <div v-else class="who">
+        <div v-else-if="!collapsed" class="who">
           <p class="who__name">{{ auth.displayName || 'Sesion' }}</p>
           <p class="who__role">{{ roleLabel }}</p>
         </div>
       </div>
     </aside>
 
-    <div class="shell__main">
+    <div class="main">
       <header class="topbar">
-        <p class="topbar__clock">{{ clock }}</p>
+        <button
+          type="button"
+          class="nav-toggle"
+          aria-label="Abrir menu"
+          @click="mobileNavOpen = !mobileNavOpen"
+        >
+          <Icon name="menu" :size="18" />
+        </button>
+
+        <div class="topbar__clock">
+          <Icon name="clock" :size="14" />
+          <span class="topbar__time">{{ clockTime }}</span>
+          <span class="topbar__date">{{ clockDate }}</span>
+        </div>
+
         <p v-if="isAdmin" class="topbar__scope">
-          {{ store.activeBranch?.name ?? 'Todas las sedes' }} · {{ store.rangeLabel }}
+          <span class="topbar__pill">{{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
+          <span class="topbar__meta">{{ store.rangeLabel }}</span>
           <span class="topbar__dot" />
-          {{ store.totals.orders }} ordenes · {{ store.totals.occupied }}/{{ store.totals.spaces }} espacios
+          <span class="topbar__meta">{{ store.totals.orders }} ordenes</span>
+          <span class="topbar__dot" />
+          <span class="topbar__meta">
+            {{ store.totals.occupied }}/{{ store.totals.spaces }} espacios
+          </span>
         </p>
         <p v-else class="topbar__scope">
-          {{ roleLabel }} <span class="topbar__dot" /> estacion de trabajo
+          <span class="topbar__pill topbar__pill--role">
+            <Icon :name="roleIcon" :size="13" />
+            {{ roleLabel }}
+          </span>
+          <span class="topbar__meta">estacion de trabajo</span>
         </p>
       </header>
 
-      <div v-if="isAdmin" class="shell__filters">
+      <div v-if="isAdmin" class="main__filters">
         <FilterBar />
       </div>
 
-      <main class="shell__content">
+      <main class="main__content">
         <p v-if="store.isLoading" class="empty">Cargando datos desde Supabase...</p>
-        <p v-else-if="store.loadError" class="empty state--error">
+        <p v-else-if="store.loadError" class="banner banner--error">
           No se pudieron cargar los datos: {{ store.loadError }}
         </p>
         <RouterView v-slot="{ Component }">
@@ -250,75 +333,120 @@ async function logout(): Promise<void> {
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: 232px 1fr;
+  grid-template-columns: 244px 1fr;
   min-height: 100vh;
+  transition: grid-template-columns 0.18s ease;
+}
+
+.shell--collapsed {
+  grid-template-columns: 68px 1fr;
 }
 
 /* ------------------------------ Sidebar ------------------------------ */
 
-.shell__side {
+.side {
   background: var(--surface);
   border-right: 1px solid var(--border);
-  padding: 1.1rem 0.9rem;
+  padding: 0.9rem 0.7rem;
   display: flex;
   flex-direction: column;
-  gap: 1.4rem;
+  gap: 1.1rem;
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
-.brand {
+.side__brand {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
+  padding: 0.15rem 0.2rem;
 }
 
-.brand__mark {
+.side__mark {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  background: #f4f5f7;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
   padding: 3px;
   object-fit: contain;
-  flex: none;
 }
 
-.brand__name {
+.side__brandtext {
+  min-width: 0;
+  flex: 1;
+}
+
+.side__name {
   font-weight: 600;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   line-height: 1.2;
 }
 
-.brand__sub {
-  font-size: 0.68rem;
+.side__sub {
+  font-size: 0.66rem;
   color: var(--muted);
 }
+
+.side__collapse {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0.25rem;
+  display: grid;
+  place-items: center;
+}
+
+.side__collapse:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* ---------------------------- Navegacion ---------------------------- */
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.1rem;
+  flex: 1;
 }
 
 .nav__section {
   font-size: 0.6rem;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   color: var(--muted);
-  margin: 0.55rem 0 0.2rem;
+  margin: 0.7rem 0 0.25rem;
+  padding-left: 0.55rem;
 }
 
 .nav__section:first-child {
   margin-top: 0;
 }
 
+.nav__rule {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.5rem 0.4rem;
+}
+
 .nav__link {
-  padding: 0.48rem 0.6rem;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.55rem;
+  border-radius: var(--radius-md);
   color: var(--text-2);
   font-size: 0.84rem;
   border-left: 2px solid transparent;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .nav__link:hover {
@@ -334,7 +462,25 @@ async function logout(): Promise<void> {
   font-weight: 600;
 }
 
-.shell__foot {
+.nav__link--primary {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.shell--collapsed .nav__link {
+  justify-content: center;
+  padding: 0.55rem 0;
+}
+
+.nav__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------- Pie ------------------------------- */
+
+.side__foot {
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -356,20 +502,33 @@ async function logout(): Promise<void> {
   color: var(--muted);
 }
 
-.mode-tag {
-  font-size: 0.66rem;
-  color: var(--warn);
-  background: var(--warn-soft);
-  border: 1px solid var(--warn-line);
-  border-radius: 5px;
-  padding: 0.2rem 0.4rem;
+.seed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.seed__label {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.seed__note {
+  font-size: 0.62rem;
+  color: var(--muted);
   text-align: center;
 }
 
-.mode-tag--live {
-  color: var(--good);
-  background: var(--good-soft);
-  border-color: var(--good-line);
+.seed__select {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.78rem;
+  padding: 0.32rem 0.45rem;
+  font-family: inherit;
 }
 
 .user {
@@ -383,7 +542,7 @@ async function logout(): Promise<void> {
   gap: 0.55rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 0.45rem 0.55rem;
   color: var(--text);
   cursor: pointer;
@@ -395,13 +554,18 @@ async function logout(): Promise<void> {
   background: var(--surface-3);
 }
 
+.shell--collapsed .user__button {
+  justify-content: center;
+  padding: 0.45rem 0;
+}
+
 .user__avatar {
   width: 30px;
   height: 30px;
   flex: none;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   display: grid;
   place-items: center;
   font-size: 0.72rem;
@@ -430,91 +594,37 @@ async function logout(): Promise<void> {
 }
 
 .user__caret {
-  font-size: 0.6rem;
   color: var(--muted);
   transition: transform 0.15s ease;
 }
 
-.user__caret--up {
-  transform: rotate(180deg);
-}
-
 .user__menu {
   position: absolute;
-  bottom: calc(100% + 0.3rem);
+  bottom: calc(100% + 0.35rem);
   left: 0;
   right: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.25rem;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
-  z-index: 20;
-}
-
-.user__item {
-  width: 100%;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  color: var(--text);
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 0.78rem;
-  padding: 0.45rem 0.5rem;
-  text-align: left;
-}
-
-.user__item:hover {
   background: var(--surface-2);
-  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.3rem;
+  box-shadow: var(--shadow-pop);
+  z-index: 30;
 }
 
-.state--error {
-  color: var(--bad);
-}
-
-.seed {
+.user__menuhead {
   display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.seed__label {
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.7rem;
   color: var(--muted);
-}
-
-.seed__note {
-  font-size: 0.62rem;
-  color: var(--muted);
-  text-align: center;
-}
-
-.seed__select,
-.seed__btn {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  font-size: 0.78rem;
-  padding: 0.32rem 0.45rem;
-  font-family: inherit;
-}
-
-.seed__btn {
-  cursor: pointer;
-}
-
-.seed__btn:hover {
-  background: var(--surface-3);
+  padding: 0.35rem 0.5rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.3rem;
 }
 
 /* ------------------------------- Main ------------------------------- */
 
-.shell__main {
+.main {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -525,16 +635,36 @@ async function logout(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.7rem 1.1rem;
+  padding: 0.65rem 1.1rem;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.nav-toggle {
+  display: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  padding: 0.35rem;
+  cursor: pointer;
 }
 
 .topbar__clock {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-family: var(--mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--text-2);
+}
+
+.topbar__date {
+  color: var(--muted);
 }
 
 .topbar__scope {
@@ -543,6 +673,30 @@ async function logout(): Promise<void> {
   gap: 0.5rem;
   font-size: 0.74rem;
   color: var(--muted);
+  flex-wrap: wrap;
+}
+
+.topbar__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.16rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.topbar__pill--role {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.topbar__meta {
+  font-size: 0.72rem;
 }
 
 .topbar__dot {
@@ -552,37 +706,50 @@ async function logout(): Promise<void> {
   background: var(--muted);
 }
 
-.shell__filters {
+.main__filters {
   padding: 0.85rem 1.1rem 0;
 }
 
-.shell__content {
+.main__content {
   padding: 0.85rem 1.1rem 2rem;
   flex: 1;
 }
 
 @media (max-width: 900px) {
-  .shell {
+  .shell,
+  .shell--collapsed {
     grid-template-columns: 1fr;
   }
 
-  .shell__side {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
+  .nav-toggle {
+    display: grid;
+    place-items: center;
   }
 
-  .nav {
-    flex-direction: row;
-    flex-wrap: wrap;
+  .side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 244px;
+    z-index: 40;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow-pop);
   }
 
-  .shell__foot {
-    margin-top: 0;
-    flex-direction: row;
-    align-items: flex-end;
+  .side--open {
+    transform: translateX(0);
+  }
+
+  .side__collapse {
+    display: none;
+  }
+
+  .topbar {
+    justify-content: flex-start;
+  }
+
+  .topbar__scope {
+    width: 100%;
   }
 }
 </style>
