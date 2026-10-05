@@ -165,9 +165,41 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * Borra la sesion persistida por Supabase en el almacenamiento local.
+   *
+   * En el WebView de Android el logout global depende de la red y puede quedar
+   * esperando; ademas la sesion sobrevive en `localStorage` si el cliente no
+   * logra quitarla, y la app vuelve a entrar sola al recargar.
+   */
+  function clearPersistedSession(): void {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key) keys.push(key);
+      }
+      for (const key of keys) {
+        if (key.includes('-auth-token')) window.localStorage.removeItem(key);
+      }
+    } catch {
+      /* almacenamiento no disponible: el estado en memoria ya se limpia */
+    }
+  }
+
   async function signOut(): Promise<void> {
     if (isLiveMode) {
-      await requireSupabase().auth.signOut();
+      try {
+        // Revoca el refresh token en el servidor, pero sin bloquear el cierre de
+        // sesion si la red del WebView no responde.
+        await Promise.race([
+          requireSupabase().auth.signOut({ scope: 'global' }),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
+      } catch {
+        /* la limpieza local de abajo es la que garantiza el cierre de sesion */
+      }
+      clearPersistedSession();
     }
     session.value = null;
     profile.value = isLiveMode ? null : DEMO_PROFILE;

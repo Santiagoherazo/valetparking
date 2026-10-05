@@ -22,6 +22,7 @@ import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
 import { releasePushToken } from '@/lib/notifications';
+import { isNativePlatform } from '@/lib/updates';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo-cars-parking.png';
 
@@ -180,6 +181,7 @@ function regenerate(): void {
 
 async function logout(): Promise<void> {
   menuOpen.value = false;
+  mobileNavOpen.value = false;
   try {
     const token = await releasePushToken();
     if (token) await removePushToken(token);
@@ -187,7 +189,13 @@ async function logout(): Promise<void> {
     /* si falla, el cierre de sesion continua */
   }
   await auth.signOut();
-  await router.push('/login');
+  // En la app nativa el WebView puede quedar con el estado en memoria de la
+  // sesion: se reinicia la vista para que arranque limpio y caiga en /login.
+  if (isNativePlatform()) {
+    window.location.replace('/');
+    return;
+  }
+  await router.replace('/login');
 }
 </script>
 
@@ -308,6 +316,18 @@ async function logout(): Promise<void> {
           </span>
           <span class="topbar__meta">estacion de trabajo</span>
         </p>
+
+        <UiButton
+          v-if="auth.requiresAuth"
+          class="topbar__logout"
+          variant="ghost"
+          size="sm"
+          icon="logout"
+          aria-label="Cerrar sesion"
+          @click="logout"
+        >
+          <span class="topbar__logoutlabel">Cerrar sesion</span>
+        </UiButton>
       </header>
 
       <div v-if="isAdmin" class="main__filters">
@@ -654,6 +674,11 @@ async function logout(): Promise<void> {
   cursor: pointer;
 }
 
+/* En escritorio el cierre de sesion vive en el menu del usuario del sidebar. */
+.topbar__logout {
+  display: none;
+}
+
 .topbar__clock {
   display: flex;
   align-items: center;
@@ -750,6 +775,18 @@ async function logout(): Promise<void> {
 
   .topbar__scope {
     width: 100%;
+  }
+
+  /* En el movil el sidebar esta oculto: el cierre de sesion sube a la barra. */
+  .topbar__logout {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar__logoutlabel {
+    display: none;
   }
 }
 </style>
