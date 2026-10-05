@@ -202,6 +202,65 @@ export const useDataStore = defineStore('data', () => {
   /** Carga en vuelo, para no disparar dos veces las 17 tablas a la vez. */
   let inFlight: Promise<void> | null = null;
 
+  /**
+   * Ventana de agrupado para las recargas que siguen a una escritura.
+   *
+   * Meter 100 vehiculos seguidos son 100 recargas completas de 17 tablas: cada
+   * alta esperaba a su propia recarga, asi que el trabajo se hacia en serie.
+   * Con el agrupado, las altas que caen dentro de la misma ventana comparten
+   * una sola recarga: los datos quedan como mucho `COALESCE_MS` viejo y las
+   * escrituras dejan de esperar cada una a su turno.
+   */
+  const COALESCE_MS = 1200;
+  let lastLoadAt = 0;
+  let trailing: ReturnType<typeof setTimeout> | null = null;
+  /** Quienes esperan la recarga agrupada que se tiene que ejecutar al final. */
+  let trailingWaiters: (() => void)[] = [];
+
+  function flushTrailing(): void {
+    if (!trailing) return;
+    clearTimeout(trailing);
+    trailing = null;
+    const waiters = trailingWaiters;
+    trailingWaiters = [];
+    // `freshAfter` es obligatorio aqui: entre que se agrupo y ahora pudo salir
+    // un refresco del polling. Sin el, esta recarga se engancharia a el y
+    // devolveria datos anteriores al alta, que es justo lo que agrupaba para
+    // evitarlo.
+    void reload({ freshAfter: true }).then(() => {
+      for (const done of waiters) done();
+    });
+  }
+
+  /**
+   * Recarga asegurando que el propio cambio del que viene la llamada ya se ve.
+   *
+   * Se reutiliza la carga en vuelo si es reciente en lugar de encadenar una
+   * nueva, salvo que el llamador pida explicitamente `fresh`.
+   */
+  async function reloadCoalesced(options: ReloadOptions = {}): Promise<void> {
+    const fresh = options.freshAfter === true;
+
+    if (inFlight) {
+      if (!fresh) {
+        await inFlight;
+        return;
+      }
+      // Una escritura dentro de la ventana se conforma con una recarga mas
+      // reciente que su propio cambio: se espera a la que ya esta saliendo.
+      if (Date.now() - lastLoadAt < COALESCE_MS) {
+        await new Promise<void>((resolve) => {
+          trailingWaiters.push(resolve);
+          if (!trailing) trailing = setTimeout(flushTrailing, COALESCE_MS);
+        });
+        return;
+      }
+      await inFlight;
+    }
+
+    await reload({ freshAfter: true });
+  }
+
   function selectBranch(id: string | null): void {
     branchId.value = id;
   }
@@ -273,6 +332,7 @@ export const useDataStore = defineStore('data', () => {
         isLoading.value = false;
         isRefreshing.value = false;
         isReady.value = true;
+        lastLoadAt = Date.now();
       }
     })();
 
@@ -299,6 +359,13 @@ export const useDataStore = defineStore('data', () => {
     isLoading.value = false;
     isRefreshing.value = false;
     loadError.value = null;
+    // Un agrupado pendiente pertenece a la sesion anterior: no debe refrescar
+    // datos cuando ya se esta cambiando de usuario.
+    if (trailing) {
+      clearTimeout(trailing);
+      trailing = null;
+    }
+    trailingWaiters = [];
     // El siguiente login vuelve a empezar sin datos: el esqueleto tiene que
     // poder mostrarse de nuevo.
     isReady.value = false;
@@ -332,6 +399,7 @@ export const useDataStore = defineStore('data', () => {
     setCustomRange,
     regenerate,
     reload,
+    reloadCoalesced,
     init,
     reset,
   };

@@ -92,6 +92,19 @@ async function settle(orders: string[][], n = 1): Promise<void> {
   }
 }
 
+/**
+ * Espera a que venza la ventana de agrupado y a que la carga agrupada llegue a
+ * pedirse. El store agrupa con un temporizador real, asi que aqui no se puede
+ * avanzar el reloj con `nextTick`.
+ */
+async function waitForCoalesceWindow(): Promise<void> {
+  for (let waited = 0; waited < 4000; waited += 50) {
+    if (pending.length > 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('la carga agrupada nunca se pidio');
+}
+
 /* ------------------------------ arranque ------------------------------ */
 
 setActivePinia(createPinia());
@@ -176,13 +189,42 @@ const { useOpsAction } = await import('../src/composables/useOpsAction');
 const action = useOpsAction();
 const runPromise = action.run(async () => 'guardado');
 await settle([['o1', 'o2', 'o3', 'o4', 'o5']]);        // cierra el polling
-await nextTick();
-await settle([['o1', 'o2', 'o3', 'o4', 'o5', 'o6']]);  // la carga encadenada, con el alta
+// La escritura cae dentro de la ventana de agrupado: no lanza carga propia,
+// espera a la agrupada. Hay que dejar que el temporizador de la ventana venza.
+await waitForCoalesceWindow();
+await settle([['o1', 'o2', 'o3', 'o4', 'o5', 'o6']]);  // la carga agrupada, con el alta
 const saved = await runPromise;
 check('la escritura termino bien', saved === 'guardado');
 check('aviso de exito', action.notice.value !== null, action.notice.value ?? '');
 check('el alta del usuario se ve', ordersOf() === 6, `ordenes=${ordersOf()}`);
 check('nunca hubo dos cargas simultaneas', maxConcurrent === 1, `max=${maxConcurrent}`);
+
+/* ------- 7. el agrupado evita la recarga completa por cada alta -------- */
+
+console.log('\n7. Varias escrituras seguidas comparten una sola recarga');
+const beforeBurst = calls;
+// El polling sale y queda en el aire: es la situacion de un patio con altas
+// seguidas, cada una con su propia recarga de las 17 tablas.
+const pollBurst = store.reload();
+const actions = [useOpsAction(), useOpsAction(), useOpsAction()];
+const runs = [
+  actions[0].run(async () => 'a1'),
+  actions[1].run(async () => 'a2'),
+  actions[2].run(async () => 'a3'),
+];
+await settle([['o1', 'o2', 'o3', 'o4', 'o5', 'o6']]);
+await waitForCoalesceWindow();
+// Una sola recarga agrupada debe servir a las tres escrituras, no tres.
+await settle([['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8', 'o9']], 1);
+const settled = await Promise.all(runs);
+check('las tres escrituras terminaron bien', settled.join(',') === 'a1,a2,a3', settled.join(','));
+const burstLoads = calls - beforeBurst;
+check(
+  'tres escrituras costaron dos cargas (el polling + una agrupada), no cuatro',
+  burstLoads === 2,
+  `cargas=${burstLoads}`,
+);
+await pollBurst;
 
 console.log(`\ncargas totales: ${calls}, maximo simultaneas: ${maxConcurrent}`);
 if (failures > 0) {

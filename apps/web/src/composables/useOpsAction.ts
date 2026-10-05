@@ -13,17 +13,24 @@ export function useOpsAction() {
   const error = ref<string | null>(null);
   const notice = ref<string | null>(null);
 
-  /** Ejecuta una escritura y recarga el dataset si sale bien. */
+  /**
+   * Ejecuta una escritura y recarga el dataset si sale bien.
+   *
+   * La recarga va agrupada (`reloadCoalesced`): al dar entrada a varios
+   * vehiculos seguidos, cada escritura disparaba su propia recarga de las 17
+   * tablas y el trabajo quedaba en serie. Agrupadas, las altas que caen en la
+   * misma ventana comparten una sola recarga y ninguna espera de mas.
+   */
   async function run<T>(fn: () => Promise<T>, successMessage = 'Operacion realizada'): Promise<T | undefined> {
     busy.value = true;
     error.value = null;
     notice.value = null;
     try {
       const result = await fn();
-      // `freshAfter`: si el refresco automatico estaba en vuelo salio antes del
-      // guardado, asi que hay que encadenar una carga nueva para que el usuario
-      // vea el resultado de su propia operacion.
-      await store.reload({ freshAfter: true });
+      // Tras guardar hay que encadenar una carga que salga despues del cambio:
+      // si el refresco automatico ya estaba en vuelo, engancharse a el
+      // devolveria datos anteriores y el usuario no veria su propia operacion.
+      await store.reloadCoalesced({ freshAfter: true });
       notice.value = successMessage;
       return result;
     } catch (cause) {
