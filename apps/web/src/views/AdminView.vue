@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 /**
  * Consola de administracion (solo ADMIN): cuentas de acceso y estaciones de
  * trabajo con su horario de recepcion.
@@ -44,14 +44,14 @@ const { busy, error, notice, run } = useOpsAction();
 type Tab = 'users' | 'services' | 'stations' | 'shifts';
 const tab = ref<Tab>('users');
 
-const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
+const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
 
 const users = computed(() => dataset.value.users);
 const branches = computed(() => dataset.value.branches);
 
 function branchName(id: string | null): string {
   if (!id) return 'Todas las sedes';
-  return branches.value.find((b) => b.id === id)?.name ?? '—';
+  return branches.value.find((b) => b.id === id)?.name ?? 'â€”';
 }
 
 /* --------------------------------- Cuentas -------------------------------- */
@@ -462,7 +462,7 @@ onMounted(async () => {
               <select v-model="pwdForm.userId" class="input" required>
                 <option value="" disabled>Seleccione...</option>
                 <option v-for="u in users" :key="u.id" :value="u.id">
-                  {{ u.email }} · {{ u.role }}
+                  {{ u.email }} Â· {{ u.role }}
                 </option>
               </select>
             </label>
@@ -523,7 +523,7 @@ onMounted(async () => {
                         </UiButton>
                       </div>
                     </template>
-                    <span v-else class="cell-sub">—</span>
+                    <span v-else class="cell-sub">â€”</span>
                   </td>
                   <td class="act">
                     <UiButton
@@ -824,7 +824,7 @@ onMounted(async () => {
               <Icon name="info" :size="15" />
               <span>
                 Turno actual: <strong>{{ currentShift.name }}</strong>
-                ({{ currentShift.startTime }}–{{ currentShift.endTime }})
+                ({{ currentShift.startTime }}â€“{{ currentShift.endTime }})
               </span>
             </p>
             <p v-else class="banner banner--warn alert" role="status">
@@ -1127,3 +1127,7 @@ onMounted(async () => {
   background: var(--surface-3);
 }
 </style>
+
+
+
+
