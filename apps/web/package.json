@@ -20,7 +20,9 @@
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
     "cap:ios": "cap open ios",
-    "build:android": "node scripts/write-version.mjs && node scripts/check-templates.mjs && vue-tsc --build && vite build && cap sync android"
+"build:android": "node scripts/write-version.mjs && node scripts/check-templates.mjs && vue-tsc --build && vite build && cap sync android",
+    "bench:kpi": "esbuild scripts/bench-kpi.ts --bundle --platform=node --format=esm --target=node22 --alias:@valetparking/shared=../../packages/shared/src/index.ts --alias:@=./src --outfile=node_modules/.tmp/bench-kpi.mjs --log-level=warning && node node_modules/.tmp/bench-kpi.mjs",
+    "validate:kpi": "esbuild scripts/validate-kpi.ts --bundle --platform=node --format=esm --target=node22 --alias:@valetparking/shared=../../packages/shared/src/index.ts --alias:@=./src --outfile=node_modules/.tmp/validate-kpi.mjs --log-level=warning && node node_modules/.tmp/validate-kpi.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.2",

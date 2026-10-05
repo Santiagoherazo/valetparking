@@ -85,7 +85,7 @@ function ordersPerDay(ctx: KpiContext): Map<string, number> {
   return out;
 }
 
-const COMPUTE: Record<string, KpiFn> = {
+export const COMPUTE: Record<string, KpiFn> = {
   /* ------------------------- A. Financieros (21) ------------------------- */
   // F01: SUM(payments.amount) WHERE status = 'APPROVED'
   F01: (ctx) => currency(round2(sum(settledPayments(ctx), (p) => p.amount))),
@@ -819,20 +819,46 @@ function avgPctOccupancy(ctx: KpiContext): KpiResult {
 
   const step = 3600000;
   const start = ctx.range.from.length === 10 ? new Date(`${ctx.range.from}T06:00:00`).getTime() : from;
+  const t0 = Math.max(start, from);
 
-  const occupancies: number[] = [];
-  for (let t = Math.max(start, from); t < to; t += step) {
-    const tEnd = t + step;
-    let occupied = 0;
-    for (const op of ctx.operations) {
-      if (!op.entryAt) continue;
-      const entry = new Date(op.entryAt).getTime();
-      const exit = op.exitAt ? new Date(op.exitAt).getTime() : Date.now();
-      if (entry < tEnd && exit > t) occupied += 1;
-    }
-    occupancies.push(Math.min(100, (occupied / operational.length) * 100));
+  // Cuantas franjas de una hora caben entre `t0` y `to`.
+  const buckets = Math.max(0, Math.ceil((to - t0) / step));
+  if (buckets === 0) return percent(null);
+
+  // Antes esto recorria franjas x operaciones y reparseaba `entryAt`/`exitAt` en
+  // cada vuelta: para un rango de un año son ~24 millones de comparaciones y
+  // ~49 millones de parses de fecha, y tardaba 9 segundos. Ahora cada operacion
+  // se parsea una vez y se acumula por franjas, igual que hace `peakConcurrency`.
+  const diff = new Int32Array(buckets + 1);
+  const now = Date.now();
+
+  for (const op of ctx.operations) {
+    if (!op.entryAt) continue;
+    const entry = new Date(op.entryAt).getTime();
+    const exit = op.exitAt ? new Date(op.exitAt).getTime() : now;
+
+    // La operacion ocupa las franjas `i` que cumplen
+    // `entry < t_i + step` y `exit > t_i`, es decir un tramo contiguo:
+    //   i > (entry - t0) / step - 1   y   i < (exit - t0) / step
+    let iMin = Math.floor((entry - t0) / step);
+    let iMax = Math.ceil((exit - t0) / step) - 1;
+    if (iMin < 0) iMin = 0;
+    if (iMax > buckets - 1) iMax = buckets - 1;
+    if (iMin > iMax) continue;
+
+    // Los indices ya estan acotados al rango, asi que el `?? 0` solo satisface
+    // `noUncheckedIndexedAccess`: un Int32Array siempre viene en cero.
+    diff[iMin] = (diff[iMin] ?? 0) + 1;
+    diff[iMax + 1] = (diff[iMax + 1] ?? 0) - 1;
   }
-  return percent(occupancies.length ? round1(avg(occupancies) ?? 0) : null);
+
+  let occupied = 0;
+  let acc = 0;
+  for (let i = 0; i < buckets; i += 1) {
+    occupied += diff[i] ?? 0;
+    acc += Math.min(100, (occupied / operational.length) * 100);
+  }
+  return percent(buckets > 0 ? round1(acc / buckets) : null);
 }
 
 /* -------------------------------------------------------------------------- */

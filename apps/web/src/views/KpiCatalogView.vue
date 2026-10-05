@@ -18,7 +18,7 @@ import { useDataStore } from '@/stores/data';
 import { count } from '@/lib/format';
 
 const store = useDataStore();
-const { kpis, rangeLabel, isComputing } = storeToRefs(store);
+const { kpis, rangeLabel } = storeToRefs(store);
 
 const search = ref('');
 const category = ref<string>('all');
@@ -96,7 +96,6 @@ function formatted(value: number | null, unit: string): string {
           <span class="stat">{{ withValue }} con valor</span>
           <span class="stat">{{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
           <span class="stat">{{ rangeLabel }}</span>
-          <span v-if="isComputing" class="stat">calculando...</span>
         </div>
       </div>
 

@@ -6,7 +6,7 @@
  * interaction cuesta lo suyo.
  */
 
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { defineStore } from 'pinia';
 import { loadDemoDataset, DEMO_SEED } from '@/data/dataset';
 import { container } from '@/core/container';
@@ -146,36 +146,18 @@ export const useDataStore = defineStore('data', () => {
 
   /* ------------------------------- KPIs -------------------------------- */
 
-  const kpis = ref<Record<string, ComputedKpi>>({});
-  const isComputing = ref(false);
-
-  function recompute(): void {
-    const ctx = createContext(dataset.value, index.value, branchId.value, range.value);
-    kpis.value = computeKpis(ctx);
-  }
-
   /**
-   * Recalcula de forma diferida tras el siguiente tick.
+   * Catalogo de KPIs, calculado solo cuando alguien lo mira.
    *
-   * Cambiar de sede o de rango dispara varias reactivaciones seguidas; agrupar
-   * el trabajo evita calcular el catalogo entero una vez por pulsacion.
+   * Antes se recalculaba en cada recarga y en cada cambio de sede o rango. Son
+   * 112 KPIs sobre todo el dataset, y el polling los dispara cada 60 segundos
+   * aunque el KEY, el BANCO o el VALET no tengan ni una pantalla de KPIs abierta.
+   * Como `computed`, el trabajo sale unicamente al abrir el dashboard o el
+   * catalogo, y Vue lo cachea mientras el dataset no cambie.
    */
-  let pending = false;
-  function scheduleRecompute(): void {
-    if (pending) return;
-    pending = true;
-    queueMicrotask(() => {
-      pending = false;
-      isComputing.value = true;
-      try {
-        recompute();
-      } finally {
-        isComputing.value = false;
-      }
-    });
-  }
-
-  watch([branchId, presetId, customFrom, customTo], scheduleRecompute, { immediate: true });
+  const kpis = computed<Record<string, ComputedKpi>>(() =>
+    computeKpis(createContext(dataset.value, index.value, branchId.value, range.value)),
+  );
 
   /* ------------------------------ Selectores ---------------------------- */
 
@@ -286,7 +268,6 @@ export const useDataStore = defineStore('data', () => {
     if (live) return;
     dataset.value = loadDemoDataset(seed);
     index.value = buildIndex(dataset.value);
-    recompute();
   }
 
   /**
@@ -324,7 +305,6 @@ export const useDataStore = defineStore('data', () => {
         const next = await container.dataset.load();
         dataset.value = next;
         index.value = buildIndex(next);
-        recompute();
       } catch (error) {
         loadError.value = describeError(error);
       } finally {
@@ -351,7 +331,6 @@ export const useDataStore = defineStore('data', () => {
   function reset(): void {
     dataset.value = isLiveMode ? emptyDataset() : loadDemoDataset();
     index.value = buildIndex(dataset.value);
-    kpis.value = {};
     branchId.value = null;
     presetId.value = '30d';
     customFrom.value = '';
@@ -369,7 +348,6 @@ export const useDataStore = defineStore('data', () => {
     // El siguiente login vuelve a empezar sin datos: el esqueleto tiene que
     // poder mostrarse de nuevo.
     isReady.value = false;
-    scheduleRecompute();
   }
 
   return {
@@ -391,7 +369,6 @@ export const useDataStore = defineStore('data', () => {
     rangeLabel,
     kpis,
     kpiList,
-    isComputing,
     totals,
     kpi,
     selectBranch,
