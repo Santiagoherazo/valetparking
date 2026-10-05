@@ -16,6 +16,7 @@ import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import NotificationPrompt from '@/components/NotificationPrompt.vue';
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
+import LoadingSkeleton from '@/components/LoadingSkeleton.vue';
 import UiButton from '@/components/ui/Button.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
@@ -359,13 +360,22 @@ function logout(): Promise<unknown> {
       </div>
 
       <main class="main__content">
-        <p v-if="store.isLoading" class="empty">Cargando datos desde Supabase...</p>
-        <p v-else-if="store.loadError" class="banner banner--error">
-          No se pudieron cargar los datos: {{ store.loadError }}
-        </p>
-        <RouterView v-slot="{ Component }">
-          <component :is="Component" />
-        </RouterView>
+        <!-- Esqueleto: solo mientras no hay nada que pintar. -->
+        <LoadingSkeleton v-if="store.isLoading" />
+        <template v-else>
+          <!-- Un refresco en segundo plano no oculta la vista: se marca arriba. -->
+          <p v-if="store.isRefreshing" class="main__refreshing" role="status">
+            Actualizando datos...
+          </p>
+          <!-- Si ya habia datos, un fallo se avisa sin tirar lo que hay en pantalla. -->
+          <p v-if="store.loadError" class="banner banner--error">
+            No se pudieron actualizar los datos: {{ store.loadError }}
+          </p>
+          <!-- El estado vacio lo pone cada vista, no el shell. -->
+          <RouterView v-slot="{ Component }">
+            <component :is="Component" />
+          </RouterView>
+        </template>
       </main>
     </div>
   </div>
@@ -762,6 +772,14 @@ function logout(): Promise<unknown> {
 .main__content {
   padding: 0.85rem 1.1rem 2rem;
   flex: 1;
+}
+
+/* Aviso discreto de refresco en segundo plano: informa sin tapar la vista. */
+.main__refreshing {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: right;
+  margin-bottom: 0.35rem;
 }
 
 @media (max-width: 900px) {

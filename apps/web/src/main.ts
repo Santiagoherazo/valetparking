@@ -5,6 +5,7 @@ import App from './App.vue';
 import { router } from './router';
 import { useAuthStore } from './stores/auth';
 import { useDataStore } from './stores/data';
+import { startAutoRefresh } from './lib/live-refresh';
 import { isNativePlatform } from './lib/updates';
 import './styles/main.css';
 
@@ -17,12 +18,23 @@ if (!isNativePlatform() && 'serviceWorker' in navigator) {
   registerSW({ immediate: true });
 }
 
-async function bootstrap(): Promise<void> {
-  const auth = useAuthStore();
-  await auth.init();
-  const data = useDataStore();
-  await data.init();
-  app.mount('#app');
-}
+// Se monta antes de tocar la red. `auth.init()` y `data.init()` tardan varios
+// segundos contra Supabase (17 tablas) y esperar antes del mount dejaba la
+// pantalla completamente en blanco, sin indicador de que faltaba algo. Montar
+// primero muestra el shell y el esqueleto de carga enseguida.
+//
+// El guardia de `router/index.ts` espera a `auth.init()` cuando `auth.ready` es
+// falso, asi que la redireccion a /login no depende de este arranque en
+// segundo plano: el router se encarga.
+app.mount('#app');
 
-void bootstrap();
+void (async () => {
+  const auth = useAuthStore();
+  const data = useDataStore();
+  await auth.init();
+  // El refresco se acopla al ciclo de sesion por dentro: arrancar aqui y que el
+  // decide cuando hay sesion o cuando se cierra.
+  startAutoRefresh(() => void data.reload());
+  void data.init();
+})();
+

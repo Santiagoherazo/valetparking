@@ -47,6 +47,17 @@ export interface RangePreset {
   days: number | null;
 }
 
+/** Opciones de `useDataStore().reload()`. */
+export interface ReloadOptions {
+  /**
+   * Encadena una carga nueva despues de la que este en vuelo, en vez de
+   * engancharse a ella. Lo usan las escrituras: si el refresco automatico ya
+   * salio antes de guardar, engancharse devolveria datos anteriores al cambio y
+   * el usuario no veria su propia operacion.
+   */
+  freshAfter?: boolean;
+}
+
 export const RANGE_PRESETS: readonly RangePreset[] = [
   { id: 'today', label: 'Hoy', days: 1 },
   { id: '7d', label: '7 dias', days: 7 },
@@ -86,7 +97,16 @@ export const useDataStore = defineStore('data', () => {
 
   /** Origen activo y estado de carga (solo live hace peticiones). */
   const live = isLiveMode;
+  /**
+   * `true` mientras no hay datos utilizables: solo durante la carga inicial o
+   * tras un error. Un refresco en segundo plano no lo activa, para no tapar la
+   * pantalla con el esqueleto cada vez que el polling trae datos nuevos.
+   */
   const isLoading = ref(isLiveMode);
+  /** `true` mientras hay una recarga en vuelo con datos ya en pantalla. */
+  const isRefreshing = ref(false);
+  /** `true` una vez que la carga inicial termino (bien o mal). */
+  const isReady = ref(!isLiveMode);
   const loadError = ref<string | null>(null);
 
   /* ------------------------------ Filtros ------------------------------ */
@@ -179,6 +199,9 @@ export const useDataStore = defineStore('data', () => {
 
   /* -------------------------------- Acciones ---------------------------- */
 
+  /** Carga en vuelo, para no disparar dos veces las 17 tablas a la vez. */
+  let inFlight: Promise<void> | null = null;
+
   function selectBranch(id: string | null): void {
     branchId.value = id;
   }
@@ -207,24 +230,49 @@ export const useDataStore = defineStore('data', () => {
     recompute();
   }
 
-  /** Recarga el dataset segun el origen activo (Supabase o semilla demo). */
-  async function reload(): Promise<void> {
+  /**
+   * Recarga el dataset segun el origen activo (Supabase o semilla demo).
+   *
+   * `freshAfter` espera a la carga en vuelo y encadena otra detras. Lo necesitan
+   * las escrituras: si el polling ya salio antes de guardar, engancharse a el
+   * devolveria datos anteriores al cambio y el usuario no veria su propia
+   * operacion.
+   */
+  async function reload(options: ReloadOptions = {}): Promise<void> {
     if (!live) {
       regenerate();
       return;
     }
-    isLoading.value = true;
-    loadError.value = null;
-    try {
-      const next = await container.dataset.load();
-      dataset.value = next;
-      index.value = buildIndex(next);
-      recompute();
-    } catch (error) {
-      loadError.value = describeError(error);
-    } finally {
-      isLoading.value = false;
+
+    if (inFlight) {
+      if (!options.freshAfter) return inFlight;
+      await inFlight;
     }
+
+    // El esqueleto solo se muestra si aun no hay nada que pintar; si ya hay
+    // datos en pantalla, la recarga se hace en silencio.
+    const blocking = !isReady.value;
+    if (blocking) isLoading.value = true;
+    else isRefreshing.value = true;
+    loadError.value = null;
+
+    inFlight = (async () => {
+      try {
+        const next = await container.dataset.load();
+        dataset.value = next;
+        index.value = buildIndex(next);
+        recompute();
+      } catch (error) {
+        loadError.value = describeError(error);
+      } finally {
+        inFlight = null;
+        isLoading.value = false;
+        isRefreshing.value = false;
+        isReady.value = true;
+      }
+    })();
+
+    return inFlight;
   }
 
   const init = reload;
@@ -245,7 +293,11 @@ export const useDataStore = defineStore('data', () => {
     customFrom.value = '';
     customTo.value = '';
     isLoading.value = false;
+    isRefreshing.value = false;
     loadError.value = null;
+    // El siguiente login vuelve a empezar sin datos: el esqueleto tiene que
+    // poder mostrarse de nuevo.
+    isReady.value = false;
     scheduleRecompute();
   }
 
@@ -254,6 +306,8 @@ export const useDataStore = defineStore('data', () => {
     index,
     live,
     isLoading,
+    isRefreshing,
+    isReady,
     loadError,
     branches,
     activeBranch,

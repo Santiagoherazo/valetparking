@@ -20,7 +20,10 @@ export function useOpsAction() {
     notice.value = null;
     try {
       const result = await fn();
-      await store.reload();
+      // `freshAfter`: si el refresco automatico estaba en vuelo salio antes del
+      // guardado, asi que hay que encadenar una carga nueva para que el usuario
+      // vea el resultado de su propia operacion.
+      await store.reload({ freshAfter: true });
       notice.value = successMessage;
       return result;
     } catch (cause) {
