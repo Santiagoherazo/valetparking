@@ -10,6 +10,7 @@ import { container } from '@/core/container';
 export const {
   listServiceOptions,
   listStaffOptions,
+  listAssignableValets,
   listVehiclesForUser,
   getRoleIdByCode,
   findCustomerByPhone,
@@ -54,6 +55,7 @@ export const {
 export type {
   ServiceOption,
   StaffOption,
+  AssignableValet,
   VehicleOption,
   CustomerOption,
   CreateCustomerInput,

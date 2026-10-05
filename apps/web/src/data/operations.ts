@@ -106,6 +106,26 @@ export async function listStaffOptions(branchId?: string | null): Promise<StaffO
     .filter((u) => ['VALET', 'BANCO', 'KEY'].includes(u.role));
 }
 
+export interface AssignableValet {
+  id: string;
+  name: string;
+  lastName: string;
+}
+
+/**
+ * Valets a los que el usuario actual puede asignar un vehiculo.
+ *
+ * Va por RPC y no por la tabla `users` a proposito: el KEY no tiene
+ * `users.view` (abrirlo le expondría documento, telefono y email de los
+ * clientes de la sede) y `listStaffOptions` le devolveria la lista vacia.
+ */
+export async function listAssignableValets(): Promise<AssignableValet[]> {
+  const rows = await rpc<{ id: string; name: string; last_name: string }[]>(
+    'list_assignable_valets',
+  );
+  return (rows ?? []).map((r) => ({ id: r.id, name: r.name, lastName: r.last_name }));
+}
+
 export interface VehicleOption {
   id: string;
   plate: string;

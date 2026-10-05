@@ -6,7 +6,7 @@
  * lo estaciona, organiza su salida y lo marca listo para entrega.
  */
 
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { ParkingOperationStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
@@ -20,12 +20,15 @@ import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import {
+  createAssignment,
   createParkingOperation,
+  listAssignableValets,
   saveSignature,
   setOrderItemStatus,
   setParkingOperationSpace,
   setParkingOperationStatus,
   uploadOrderMedia,
+  type AssignableValet,
 } from '@/core/operations';
 import { duration, time } from '@/lib/format';
 
@@ -51,6 +54,43 @@ const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
 };
 
 const spaceFor = reactive<Record<string, string>>({});
+/** Valet elegido por el key para cada item, indexado por `orderItemId`. */
+const valetFor = reactive<Record<string, string>>({});
+const valets = ref<AssignableValet[]>([]);
+
+/**
+ * Valets a los que el key puede dejar el vehiculo.
+ *
+ * La RPC `list_assignable_valets` los limita a la sede: el key no tiene
+ * `users.view`, y leer `users` para esto le expondría los datos de los clientes
+ * de su sede.
+ */
+onMounted(async () => {
+  if (!store.live) return;
+  try {
+    valets.value = await listAssignableValets();
+  } catch (cause) {
+    error.value = String(cause);
+  }
+});
+
+const valetName = (id: string | null | undefined): string => {
+  if (!id) return '—';
+  const hit = valets.value.find((s) => s.id === id) ?? dataset.value.users.find((u) => u.id === id);
+  return hit ? `${hit.name} ${hit.lastName}` : '—';
+};
+
+/** Asignacion VALET viva del item (COMPLETED/CANCELTED ya no cuentan). */
+const liveValetOf = (itemId: string): string | null => {
+  const hit = dataset.value.assignments.find(
+    (a) =>
+      a.orderItemId === itemId &&
+      a.assignmentRole === 'VALET' &&
+      a.status !== 'COMPLETED' &&
+      a.status !== 'CANCELLED',
+  );
+  return hit?.staffId ?? null;
+};
 
 interface ParkRow {
   itemId: string;
@@ -119,6 +159,10 @@ const activeOperations = computed(() =>
 function openReceive(row: ParkRow): void {
   resetEvidence();
   notes.value = '';
+  // Si el item ya tiene valet, se deja elegido para no perder la asignacion al
+  // volver a tocar el selector.
+  const current = liveValetOf(row.itemId);
+  valetFor[row.itemId] = current ?? '';
   receiving.value = row;
 }
 
@@ -175,6 +219,23 @@ async function confirmPark(payload: { signature: string | null; receivedBy: stri
   }, 'Evidencia de recepcion guardada');
 
   await run(() => setParkingOperationStatus(opId, 'PARKED'), 'Vehiculo estacionado');
+
+  // La asignacion va despues del parqueo: si el item ya tiene valet, el key solo
+  // confirma, y si elige a otro se crea una asignacion nueva (el trigger valida
+  // que el rol del empleado case con el del servicio).
+  const staffId = valetFor[row.itemId] || null;
+  if (staffId && staffId !== liveValetOf(row.itemId)) {
+    await run(
+      () =>
+        createAssignment({
+          orderItemId: row.itemId,
+          staffId,
+          assignmentRole: 'VALET',
+        }),
+      'Valet asignado',
+    );
+  }
+
   receiving.value = null;
   resetEvidence();
   notes.value = '';
@@ -266,6 +327,18 @@ function elapsed(entryAt: string | null): string {
               :label="row.operationId ? 'Llaves recibidas' : 'Sin recibir'"
             />
           </div>
+          <label class="field">
+            <span class="field__label">Valet responsable</span>
+            <select v-model="valetFor[row.itemId]" class="input">
+              <option value="">Sin asignar</option>
+              <option v-for="v in valets" :key="v.id" :value="v.id">
+                {{ v.name }} {{ v.lastName }}
+              </option>
+            </select>
+            <span v-if="liveValetOf(row.itemId)" class="hint-note">
+              Ya asignado a {{ valetName(liveValetOf(row.itemId)) }}
+            </span>
+          </label>
           <label class="field">
             <span class="field__label">Espacio</span>
             <select v-model="spaceFor[row.itemId]" class="input">
