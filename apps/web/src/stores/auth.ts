@@ -29,6 +29,14 @@ export interface AuthProfile {
 /** Roles que pueden operar la plataforma (no solo consultar su cuenta). */
 export const STAFF_ROLES: readonly RoleCode[] = ['ADMIN', 'VALET', 'BANCO', 'KEY'];
 
+/**
+ * Tope para la revocacion del refresh token en el servidor.
+ *
+ * Es una operacion best-effort: si la red no responde, el cierre de sesion se
+ * completa igual con la limpieza local.
+ */
+const REVOKE_TIMEOUT_MS = 2500;
+
 const DEMO_PROFILE: AuthProfile = {
   id: 'demo-admin',
   role: 'ADMIN',
@@ -61,6 +69,8 @@ export const useAuthStore = defineStore('auth', () => {
   const ready = ref(!isLiveMode);
   const loading = ref(false);
   const error = ref<string | null>(null);
+  /** `true` mientras el cierre de sesion esta en curso (evita toques dobles). */
+  const closingSession = ref(false);
 
   /** En demo no hay login; en live hay que tener sesion. */
   const requiresAuth = isLiveMode;
@@ -159,6 +169,9 @@ export const useAuthStore = defineStore('auth', () => {
       const { data } = await requireSupabase().auth.getSession();
       session.value = data.session ?? null;
       await loadProfile();
+      // Tras `signOut()` el ticker de refresco queda detenido; hay que
+      // reactivarlo o la sesion nueva no se renueva sola.
+      if (session.value) await requireSupabase().auth.startAutoRefresh();
       return true;
     } finally {
       loading.value = false;
@@ -168,9 +181,8 @@ export const useAuthStore = defineStore('auth', () => {
   /**
    * Borra la sesion persistida por Supabase en el almacenamiento local.
    *
-   * En el WebView de Android el logout global depende de la red y puede quedar
-   * esperando; ademas la sesion sobrevive en `localStorage` si el cliente no
-   * logra quitarla, y la app vuelve a entrar sola al recargar.
+   * Se ejecuta siempre, incluso si la revocacion en el servidor no respondio:
+   * es lo que garantiza que una recarga posterior no re-inicie la sesion.
    */
   function clearPersistedSession(): void {
     try {
@@ -187,22 +199,69 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function signOut(): Promise<void> {
-    if (isLiveMode) {
-      try {
-        // Revoca el refresh token en el servidor, pero sin bloquear el cierre de
-        // sesion si la red del WebView no responde.
-        await Promise.race([
-          requireSupabase().auth.signOut({ scope: 'global' }),
-          new Promise((resolve) => setTimeout(resolve, 2500)),
-        ]);
-      } catch {
-        /* la limpieza local de abajo es la que garantiza el cierre de sesion */
-      }
-      clearPersistedSession();
+  /**
+   * Limpia el fragmento de la URL.
+   *
+   * El cliente se crea con `detectSessionInUrl` y `flowType: 'implicit'`, asi
+   * que un `#access_token=...` residual en la URL volveria a iniciar sesion en
+   * la siguiente carga.
+   */
+  function clearUrlFragment(): void {
+    try {
+      if (!window.location.hash) return;
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+    } catch {
+      /* historico no disponible: el fragmento se ignora */
     }
-    session.value = null;
-    profile.value = isLiveMode ? null : DEMO_PROFILE;
+  }
+
+  /**
+   * Cierra la sesion.
+   *
+   * El estado en memoria se limpia de inmediato; el almacenamiento y la
+   * revocacion en el servidor se resuelven despues a proposito: el cliente de
+   * Supabase lee la sesion del storage al principio de `signOut()`, asi que
+   * borrarlo antes haria que se salte la revocacion del refresh token.
+   *
+   * La revocacion es best-effort y esta acotada en el tiempo: dentro del WebView
+   * de Android, sobre datos moviles, esa llamada se puede quedar esperando
+   * indefinidamente y el usuario veria un boton que no responde. Por eso el
+   * estado local no espera a la red: la pantalla reacciona de inmediato.
+   */
+  async function signOut(): Promise<void> {
+    if (closingSession.value) return;
+    closingSession.value = true;
+    try {
+      if (isLiveMode) {
+        const client = requireSupabase();
+        // Sin esto, el ticker de refresco puede reescribir el token en
+        // `localStorage` mientras la revocacion sigue en vuelo.
+        void client.auth.stopAutoRefresh().catch(() => undefined);
+        const revoke = client.auth.signOut({ scope: 'global' }).catch(() => undefined);
+        void Promise.race([
+          revoke,
+          new Promise((resolve) => setTimeout(resolve, REVOKE_TIMEOUT_MS)),
+        ]).then(() => {
+          // `signOut()` ya limpia el storage al cerrarse; esta segunda pasada
+          // cubre el caso en que la red no respondio y solo opera el tope.
+          clearPersistedSession();
+          clearUrlFragment();
+        });
+      } else {
+        clearUrlFragment();
+      }
+
+      session.value = null;
+      profile.value = isLiveMode ? null : DEMO_PROFILE;
+      error.value = null;
+      loading.value = false;
+    } finally {
+      closingSession.value = false;
+    }
   }
 
   const displayName = computed(() => {
@@ -217,6 +276,7 @@ export const useAuthStore = defineStore('auth', () => {
     ready,
     loading,
     error,
+    closingSession,
     requiresAuth,
     isAuthenticated,
     role,

@@ -22,7 +22,6 @@ import { useAuthStore } from '@/stores/auth';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
 import { releasePushToken } from '@/lib/notifications';
-import { isNativePlatform } from '@/lib/updates';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo-cars-parking.png';
 
@@ -179,23 +178,38 @@ function regenerate(): void {
   store.regenerate(seed.value);
 }
 
-async function logout(): Promise<void> {
+const loggingOut = ref(false);
+
+/**
+ * Cierra la sesion y vuelve al login.
+ *
+ * La limpieza del token de push se dispara en segundo plano y NO se espera:
+ * dentro del WebView de Android, sobre datos moviles, esas llamadas se quedan
+ * colgadas y el usuario ve un boton que no responde. El cierre de sesion en si
+ * es local (estado + almacenamiento), asi que no necesita esa red.
+ *
+ * Tampoco se recarga la pagina: `router.replace` basta y evita volver a
+ * descargar el shell completo de la SPA desde el servidor.
+ */
+function logout(): Promise<unknown> {
+  if (loggingOut.value) return Promise.resolve();
+  loggingOut.value = true;
   menuOpen.value = false;
   mobileNavOpen.value = false;
-  try {
-    const token = await releasePushToken();
-    if (token) await removePushToken(token);
-  } catch {
-    /* si falla, el cierre de sesion continua */
-  }
-  await auth.signOut();
-  // En la app nativa el WebView puede quedar con el estado en memoria de la
-  // sesion: se reinicia la vista para que arranque limpio y caiga en /login.
-  if (isNativePlatform()) {
-    window.location.replace('/');
-    return;
-  }
-  await router.replace('/login');
+
+  void releasePushToken()
+    .then((token) => (token ? removePushToken(token) : undefined))
+    .catch(() => undefined);
+
+  return auth
+    .signOut()
+    .then(async () => {
+      store.reset();
+      await router.replace('/login');
+    })
+    .finally(() => {
+      loggingOut.value = false;
+    });
 }
 </script>
 
@@ -269,8 +283,15 @@ async function logout(): Promise<void> {
               <Icon :name="roleIcon" :size="16" />
               <span>{{ roleLabel }}</span>
             </div>
-            <UiButton variant="ghost" size="sm" icon="logout" full-width @click="logout">
-              Cerrar sesion
+            <UiButton
+              variant="ghost"
+              size="sm"
+              icon="logout"
+              full-width
+              :loading="loggingOut"
+              @click="logout"
+            >
+              {{ loggingOut ? 'Cerrando...' : 'Cerrar sesion' }}
             </UiButton>
           </div>
         </div>
@@ -324,9 +345,12 @@ async function logout(): Promise<void> {
           size="sm"
           icon="logout"
           aria-label="Cerrar sesion"
+          :loading="loggingOut"
           @click="logout"
         >
-          <span class="topbar__logoutlabel">Cerrar sesion</span>
+          <span class="topbar__logoutlabel">
+            {{ loggingOut ? 'Cerrando...' : 'Cerrar sesion' }}
+          </span>
         </UiButton>
       </header>
 

@@ -229,6 +229,26 @@ export const useDataStore = defineStore('data', () => {
 
   const init = reload;
 
+  /**
+   * Devuelve el store a un estado limpio.
+   *
+   * Se invoca al cerrar sesion para que los datos del usuario anterior (ordenes,
+   * pagos, clientes) no queden en memoria ni renderizados mientras se resuelve
+   * la navegacion a /login.
+   */
+  function reset(): void {
+    dataset.value = isLiveMode ? emptyDataset() : loadDemoDataset();
+    index.value = buildIndex(dataset.value);
+    kpis.value = {};
+    branchId.value = null;
+    presetId.value = '30d';
+    customFrom.value = '';
+    customTo.value = '';
+    isLoading.value = false;
+    loadError.value = null;
+    scheduleRecompute();
+  }
+
   return {
     dataset,
     index,
@@ -255,5 +275,6 @@ export const useDataStore = defineStore('data', () => {
     regenerate,
     reload,
     init,
+    reset,
   };
 });
