@@ -63,8 +63,15 @@ function clear(): void {
   hasSignature.value = false;
 }
 
+/**
+ * Exporta la firma como JPEG.
+ *
+ * El canvas esta a resolucion de pantalla (`devicePixelRatio`) y son trazos
+ * sobre blanco: PNG sin comprimir pesa varios cientos de KB y no aporta nada
+ * que JPEG a calidad alta no mantenga a simple vista.
+ */
 function toDataUrl(): string | null {
-  return hasSignature.value && canvas.value ? canvas.value.toDataURL('image/png') : null;
+  return hasSignature.value && canvas.value ? canvas.value.toDataURL('image/jpeg', 0.9) : null;
 }
 
 onMounted(async () => {

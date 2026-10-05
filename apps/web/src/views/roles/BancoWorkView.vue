@@ -48,6 +48,7 @@ import {
   type StationOption,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
@@ -316,26 +317,28 @@ async function receive(): Promise<void> {
     if (signature) await saveSignature(created.id, signature);
     await setOrderReceivedBy(created.id, receiver);
 
-    for (const item of valuableItems) {
-      await uploadOrderMedia({
+    // En paralelo (3 a la vez) en vez de en serie: la entrada con evidencia de
+    // varios angulos se queda colgada si no.
+    await uploadParallel(valuableItems, 3, (item) =>
+      uploadOrderMedia({
         orderId: created.id,
         inspectionId,
         kind: 'VALUABLE',
         file: item.file as File,
         mediaType: item.mediaType,
         description: item.description || null,
-      });
-    }
-    for (const item of vehicleItems) {
-      await uploadOrderMedia({
+      }),
+    );
+    await uploadParallel(vehicleItems, 3, (item) =>
+      uploadOrderMedia({
         orderId: created.id,
         inspectionId,
         kind: 'VEHICLE',
         file: item.file as File,
         mediaType: item.mediaType,
         description: item.description || form.observations || null,
-      });
-    }
+      }),
+    );
 
     await setOrderStatus(created.id, 'IN_PROGRESS');
 

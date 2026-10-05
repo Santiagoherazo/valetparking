@@ -36,7 +36,20 @@ const KIND_LABEL: Record<string, string> = {
         :title="m.description ?? ''"
         @click="current = m"
       >
-        <img v-if="m.mediaType === 'PHOTO'" :src="m.url" alt="Evidencia" loading="lazy" />
+        <!--
+          `width`/`height` reserva el espacio de la miniatura (74 px) antes de
+          que llegue el byte: sin ellos, cargar la evidencia mueve el resto de la
+          lista al aparecer cada foto.
+        -->
+        <img
+          v-if="m.mediaType === 'PHOTO'"
+          :src="m.url"
+          :alt="m.description ?? 'Evidencia'"
+          width="74"
+          height="74"
+          loading="lazy"
+          decoding="async"
+        />
         <span v-else class="tile__play" aria-hidden="true">▶</span>
         <span class="tile__tag">
           {{ KIND_LABEL[m.kind] ?? m.kind }}{{ m.mediaType === 'VIDEO' ? ' · video' : '' }}
@@ -54,8 +67,14 @@ const KIND_LABEL: Record<string, string> = {
           </span>
           <button type="button" class="lightbox__x" @click="current = null">×</button>
         </header>
-        <img v-if="current.mediaType === 'PHOTO'" :src="current.url" alt="Evidencia" />
-        <video v-else :src="current.url" controls autoplay playsinline />
+        <!-- El visor si necesita la foto entera: aqui si se carga sin recortar. -->
+        <img
+          v-if="current.mediaType === 'PHOTO'"
+          :src="current.url"
+          :alt="current.description ?? 'Evidencia'"
+          decoding="async"
+        />
+        <video v-else :src="current.url" controls autoplay playsinline preload="metadata" />
         <p v-if="current.description" class="lightbox__note">{{ current.description }}</p>
       </div>
     </div>

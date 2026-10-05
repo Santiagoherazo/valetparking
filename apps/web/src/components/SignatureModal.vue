@@ -108,7 +108,10 @@ function toggleOthers(): void {
 }
 
 function confirm(): void {
-  const signature = hasSignature.value && canvas.value ? canvas.value.toDataURL('image/png') : null;
+  // JPEG a proposito: la firma son trazos sobre blanco y el PNG a resolucion de
+  // pantalla pesa varios cientos de KB sin verse mejor.
+  const signature =
+    hasSignature.value && canvas.value ? canvas.value.toDataURL('image/jpeg', 0.9) : null;
   emit('confirm', { signature, receivedBy: receiverId.value || props.meId || null });
 }
 </script>

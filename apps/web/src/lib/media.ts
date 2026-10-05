@@ -1,0 +1,170 @@
+/**
+ * Redimensionado y compresion de imagenes en el cliente.
+ *
+ * Sin esto, la foto que saca el movil (varios MB) subia tal cual a Storage y
+ * ademas se descargaba completa para pintar miniaturas de 74 px. En datos
+ * moviles eso es la diferencia entre entregar y no entregar.
+ *
+ * Solo se procesan las imagenes: los videos se dejan intactos (recodificar en el
+ * movil es caro y el resultado suele ser peor que el original).
+ *
+ * Se apoya en `createImageBitmap` + `OffscreenCanvas` cuando existen, y cae a
+ * un `<canvas>` normal si no. WebView antiguo de Android es el caso que obliga a
+ * tener el segundo camino.
+ */
+
+export interface CompressOptions {
+  /** Lado mayor maximo en px. */
+  maxSize?: number;
+  /** Calidad JPEG 0..1. */
+  quality?: number;
+}
+
+/** Por defecto: 1600 px y calidad 0.82. */
+const DEFAULT_MAX_SIZE = 1600;
+const DEFAULT_QUALITY = 0.82;
+
+/**
+ * Por debajo de este tamano no se toca nada.
+ *
+ * Un PNG de firma o una captura pequena ya son baratos: recomprimirlos solo
+ * degradaria la imagen sin ahorrar bytes.
+ */
+const MIN_BYTES = 24 * 1024;
+
+/** Si savings < (1 - this) no vale la pena: peor calidad sin ganancia real. */
+const WORTH_IT_RATIO = 0.85;
+
+/** Tipos que `drawImage` no siempre decodifica bien (Safari antiguo). */
+const SKIP_TYPES = new Set(['image/gif', 'image/svg+xml', 'image/avif']);
+
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('no se pudo comprimir la imagen'))),
+      type,
+      quality,
+    );
+  });
+}
+
+async function drawAndEncode(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  quality: number,
+): Promise<Blob> {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(source, 0, 0, width, height);
+      return canvas.convertToBlob({ type: 'image/jpeg', quality });
+    }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('no hay contexto 2D');
+  ctx.drawImage(source, 0, 0, width, height);
+  return canvasToBlob(canvas, 'image/jpeg', quality);
+}
+
+/**
+ * Devuelve el archivo comprimido, o el original si no conviene tocarlo.
+ *
+ * Nunca lanza: si algo falla (formato raro, memoria, WebView sin soporte) se
+ * devuelve el `File` de entrada, porque subir la foto tal cual es siempre
+ * mejor que impedir la entrega.
+ */
+export async function compressImage(
+  file: File,
+  options: CompressOptions = {},
+): Promise<File> {
+  const maxSize = options.maxSize ?? DEFAULT_MAX_SIZE;
+  const quality = options.quality ?? DEFAULT_QUALITY;
+
+  try {
+    if (!file.type.startsWith('image/')) return file;
+    if (SKIP_TYPES.has(file.type)) return file;
+    if (file.size <= MIN_BYTES) return file;
+
+    let bitmap: ImageBitmap | HTMLImageElement;
+    let width: number;
+    let height: number;
+
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file);
+      width = bitmap.width;
+      height = bitmap.height;
+    } else {
+      const url = URL.createObjectURL(file);
+      try {
+        const image = new Image();
+        image.decoding = 'async';
+        image.src = url;
+        await image.decode();
+        bitmap = image;
+        width = image.naturalWidth;
+        height = image.naturalHeight;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    // Sin reduction no se toca: recomprimir sin ganancia solo pierde calidad.
+    if (width <= maxSize && height <= maxSize) {
+      if ('close' in bitmap) bitmap.close();
+      return file;
+    }
+
+    const scale = maxSize / Math.max(width, height);
+    const blob = await drawAndEncode(
+      bitmap,
+      Math.max(1, Math.round(width * scale)),
+      Math.max(1, Math.round(height * scale)),
+      quality,
+    );
+    if ('close' in bitmap) bitmap.close();
+
+    if (blob.size >= file.size * WORTH_IT_RATIO) return file;
+
+    const stamp = Date.now();
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-${stamp}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: stamp,
+    });
+  } catch {
+    return file;
+  }
+}
+
+/**
+ * Ejecuta `upload` sobre `items` con varias peticiones a la vez.
+ *
+ * El limite de 3 es a proposito: con datos moviles, subir diez fotos de golpe
+ * sin pausas satura la conexion y el navegador acaba cancelando peticiones;
+ * tres mantiene el ancho de banda sin longestorias. El resultado conserva el
+ * orden de entrada.
+ */
+export async function uploadParallel<TItem, TResult>(
+  items: TItem[],
+  limit: number,
+  upload: (item: TItem) => Promise<TResult>,
+): Promise<TResult[]> {
+  const results: TResult[] = new Array(items.length);
+  let cursor = 0;
+
+  async function worker(): Promise<void> {
+    for (;;) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      results[index] = await upload(items[index]!);
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}

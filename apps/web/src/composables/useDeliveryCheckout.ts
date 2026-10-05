@@ -24,6 +24,7 @@ import {
   uploadOrderMedia,
   type StaffOption,
 } from '@/core/operations';
+import { uploadParallel } from '@/lib/media';
 
 export interface DeliveryTarget {
   opId: string;
@@ -127,32 +128,34 @@ export function useDeliveryCheckout(run: Run) {
         });
       }
 
-      for (const media of payload.vehicleMedia) {
-        await uploadOrderMedia({
+      // En paralelo (3 a la vez) en vez de una a una: son archivos distintos y
+      // en datos moviles el serie es lo que hace que la entrega se sienta lenta.
+      await uploadParallel(payload.vehicleMedia, 3, (media) =>
+        uploadOrderMedia({
           orderId: target.orderId,
           inspectionId,
           kind: 'VEHICLE',
           file: media.file,
           mediaType: media.mediaType,
           description: media.description || 'Evidencia de entrega',
-        });
-      }
+        }),
+      );
 
       if (payload.incidentHas) {
         await createDamageClaim({
           orderId: target.orderId,
           description: payload.incidentNote || 'Novedad reportada en la entrega',
         });
-        for (const media of payload.incidentMedia) {
-          await uploadOrderMedia({
+        await uploadParallel(payload.incidentMedia, 3, (media) =>
+          uploadOrderMedia({
             orderId: target.orderId,
             inspectionId,
             kind: 'DAMAGE',
             file: media.file,
             mediaType: media.mediaType,
             description: media.description || payload.incidentNote || 'Novedad reportada',
-          });
-        }
+          }),
+        );
       }
 
       if (payload.amount > 0) {

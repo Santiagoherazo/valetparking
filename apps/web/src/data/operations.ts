@@ -20,6 +20,7 @@ import type {
   VehicleType,
 } from '@valetparking/shared';
 import { describeError, requireSupabase } from '@/lib/supabase';
+import { compressImage } from '@/lib/media';
 
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -557,11 +558,16 @@ const INSPECTION_BUCKET = 'inspection-photos';
 
 export async function addInspectionPhoto(input: AddInspectionPhotoInput): Promise<string> {
   const client = requireSupabase();
-  const ext = input.file.name.split('.').pop() ?? 'jpg';
+  const file = await compressImage(input.file);
+  const ext = file.name.split('.').pop() ?? 'jpg';
   const path = `${input.inspectionId}/${input.photoType}-${Date.now()}.${ext}`;
-  const upload = await client.storage.from(INSPECTION_BUCKET).upload(path, input.file, {
-    cacheControl: '3600',
-    upsert: true,
+  const upload = await client.storage.from(INSPECTION_BUCKET).upload(path, file, {
+    // La ruta lleva timestamp, asi que el contenido de la URL nunca cambia.
+    cacheControl: '31536000, immutable',
+    // `upsert` era un no-op con timestamp en la ruta: cada subida es un archivo
+    // nuevo aunque repitas el mismo `photoType`.
+    upsert: false,
+    contentType: file.type || undefined,
   });
   if (upload.error) throw new Error(upload.error.message);
   const url = client.storage.from(INSPECTION_BUCKET).getPublicUrl(path).data.publicUrl;
@@ -763,20 +769,34 @@ export interface UploadOrderMediaInput {
   mediaType?: MediaType;
   description?: string | null;
   inspectionId?: string | null;
+  /** Lado mayor maximo en px al comprimir. Por defecto 1600. */
+  maxSize?: number;
+  /** Calidad JPEG 0..1 al comprimir. Por defecto 0.82. */
+  quality?: number;
 }
 
 export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<string> {
   const client = requireSupabase();
   const mediaType = input.mediaType ?? detectMediaType(input.file);
   const fallbackExt = mediaType === 'VIDEO' ? 'mp4' : 'jpg';
-  const ext = input.file.name.split('.').pop()?.toLowerCase() || fallbackExt;
+
+  // Las fotos se comprimen antes de subir: la del movil pesa varios MB y no
+  // aporta nada a 1600 px. Los videos van intactos.
+  const file =
+    mediaType === 'PHOTO'
+      ? await compressImage(input.file, { maxSize: input.maxSize, quality: input.quality })
+      : input.file;
+
+  const ext = file.name.split('.').pop()?.toLowerCase() || fallbackExt;
   const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `${input.orderId}/${input.kind.toLowerCase()}/${token}.${ext}`;
 
-  const upload = await client.storage.from(MEDIA_BUCKET).upload(path, input.file, {
-    cacheControl: '3600',
+  const upload = await client.storage.from(MEDIA_BUCKET).upload(path, file, {
+    // Las rutas llevan timestamp y token: el contenido de una URL nunca cambia,
+    // asi que se puede cachear para siempre en lugar de una hora.
+    cacheControl: '31536000, immutable',
     upsert: false,
-    contentType: input.file.type || undefined,
+    contentType: file.type || undefined,
   });
   if (upload.error) throw new Error(upload.error.message);
 
@@ -793,11 +813,28 @@ export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<st
   return url;
 }
 
-/** Guarda la firma (data URL del canvas) como PNG en Storage. */
+/**
+ * Guarda la firma (data URL del canvas) en Storage.
+ *
+ * Los canvas de firma exportan ya a JPEG: son trazos sobre blanco, y el PNG a
+ * resolucion de pantalla pesaba varios cientos de KB sin verse mejor.
+ */
 export async function saveSignature(orderId: string, dataUrl: string): Promise<string> {
   const blob = await (await fetch(dataUrl)).blob();
-  const file = new File([blob], `firma-${Date.now()}.png`, { type: 'image/png' });
-  return uploadOrderMedia({ orderId, file, kind: 'SIGNATURE', mediaType: 'PHOTO' });
+  // Los dos canvas ya exportan JPEG; el nombre lo sigue siendo porque el
+  // contentType lo decide el propio blob.
+  const file = new File([blob], `firma-${Date.now()}.jpg`, {
+    type: blob.type || 'image/jpeg',
+  });
+  return uploadOrderMedia({
+    orderId,
+    file,
+    kind: 'SIGNATURE',
+    mediaType: 'PHOTO',
+    // La firma ya esta al tamano de su caja: solo se reescala si el canvas
+    // salio mayor (moviles de alta densidad).
+    maxSize: 1200,
+  });
 }
 
 export async function listOrderMedia(orderId: string): Promise<OrderMediaItem[]> {
