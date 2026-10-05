@@ -24,7 +24,7 @@ import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
 import { releasePushToken } from '@/lib/notifications';
 import { time, dateLong } from '@/lib/format';
-import logo from '@/assets/logo-cars-parking.png';
+import logo from '@/assets/logo.png';
 
 const store = useDataStore();
 const auth = useAuthStore();

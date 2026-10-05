@@ -6,7 +6,7 @@
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
-import logo from '@/assets/logo-cars-parking.png';
+import logo from '@/assets/logo.png';
 import UiButton from '@/components/ui/Button.vue';
 import Icon from '@/components/Icon.vue';
 import {

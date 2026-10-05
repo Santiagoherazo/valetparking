@@ -3,16 +3,27 @@
  * Punto de entrada por rol.
  */
 
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import DashboardView from '@/views/DashboardView.vue';
-import ValetWorkView from '@/views/roles/ValetWorkView.vue';
-import BancoWorkView from '@/views/roles/BancoWorkView.vue';
-import KeyWorkView from '@/views/roles/KeyWorkView.vue';
-import AccessDeniedView from '@/views/roles/AccessDeniedView.vue';
 import Card from '@/components/ui/Card.vue';
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
+
+/**
+ * Los espacios de trabajo se cargan bajo demanda.
+ *
+ * Con imports estaticos, entrar a `/` descargaba los cuatro: un usuario KEY
+ * (el rol de campo, en el movil) se bajaba `BancoWorkView` (1624 lineas) y
+ * `ValetWorkView` para nada, ademas de arrastrar `echarts` (~500 KB) que solo
+ * usa el tablero del ADMIN.
+ */
+const DashboardView = defineAsyncComponent(() => import('@/views/DashboardView.vue'));
+const ValetWorkView = defineAsyncComponent(() => import('@/views/roles/ValetWorkView.vue'));
+const BancoWorkView = defineAsyncComponent(() => import('@/views/roles/BancoWorkView.vue'));
+const KeyWorkView = defineAsyncComponent(() => import('@/views/roles/KeyWorkView.vue'));
+const AccessDeniedView = defineAsyncComponent(
+  () => import('@/views/roles/AccessDeniedView.vue'),
+);
 
 interface RoleCard {
   label: string;
