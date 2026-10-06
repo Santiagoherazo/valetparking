@@ -64,6 +64,7 @@ const userForm = reactive({
   name: '',
   lastName: '',
   phone: '',
+  countryCode: '+57',
   branchId: '',
 });
 
@@ -75,6 +76,7 @@ function resetUserForm(): void {
   userForm.name = '';
   userForm.lastName = '';
   userForm.phone = '';
+  userForm.countryCode = '+57';
   userForm.branchId = '';
 }
 
@@ -94,7 +96,7 @@ async function createAccount(): Promise<void> {
         role_code: userForm.roleCode,
         name: userForm.name.trim() || undefined,
         last_name: userForm.lastName.trim() || undefined,
-        phone: userForm.phone.trim() || null,
+        phone: userForm.phone.trim() ? `${userForm.countryCode}${userForm.phone.trim()}` : null,
         branch_id: userForm.branchId || null,
         document_type: document.includes('@') ? null : userForm.documentType,
         document_number: document.includes('@') ? null : document,
@@ -445,7 +447,21 @@ onMounted(async () => {
             </label>
             <label class="field">
               <span class="field__label">Telefono</span>
-              <input v-model="userForm.phone" class="input" type="tel" />
+              <div class="field__row">
+                <select v-model="userForm.countryCode" class="input input--code" aria-label="Indicativo de pais">
+                  <option value="+57">+57 Colombia</option>
+                  <option value="+58">+58 Venezuela</option>
+                  <option value="+56">+56 Chile</option>
+                  <option value="+51">+51 Peru</option>
+                  <option value="+593">+593 Ecuador</option>
+                  <option value="+52">+52 Mexico</option>
+                  <option value="+1">+1 USA/Canadá</option>
+                  <option value="+34">+34 España</option>
+                  <option value="+507">+507 Panama</option>
+                  <option value="+54">+54 Argentina</option>
+                </select>
+                <input v-model="userForm.phone" class="input" type="tel" placeholder="3001234567" />
+              </div>
             </label>
             <div class="field field--action">
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">

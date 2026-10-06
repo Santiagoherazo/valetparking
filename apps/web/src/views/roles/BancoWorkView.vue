@@ -71,6 +71,7 @@ const form = reactive({
   name: '',
   lastName: '',
   phone: '',
+  countryCode: '+57',
   plate: '',
   brand: '',
   model: '',
@@ -195,6 +196,7 @@ function resetForm(): void {
   form.name = '';
   form.lastName = '';
   form.phone = '';
+  form.countryCode = '+57';
   form.plate = '';
   form.brand = '';
   form.model = '';
@@ -213,7 +215,8 @@ function clearMessages(): void {
 
 async function lookup(): Promise<void> {
   if (!form.phone.trim()) return;
-  const found = await findCustomerByPhone(form.phone);
+  const phone = `${form.countryCode}${form.phone.trim()}`;
+  const found = await findCustomerByPhone(phone);
   if (found) {
     form.name = found.name;
     form.lastName = found.lastName;
@@ -251,6 +254,7 @@ async function receive(): Promise<void> {
     error.value = 'Nombre, celular y placa son obligatorios.';
     return;
   }
+  const phone = `${form.countryCode}${form.phone.trim()}`;
   if (!form.serviceId) {
     error.value = 'Selecciona el servicio contratado.';
     return;
@@ -270,12 +274,12 @@ async function receive(): Promise<void> {
   const receiver = receiverId.value || auth.profile?.id || null;
 
   const ok = await run(async () => {
-    let customer = await findCustomerByPhone(form.phone);
+    let customer = await findCustomerByPhone(phone);
     if (!customer) {
       customer = await createCustomer({
         name: form.name,
         lastName: form.lastName,
-        phone: form.phone,
+        phone: phone,
         branchId: branchId.value,
       });
     }
@@ -346,7 +350,7 @@ async function receive(): Promise<void> {
       orderNumber: created.orderNumber,
       orderId: created.id,
       client: `${form.name} ${form.lastName}`.trim(),
-      phone: form.phone,
+      phone: phone,
       plate: form.plate.toUpperCase(),
       service: service.name,
       total: service.price,
@@ -629,12 +633,24 @@ function assigneeName(orderId: string): string {
           </label>
           <label class="field">
             <span class="field__label">Celular *</span>
-            <span class="field__row">
+            <div class="field__row">
+              <select v-model="form.countryCode" class="input input--code" aria-label="Indicativo de pais">
+                <option value="+57">+57</option>
+                <option value="+58">+58</option>
+                <option value="+56">+56</option>
+                <option value="+51">+51</option>
+                <option value="+593">+593</option>
+                <option value="+52">+52</option>
+                <option value="+1">+1</option>
+                <option value="+34">+34</option>
+                <option value="+507">+507</option>
+                <option value="+54">+54</option>
+              </select>
               <input v-model="form.phone" class="input" type="tel" placeholder="3001234567" />
               <UiButton size="sm" variant="outline" icon="search" :disabled="busy" @click="lookup">
                 Buscar
               </UiButton>
-            </span>
+            </div>
           </label>
           <label class="field">
             <span class="field__label">Placa *</span>
