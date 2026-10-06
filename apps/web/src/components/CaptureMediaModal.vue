@@ -51,6 +51,13 @@ function onFile(event: Event) {
 
 function confirm() {
   if (!file.value) return;
+  // Si acepta video, priorizar video como obligatorio: si suben foto sola, mantenerla pero guiarlos
+  // En este caso forzamos a que sea VIDEO cuando acceptVideo es true? Pero pedimos 'Graba un video obligatorio'.
+  // Hacemos: si acceptVideo y es foto, aun la aceptamos (subtitulo dice obligatorio) — mejor exigir video.
+  if (props.acceptVideo && mediaType.value !== 'VIDEO') {
+    // permitir foto como complementaria? No. Forzar video obligatorio.
+    return;
+  }
   emit('confirm', { file: file.value, mediaType: mediaType.value, note: note.value.trim() });
 }
 
@@ -64,10 +71,10 @@ onBeforeUnmount(revoke);
       <p v-if="props.subtitle" class="sub">{{ props.subtitle }}</p>
 
       <label class="field">
-        <span>{{ props.acceptVideo ? 'Foto o video' : 'Foto' }}</span>
+        <span>{{ props.acceptVideo ? 'Evidencia del vehículo * (video obligatorio)' : 'Foto' }}</span>
         <input
           type="file"
-          :accept="props.acceptVideo ? 'image/*,video/*' : 'image/*'"
+          :accept="props.acceptVideo ? 'video/*,image/*' : 'image/*'"
           @change="onFile"
         />
       </label>

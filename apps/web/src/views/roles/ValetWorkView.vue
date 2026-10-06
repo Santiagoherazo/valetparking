@@ -408,9 +408,10 @@ const doneAssignments = computed(() =>
     <CaptureMediaModal
       v-if="takingKeys"
       title="Recibir llaves"
-      :subtitle="`${takingKeys.plate} · foto de la placa al recibir`"
-      hint="Estado, rayones, placa..."
-      confirm-label="Confirmar recepcion"
+      subtitle="Video obligatorio del vehículo al recibir. Foto opcional para detalle."
+      hint="Graba un video de la carrocería completa (obligatorio). Puedes agregar una foto para enfocar un detalle si deseas."
+      confirm-label="Confirmar recepción"
+      :accept-video="true"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
     />
