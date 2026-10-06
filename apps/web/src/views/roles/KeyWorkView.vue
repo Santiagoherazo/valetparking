@@ -368,10 +368,6 @@ function elapsed(entryAt: string | null): string {
         hint="Cuando el valet entregue las llaves de un vehiculo aparece aqui para asignarle espacio."
         icon="inbox"
       >
-        <UiButton variant="outline" icon="refresh" @click="store.reload()">
-          Actualizar
-        </UiButton>
-      </EmptyState>
     </Card>
 
     <Card icon="qr" title="Patio · tickets de salida" hint="Organiza la salida y marca listo">
@@ -420,10 +416,6 @@ function elapsed(entryAt: string | null): string {
         hint="Cuando el valet deje un vehiculo en el patio aparece aqui su ticket de salida."
         icon="parking"
       >
-        <UiButton variant="outline" icon="refresh" @click="store.reload()">
-          Actualizar
-        </UiButton>
-      </EmptyState>
     </Card>
 
     <SignatureModal

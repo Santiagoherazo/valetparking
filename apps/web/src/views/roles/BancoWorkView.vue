@@ -902,10 +902,6 @@ function assigneeName(orderId: string): string {
         title="Aun no hay vehiculos recibidos."
         hint="Registra el vehiculo en el paso 1 y aparece aqui con su placa y hora de ingreso."
       >
-        <UiButton variant="outline" size="sm" icon="refresh" @click="store.reload()">
-          Actualizar
-        </UiButton>
-      </EmptyState>
     </Card>
 
     <Card
@@ -981,10 +977,6 @@ function assigneeName(orderId: string): string {
         title="No hay vehiculos estacionados."
         hint="Cuando el patio estacione un vehiculo aparece aqui para solicitar su retiro por placa."
       >
-        <UiButton variant="outline" size="sm" icon="refresh" @click="store.reload()">
-          Actualizar
-        </UiButton>
-      </EmptyState>
 
       <template #footer>
         <p v-if="waitingExit.length" class="foot-note">

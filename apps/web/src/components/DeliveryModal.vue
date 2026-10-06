@@ -10,6 +10,7 @@ export interface DeliveryMediaDraft {
 export interface DeliveryPayload {
   method: PaymentMethod;
   amount: number;
+  tip: number;
   collectedBy: string | null;
   vehicleMedia: DeliveryMediaDraft[];
   incidentHas: boolean;
@@ -74,6 +75,7 @@ const emit = defineEmits<{
 
 const method = ref<PaymentMethod>('CASH');
 const amount = ref(props.due);
+const tip = ref(0);
 const collectedBy = ref('');
 const hasIncident = ref(false);
 
@@ -90,9 +92,9 @@ let seq = 1;
 const vehicleMedia = ref<Draft[]>([]);
 const incidentMedia = ref<Draft[]>([]);
 const incidentNote = ref('');
+const transferMedia = ref<Draft[]>([]);
 
 const charged = computed(() => Math.max(0, Math.min(amount.value, props.due)));
-const remaining = computed(() => Math.max(0, props.due - charged.value));
 
 function capture(list: Draft[], event: Event, kind: 'PHOTO' | 'VIDEO'): void {
   const input = event.target as HTMLInputElement;
@@ -118,7 +120,7 @@ function remove(list: Draft[], id: number): void {
 }
 
 onBeforeUnmount(() => {
-  for (const item of [...vehicleMedia.value, ...incidentMedia.value]) {
+  for (const item of [...vehicleMedia.value, ...incidentMedia.value, ...transferMedia.value]) {
     URL.revokeObjectURL(item.previewUrl);
   }
 });
@@ -132,9 +134,13 @@ function toPayload(list: Draft[]): DeliveryMediaDraft[] {
 }
 
 function confirm(): void {
+  if (method.value === 'TRANSFER' && transferMedia.value.length === 0) {
+    return;
+  }
   emit('confirm', {
     method: method.value,
     amount: charged.value,
+    tip: Math.max(0, tip.value),
     collectedBy: collectedBy.value || props.meId,
     vehicleMedia: toPayload(vehicleMedia.value),
     incidentHas: hasIncident.value,
@@ -161,31 +167,26 @@ function confirm(): void {
         <div><dt>Saldo</dt><dd>{{ money(due) }}</dd></div>
       </dl>
 
-      <template v-if="due > 0">
-        <h4 class="subhead">Cobro</h4>
-        <div class="grid">
-          <label class="field">
-            <span>Forma de pago</span>
-            <select v-model="method" class="input">
-              <option value="CASH">Efectivo</option>
-              <option value="TRANSFER">Transferencia</option>
-            </select>
+      <template v-if="method === 'TRANSFER'">
+        <h4 class="subhead">Comprobante de transferencia *</h4>
+        <div class="capture-row">
+          <label class="btn btn--tiny btn--primary">
+            Grabar video
+            <input type="file" accept="video/*" capture="environment" class="hidden-input" @change="capture(transferMedia, $event, 'VIDEO')" />
           </label>
-          <label class="field">
-            <span>Recibido ahora</span>
-            <input v-model.number="amount" class="input" type="number" min="0" step="1000" />
-          </label>
-          <label class="field field--wide">
-            <span>Cobra</span>
-            <select v-model="collectedBy" class="input">
-              <option :value="meId ?? ''">{{ meLabel }} (yo)</option>
-              <option v-for="s in staff" :key="s.id" :value="s.id">{{ s.label }}</option>
-            </select>
+          <label class="btn btn--tiny">
+            Subir foto
+            <input type="file" accept="image/*" capture="environment" class="hidden-input" @change="capture(transferMedia, $event, 'PHOTO')" />
           </label>
         </div>
-        <p class="hint">
-          Cobrado {{ money(charged) }} · queda debiendo {{ money(remaining) }}
-        </p>
+        <ul v-if="transferMedia.length" class="media-list">
+          <li v-for="item in transferMedia" :key="item.id" class="media-row">
+            <span class="media-row__type">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
+            <input v-model="item.description" class="input input--sm" placeholder="Descripcion (opcional)" />
+            <button type="button" class="btn btn--tiny btn--ghost" @click="remove(transferMedia, item.id)">Quitar</button>
+          </li>
+        </ul>
+        <p v-else class="hint">Debes adjuntar el comprobante de la transferencia para continuar.</p>
       </template>
 
       <template v-if="registeredMedia.length">
@@ -195,28 +196,6 @@ function confirm(): void {
       </template>
 
       <h4 class="subhead">Evidencia de la entrega</h4>
-      <div class="capture-row">
-        <label class="btn btn--tiny btn--primary">
-          Grabar video
-          <input
-            type="file"
-            accept="video/*"
-            capture="environment"
-            class="hidden-input"
-            @change="capture(vehicleMedia, $event, 'VIDEO')"
-          />
-        </label>
-        <label class="btn btn--tiny">
-          Subir foto
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            class="hidden-input"
-            @change="capture(vehicleMedia, $event, 'PHOTO')"
-          />
-        </label>
-      </div>
       <div v-if="vehicleMedia.length" class="media-list">
         <div v-for="item in vehicleMedia" :key="item.id" class="media-row">
           <div class="media-row__head">
