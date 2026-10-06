@@ -234,7 +234,7 @@ const serviceForm = reactive({
   serviceType: SERVICE_TYPES[0] as string,
   billingUnit: BILLING_UNITS[0] as string,
   price: 0,
-  taxRate: 0.19,
+  taxRate: 0,
 });
 
 async function loadServices(): Promise<void> {
@@ -671,7 +671,7 @@ onMounted(async () => {
             </label>
             <label class="field">
               <span class="field__label">IVA (0-1)</span>
-              <input v-model.number="serviceForm.taxRate" class="input" type="number" min="0" max="1" step="0.01" />
+              <input v-model.number="serviceForm.taxRate" class="input" type="number" min="0" max="1" step="0.01" placeholder="0" />
             </label>
             <div class="field field--action">
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">

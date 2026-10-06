@@ -930,7 +930,7 @@ export async function createService(input: ServiceInput): Promise<string> {
       service_type: input.serviceType,
       billing_unit: input.billingUnit,
       price: input.price,
-      tax_rate: input.taxRate ?? 0.19,
+      tax_rate: input.taxRate ?? 0,
       is_active: input.isActive ?? true,
     })
     .select('id')
