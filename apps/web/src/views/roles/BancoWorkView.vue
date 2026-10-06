@@ -81,15 +81,10 @@ const form = reactive({
   observations: '',
 });
 
-const receiverId = ref('');
+
 
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
-const otherStaff = computed(() =>
-  staff.value
-    .filter((s) => s.id !== auth.profile?.id)
-    .map((s) => ({ id: s.id, name: s.name, lastName: s.lastName, role: s.role })),
-);
 
 /* ------------------------------ Objetos de valor --------------------------- */
 
@@ -178,7 +173,7 @@ onMounted(async () => {
     assignedStation.value = mine
       ? stations.value.find((w) => w.id === mine.stationId) ?? null
       : null;
-    receiverId.value = auth.profile?.id ?? '';
+    
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
   } catch (cause) {
@@ -271,7 +266,7 @@ async function receive(): Promise<void> {
 
   const valuableItems = hasValuables.value ? valuables.value.filter((v) => v.file) : [];
   const vehicleItems = vehicleMedia.value.filter((v) => v.file);
-  const receiver = receiverId.value || auth.profile?.id || null;
+  const receiver = auth.profile?.id ?? null;
 
   const ok = await run(async () => {
     let customer = await findCustomerByPhone(phone);
@@ -853,17 +848,6 @@ function assigneeName(orderId: string): string {
       <div class="block">
         <h3 class="subhead"><Icon name="signature" :size="14" /> Firma del cliente</h3>
         <SignaturePad ref="signaturePad" />
-        <div class="form-grid">
-          <label class="field">
-            <span class="field__label">Recibe</span>
-            <select v-model="receiverId" class="input">
-              <option :value="auth.profile?.id ?? ''">{{ auth.displayName }} (yo)</option>
-              <option v-for="s in otherStaff" :key="s.id" :value="s.id">
-                {{ s.name }} {{ s.lastName }} · {{ s.role }}
-              </option>
-            </select>
-          </label>
-        </div>
       </div>
 
       <template #footer>
@@ -1057,7 +1041,7 @@ function assigneeName(orderId: string): string {
                 :aria-label="`Delegar la entrega de ${row.plate}`"
               >
                 <option value="">Delegar a…</option>
-                <option v-for="s in otherStaff" :key="s.id" :value="s.id">
+                <option v-for="s in staff" :key="s.id" :value="s.id">
                   {{ s.name }} {{ s.lastName }}
                 </option>
               </select>
