@@ -708,8 +708,9 @@ function logout(): Promise<unknown> {
   cursor: pointer;
 }
 
-/* En escritorio el cierre de sesion vive en el menu del usuario del sidebar. */
-.topbar__logout {
+/* En escritorio el cierre de sesion vive en el menu del usuario del sidebar.
+   El selector encadenado gana la especificidad de `.btn-base` (Button.vue). */
+.topbar .topbar__logout {
   display: none;
 }
 
@@ -820,7 +821,7 @@ function logout(): Promise<unknown> {
   }
 
   /* En el movil el sidebar esta oculto: el cierre de sesion sube a la barra. */
-  .topbar__logout {
+  .topbar .topbar__logout {
     display: inline-flex;
     margin-left: auto;
   }

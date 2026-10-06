@@ -10,6 +10,7 @@
  */
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { isLiveMode } from '@/lib/supabase';
 import {
   checkForUpdate,
@@ -23,6 +24,7 @@ import { APP_VERSION } from '@/version';
 
 const DISMISS_KEY = 'cp-apk-install-dismissed';
 
+const route = useRoute();
 const state = ref<UpdateState | null>(null);
 const apkRelease = ref<ReleaseInfo | null>(null);
 const dismissed = ref(false);
@@ -91,9 +93,16 @@ const showWebGate = computed(
 );
 const mandatory = computed(() => Boolean(state.value?.mandatory || state.value?.unsupported));
 
+/** En el login el aviso del APK ya lo muestra `LoginView`; aqui se duplicaria. */
+const onAuthScreen = computed(() => Boolean(route.meta.public));
+
 /** Android en el navegador: invita a instalar el APK. */
 const showInstall = computed(
-  () => androidBrowser && apkRelease.value !== null && !installDismissed.value,
+  () =>
+    androidBrowser &&
+    !onAuthScreen.value &&
+    apkRelease.value !== null &&
+    !installDismissed.value,
 );
 /** Dentro de la app nativa: avisa de una version mas nueva del APK. */
 const showApkBanner = computed(
