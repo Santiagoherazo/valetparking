@@ -338,21 +338,6 @@ function logout(): Promise<unknown> {
           </span>
           <span class="topbar__meta">estacion de trabajo</span>
         </p>
-
-        <UiButton
-          v-if="auth.requiresAuth"
-          class="topbar__logout"
-          variant="ghost"
-          size="sm"
-          icon="logout"
-          aria-label="Cerrar sesion"
-          :loading="loggingOut"
-          @click="logout"
-        >
-          <span class="topbar__logoutlabel">
-            {{ loggingOut ? 'Cerrando...' : 'Cerrar sesion' }}
-          </span>
-        </UiButton>
       </header>
 
       <div v-if="isAdmin" class="main__filters">
@@ -708,12 +693,6 @@ function logout(): Promise<unknown> {
   cursor: pointer;
 }
 
-/* En escritorio el cierre de sesion vive en el menu del usuario del sidebar.
-   El selector encadenado gana la especificidad de `.btn-base` (Button.vue). */
-.topbar .topbar__logout {
-  display: none;
-}
-
 .topbar__clock {
   display: flex;
   align-items: center;
@@ -818,18 +797,6 @@ function logout(): Promise<unknown> {
 
   .topbar__scope {
     width: 100%;
-  }
-
-  /* En el movil el sidebar esta oculto: el cierre de sesion sube a la barra. */
-  .topbar .topbar__logout {
-    display: inline-flex;
-    margin-left: auto;
-  }
-}
-
-@media (max-width: 420px) {
-  .topbar__logoutlabel {
-    display: none;
   }
 }
 </style>
