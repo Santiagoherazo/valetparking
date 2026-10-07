@@ -13,6 +13,7 @@ export interface DeliveryPayload {
   tip: number;
   collectedBy: string | null;
   vehicleMedia: DeliveryMediaDraft[];
+  transferMedia: DeliveryMediaDraft[];
   incidentHas: boolean;
   incidentNote: string;
   incidentMedia: DeliveryMediaDraft[];
@@ -94,7 +95,14 @@ const incidentMedia = ref<Draft[]>([]);
 const incidentNote = ref('');
 const transferMedia = ref<Draft[]>([]);
 
-const charged = computed(() => Math.max(0, Math.min(amount.value, props.due)));
+function toAmount(value: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+const charged = computed(() => Math.min(toAmount(amount.value), props.due));
+const remaining = computed(() => Math.max(0, props.due - charged.value));
+const tipValue = computed(() => toAmount(tip.value));
 
 function capture(list: Draft[], event: Event, kind: 'PHOTO' | 'VIDEO'): void {
   const input = event.target as HTMLInputElement;
@@ -140,9 +148,10 @@ function confirm(): void {
   emit('confirm', {
     method: method.value,
     amount: charged.value,
-    tip: Math.max(0, tip.value),
+    tip: tipValue.value,
     collectedBy: collectedBy.value || props.meId,
     vehicleMedia: toPayload(vehicleMedia.value),
+    transferMedia: toPayload(transferMedia.value),
     incidentHas: hasIncident.value,
     incidentNote: incidentNote.value,
     incidentMedia: hasIncident.value ? toPayload(incidentMedia.value) : [],
@@ -166,6 +175,38 @@ function confirm(): void {
         <div><dt>Abonado</dt><dd>{{ money(paid) }}</dd></div>
         <div><dt>Saldo</dt><dd>{{ money(due) }}</dd></div>
       </dl>
+
+      <template v-if="due > 0">
+        <h4 class="subhead">Cobro</h4>
+        <div class="grid">
+          <label class="field">
+            <span>Forma de pago</span>
+            <select v-model="method" class="input">
+              <option value="CASH">Efectivo</option>
+              <option value="TRANSFER">Transferencia</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Recibido ahora</span>
+            <input v-model.number="amount" class="input" type="number" min="0" step="1000" />
+          </label>
+          <label class="field">
+            <span>Propina (opcional)</span>
+            <input
+              v-model.number="tip"
+              class="input"
+              type="number"
+              min="0"
+              step="1000"
+              placeholder="0"
+            />
+          </label>
+        </div>
+        <p class="hint">
+          Servicio {{ money(charged) }} · queda debiendo {{ money(remaining) }} · propina
+          {{ money(tipValue) }}
+        </p>
+      </template>
 
       <template v-if="method === 'TRANSFER'">
         <h4 class="subhead">Comprobante de transferencia *</h4>
@@ -196,6 +237,28 @@ function confirm(): void {
       </template>
 
       <h4 class="subhead">Evidencia de la entrega</h4>
+      <div class="capture-row">
+        <label class="btn btn--tiny btn--primary">
+          Grabar video
+          <input
+            type="file"
+            accept="video/*"
+            capture="environment"
+            class="hidden-input"
+            @change="capture(vehicleMedia, $event, 'VIDEO')"
+          />
+        </label>
+        <label class="btn btn--tiny">
+          Subir foto
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="hidden-input"
+            @change="capture(vehicleMedia, $event, 'PHOTO')"
+          />
+        </label>
+      </div>
       <div v-if="vehicleMedia.length" class="media-list">
         <div v-for="item in vehicleMedia" :key="item.id" class="media-row">
           <div class="media-row__head">
@@ -420,6 +483,13 @@ function confirm(): void {
   border: 1px solid var(--accent);
   border-radius: 999px;
   padding: 0.05rem 0.4rem;
+}
+
+.media-row__type {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
 }
 
 .media-row__head .btn {

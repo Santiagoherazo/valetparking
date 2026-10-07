@@ -193,6 +193,7 @@ async function refund(id: string, amount: number): Promise<void> {
               <th>Orden</th>
               <th>Metodo</th>
               <th class="num">Monto</th>
+              <th class="num">Propina</th>
               <th class="num">Reembolsado</th>
               <th>Estado</th>
               <th>Pagado</th>
@@ -205,6 +206,7 @@ async function refund(id: string, amount: number): Promise<void> {
               <td><span class="mono">{{ orderOf(p.orderId)?.orderNumber ?? '—' }}</span></td>
               <td><span class="method">{{ p.method }}</span></td>
               <td class="num amount">{{ money(p.amount) }}</td>
+              <td class="num">{{ p.tip > 0 ? money(p.tip) : '—' }}</td>
               <td class="num">{{ p.refundedAmount > 0 ? money(p.refundedAmount) : '—' }}</td>
               <td><StatusBadge :status="p.status" /></td>
               <td :title="p.paidAt ? dateTime(p.paidAt) : ''">
@@ -229,6 +231,7 @@ async function refund(id: string, amount: number): Promise<void> {
             <tr>
               <td colspan="3">Total de la lista</td>
               <td class="num">{{ money(payments.reduce((sum, p) => sum + p.amount, 0)) }}</td>
+              <td class="num">{{ money(payments.reduce((sum, p) => sum + p.tip, 0)) }}</td>
               <td class="num">
                 {{ money(payments.reduce((sum, p) => sum + p.refundedAmount, 0)) }}
               </td>

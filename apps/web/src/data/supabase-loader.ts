@@ -251,6 +251,7 @@ interface RawPayment {
   id: string;
   order_id: string;
   amount: number | string;
+  tip: number | string | null;
   method: PaymentMethod;
   status: PaymentStatus;
   reference: string;
@@ -414,7 +415,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     ),
     selectAll<RawPayment>(
       'payments',
-      'id, order_id, amount, method, status, reference, refunded_amount, paid_at, refunded_at, created_at',
+      'id, order_id, amount, tip, method, status, reference, refunded_amount, paid_at, refunded_at, created_at',
     ),
     selectAll<RawOperation>(
       'parking_operations',
@@ -557,6 +558,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     id: p.id,
     orderId: p.order_id,
     amount: num(p.amount),
+    tip: num(p.tip),
     method: p.method,
     status: p.status,
     reference: p.reference,

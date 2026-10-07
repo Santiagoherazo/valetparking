@@ -157,6 +157,7 @@ export interface DemoPayment {
   id: string;
   orderId: string;
   amount: number;
+  tip: number;
   method: PaymentMethod;
   status: PaymentStatus;
   reference: string;

@@ -890,6 +890,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
               id: `pay-${String(paymentSeq).padStart(6, '0')}`,
               orderId,
               amount: round2(amountValue),
+              tip: isApproved && rng.bool(0.3) ? round2(amountValue * rng.float(0.05, 0.15)) : 0,
               method,
               status: payStatus,
               reference: `REF-${String(paymentSeq).padStart(8, '0')}`,

@@ -22,6 +22,7 @@ const KIND_LABEL: Record<string, string> = {
   VALUABLE: 'Objeto de valor',
   SIGNATURE: 'Firma',
   DAMAGE: 'Novedad',
+  RECEIPT: 'Comprobante',
 };
 </script>
 

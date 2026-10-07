@@ -112,6 +112,10 @@ export function useDeliveryCheckout(run: Run) {
     if (!target) return;
 
     const ok = await run(async () => {
+      if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
+        throw new Error('La transferencia requiere comprobante.');
+      }
+
       const hasExit = dataset.value.inspections.some(
         (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
       );
@@ -141,6 +145,19 @@ export function useDeliveryCheckout(run: Run) {
         }),
       );
 
+      if (payload.method === 'TRANSFER') {
+        await uploadParallel(payload.transferMedia, 3, (media) =>
+          uploadOrderMedia({
+            orderId: target.orderId,
+            inspectionId,
+            kind: 'RECEIPT',
+            file: media.file,
+            mediaType: media.mediaType,
+            description: media.description || 'Comprobante de transferencia',
+          }),
+        );
+      }
+
       if (payload.incidentHas) {
         await createDamageClaim({
           orderId: target.orderId,
@@ -163,6 +180,7 @@ export function useDeliveryCheckout(run: Run) {
           orderId: target.orderId,
           amount: payload.amount,
           method: payload.method,
+          tip: payload.tip,
           collectedBy: payload.collectedBy ?? null,
         });
       }

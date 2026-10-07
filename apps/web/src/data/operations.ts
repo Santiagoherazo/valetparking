@@ -704,6 +704,8 @@ export interface CreatePaymentInput {
   orderId: string;
   amount: number;
   method: PaymentMethod;
+  /** Propina: se guarda aparte de `amount` (solo valor del servicio). */
+  tip?: number;
   reference?: string;
   collectedBy?: string | null;
 }
@@ -715,6 +717,7 @@ export async function createPayment(input: CreatePaymentInput): Promise<string> 
     .insert({
       order_id: input.orderId,
       amount: input.amount,
+      tip: Math.max(0, input.tip ?? 0),
       method: input.method,
       status: 'APPROVED',
       reference,
@@ -762,7 +765,7 @@ export async function createDamageClaim(input: CreateDamageClaimInput): Promise<
 
 /* ----------------------- Medios de la orden (Storage) ---------------------- */
 
-export type MediaKind = 'VALUABLE' | 'VEHICLE' | 'SIGNATURE' | 'DAMAGE';
+export type MediaKind = 'VALUABLE' | 'VEHICLE' | 'SIGNATURE' | 'DAMAGE' | 'RECEIPT';
 export type MediaType = 'PHOTO' | 'VIDEO';
 
 const MEDIA_BUCKET = 'media';
