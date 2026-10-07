@@ -189,12 +189,18 @@ export const useDataStore = defineStore('data', () => {
    *
    * Meter 100 vehiculos seguidos son 100 recargas completas de 17 tablas: cada
    * alta esperaba a su propia recarga, asi que el trabajo se hacia en serie.
-   * Con el agrupado, las altas que caen dentro de la misma ventana comparten
-   * una sola recarga: los datos quedan como mucho `COALESCE_MS` viejo y las
-   * escrituras dejan de esperar cada una a su turno.
+   * Con el agrupado, las escrituras que caen dentro de la misma ventana
+   * comparten una sola recarga: los datos quedan como mucho `COALESCE_MS` viejo
+   * y las escrituras dejan de esperar cada una a su turno.
+   *
+   * La ventana se abre con la primera escritura que no encuentra carga en vuelo
+   * (esa se recarga de inmediato para no perder reactividad) y se reabre al
+   * cerrar cada recarga agrupada, de modo que una rafaga sostenida no encadene
+   * una recarga por escritura.
    */
   const COALESCE_MS = 1200;
-  let lastLoadAt = 0;
+  /** Inicio de la ventana de agrupado activa; `0` cuando esta cerrada. */
+  let windowStartAt = 0;
   let trailing: ReturnType<typeof setTimeout> | null = null;
   /** Quienes esperan la recarga agrupada que se tiene que ejecutar al final. */
   let trailingWaiters: (() => void)[] = [];
@@ -205,6 +211,9 @@ export const useDataStore = defineStore('data', () => {
     trailing = null;
     const waiters = trailingWaiters;
     trailingWaiters = [];
+    // La recarga agrupada abre la ventana siguiente: si la rafaga continua, las
+    // proximas escrituras se suman a esa ventana en vez de recargar cada una.
+    windowStartAt = Date.now();
     // `freshAfter` es obligatorio aqui: entre que se agrupo y ahora pudo salir
     // un refresco del polling. Sin el, esta recarga se engancharia a el y
     // devolveria datos anteriores al alta, que es justo lo que agrupaba para
@@ -214,33 +223,47 @@ export const useDataStore = defineStore('data', () => {
     });
   }
 
+  /** Suma una escritura a la recarga agrupada que cierra la ventana activa. */
+  function queueTrailing(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      trailingWaiters.push(resolve);
+      if (!trailing) {
+        const delay = Math.max(0, windowStartAt + COALESCE_MS - Date.now());
+        trailing = setTimeout(flushTrailing, delay);
+      }
+    });
+  }
+
   /**
    * Recarga asegurando que el propio cambio del que viene la llamada ya se ve.
    *
-   * Se reutiliza la carga en vuelo si es reciente en lugar de encadenar una
-   * nueva, salvo que el llamador pida explicitamente `fresh`.
+   * Las lecturas se enganchan a la carga en vuelo; las escrituras (`fresh`)
+   * nunca se enganchan a una carga anterior a su cambio: o recargan de
+   * inmediato (si no hay nada en vuelo) o se agrupan en la recarga que cierra
+   * la ventana.
    */
   async function reloadCoalesced(options: ReloadOptions = {}): Promise<void> {
     const fresh = options.freshAfter === true;
 
-    if (inFlight) {
-      if (!fresh) {
-        await inFlight;
-        return;
-      }
-      // Una escritura dentro de la ventana se conforma con una recarga mas
-      // reciente que su propio cambio: se espera a la que ya esta saliendo.
-      if (Date.now() - lastLoadAt < COALESCE_MS) {
-        await new Promise<void>((resolve) => {
-          trailingWaiters.push(resolve);
-          if (!trailing) trailing = setTimeout(flushTrailing, COALESCE_MS);
-        });
-        return;
-      }
-      await inFlight;
+    if (!fresh) {
+      if (inFlight) return inFlight;
+      return reload();
     }
 
-    await reload({ freshAfter: true });
+    const now = Date.now();
+    const withinWindow = windowStartAt !== 0 && now - windowStartAt < COALESCE_MS;
+
+    // Sin carga en vuelo y fuera de ventana: se recarga ya y se abre la ventana.
+    if (!inFlight && !withinWindow) {
+      windowStartAt = now;
+      await reload({ freshAfter: true });
+      return;
+    }
+
+    // Con carga en vuelo (que pudo salir antes de esta escritura) o dentro de
+    // la ventana: se encola una recarga posterior que ya incluye este cambio.
+    if (!withinWindow) windowStartAt = now;
+    await queueTrailing();
   }
 
   function selectBranch(id: string | null): void {
@@ -312,7 +335,6 @@ export const useDataStore = defineStore('data', () => {
         isLoading.value = false;
         isRefreshing.value = false;
         isReady.value = true;
-        lastLoadAt = Date.now();
       }
     })();
 
@@ -345,6 +367,7 @@ export const useDataStore = defineStore('data', () => {
       trailing = null;
     }
     trailingWaiters = [];
+    windowStartAt = 0;
     // El siguiente login vuelve a empezar sin datos: el esqueleto tiene que
     // poder mostrarse de nuevo.
     isReady.value = false;

@@ -226,6 +226,32 @@ check(
 );
 await pollBurst;
 
+/* --- 8. Escrituras tras una recarga ya terminada comparten la ventana --- */
+// El caso que fallaba: sin carga en vuelo, cada escritura disparaba su propia
+// recarga completa. Con la ventana, la primera recarga (inmediata) la abre y
+// las que llegan detras se agrupan en una sola.
+console.log('\n8. Escrituras detras de una recarga terminada se agrupan');
+while (pending.length > 0) await settle([['o1', 'o2', 'o3', 'o4', 'o5', 'o6']]);
+// Deja que la ventana del bloque anterior expire, para partir en limpio.
+await new Promise((resolve) => setTimeout(resolve, 1300));
+
+const beforeLate = calls;
+const first = store.reloadCoalesced({ freshAfter: true });
+await settle([['o1']]);
+await first;
+const late2 = store.reloadCoalesced({ freshAfter: true });
+const late3 = store.reloadCoalesced({ freshAfter: true });
+const late4 = store.reloadCoalesced({ freshAfter: true });
+await waitForCoalesceWindow();
+await settle([['o1', 'o2', 'o3', 'o4']]);
+await Promise.all([late2, late3, late4]);
+const lateLoads = calls - beforeLate;
+check(
+  'cuatro escrituras seguidas costaron dos cargas (una inmediata + una agrupada)',
+  lateLoads === 2,
+  `cargas=${lateLoads}`,
+);
+
 console.log(`\ncargas totales: ${calls}, maximo simultaneas: ${maxConcurrent}`);
 if (failures > 0) {
   console.log(`${failures} comprobaciones fallaron`);
