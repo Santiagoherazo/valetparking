@@ -15,6 +15,7 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | `20260101001600` | `secure_order_number_counters.sql`                          | Aplicada (remoto)   |
 | `20260101001700` | `updated_at_polling.sql`                                    | Aplicada (remoto)   |
 | `20260101001800` | `inspection_photos_bucket.sql`                              | Aplicada (remoto)   |
+| `20260101001900` | `dataset_change_marker.sql`                                 | Aplicada (remoto)   |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
 atómica + índice parcial para el patio) nació con el prefijo
@@ -25,8 +26,9 @@ Las migraciones `001600`–`001800` salen de la auditoría del esquema real:
 `01600` habilita RLS y revoca el acceso directo a `order_number_counters` (había
 quedado abierta a `anon`/`authenticated`); `01700` añade `updated_at` + trigger a
 `payments`, `service_rates` y `vehicle_inspections` para el sondeo incremental;
-`001800` crea el bucket `inspection-photos` que el código ya esperaba. **No
-quedan migraciones pendientes.**
+`001800` crea el bucket `inspection-photos` que el código ya esperaba. `001900`
+añade `dataset_change_marker()`, la huella por tabla que el polling compara para
+no recargar cuando nada cambió. **No quedan migraciones pendientes.**
 
 ## Cómo aplicarlas
 

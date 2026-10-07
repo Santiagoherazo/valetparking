@@ -10,6 +10,7 @@ import { computed, ref, shallowRef } from 'vue';
 import { defineStore } from 'pinia';
 import { loadDemoDataset, DEMO_SEED } from '@/data/dataset';
 import { container } from '@/core/container';
+import { fetchChangeMarker } from '@/data/change-marker';
 import type { DemoBranch, DemoDataset } from '@/data/types';
 import { buildIndex, createContext, type DateRange } from '@/lib/kpi-context';
 import { computeKpis, type ComputedKpi } from '@/lib/kpi-engine';
@@ -185,6 +186,33 @@ export const useDataStore = defineStore('data', () => {
   let inFlight: Promise<void> | null = null;
 
   /**
+   * Ultima huella de cambio vista de la base (`null` = sin linea base todavia).
+   *
+   * La mantiene `checkForChanges()`: el polling la compara para decidir si hay
+   * que recargar. Una recarga por escritura la invalida (ver `reload`), para no
+   * volver a recargar por un cambio que el propio usuario ya aplico.
+   */
+  let changeMarker: string | null = null;
+
+  /**
+   * Dice si el dataset remoto cambio desde la ultima vez que se miro.
+   *
+   * La primera llamada solo fija la linea base. No recarga nada: solo responde
+   * `true` cuando detecta un cambio real, y deja la huella actualizada.
+   */
+  async function checkForChanges(): Promise<boolean> {
+    if (!live) return false;
+    const marker = await fetchChangeMarker();
+    if (changeMarker === null) {
+      changeMarker = marker;
+      return false;
+    }
+    if (marker === changeMarker) return false;
+    changeMarker = marker;
+    return true;
+  }
+
+  /**
    * Ventana de agrupado para las recargas que siguen a una escritura.
    *
    * Meter 100 vehiculos seguidos son 100 recargas completas de 17 tablas: cada
@@ -335,6 +363,10 @@ export const useDataStore = defineStore('data', () => {
         isLoading.value = false;
         isRefreshing.value = false;
         isReady.value = true;
+        // Una recarga disparada por una escritura ya incluye ese cambio: se
+        // descarta la linea base para que el proximo sondeo no recargue otra vez
+        // por un cambio propio que la pantalla ya refleja.
+        if (options.freshAfter) changeMarker = null;
       }
     })();
 
@@ -368,6 +400,9 @@ export const useDataStore = defineStore('data', () => {
     }
     trailingWaiters = [];
     windowStartAt = 0;
+    // La huella pertenece a la sesion anterior: el proximo sondeo fija una nueva
+    // sin disparar una recarga por datos que ya no estan en pantalla.
+    changeMarker = null;
     // El siguiente login vuelve a empezar sin datos: el esqueleto tiene que
     // poder mostrarse de nuevo.
     isReady.value = false;
@@ -400,6 +435,7 @@ export const useDataStore = defineStore('data', () => {
     regenerate,
     reload,
     reloadCoalesced,
+    checkForChanges,
     init,
     reset,
   };

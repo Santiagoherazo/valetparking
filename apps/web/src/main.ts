@@ -33,8 +33,13 @@ void (async () => {
   const data = useDataStore();
   await auth.init();
   // El refresco se acopla al ciclo de sesion por dentro: arrancar aqui y que el
-  // decide cuando hay sesion o cuando se cierra.
-  startAutoRefresh(() => void data.reload());
+  // decide cuando hay sesion o cuando se cierra. Antes de recargar las 17
+  // tablas, `checkForChanges()` consulta una huella barata del estado de la
+  // base; solo si cambio se dispara `reload()`.
+  startAutoRefresh(
+    () => data.checkForChanges(),
+    () => void data.reload(),
+  );
   void data.init();
 })();
 
