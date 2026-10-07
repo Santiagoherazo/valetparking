@@ -12,13 +12,21 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | 000000–001300  | esquema, reglas de negocio, RBAC, roles operativos, ...       | Aplicada            |
 | `20260101001400` | `payments_tip_and_receipt_media.sql`                        | Aplicada (remoto)   |
 | `20260101001500` | `concurrent_intake.sql`                                     | Aplicada (remoto)   |
+| `20260101001600` | `secure_order_number_counters.sql`                          | Aplicada (remoto)   |
+| `20260101001700` | `updated_at_polling.sql`                                    | Aplicada (remoto)   |
+| `20260101001800` | `inspection_photos_bucket.sql`                              | Aplicada (remoto)   |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
 atómica + índice parcial para el patio) nació con el prefijo
 `20260101001400`, el mismo que ya usaba `payments_tip_and_receipt_media.sql`,
-así que `supabase db push` la habría saltado. Se renumeró a `001500` y ya está
-registrada en remoto (Local | Remote 20260101001500). No quedan migraciones
-pendientes.
+así que `supabase db push` la habría saltado. Se renumeró a `001500`.
+
+Las migraciones `001600`–`001800` salen de la auditoría del esquema real:
+`01600` habilita RLS y revoca el acceso directo a `order_number_counters` (había
+quedado abierta a `anon`/`authenticated`); `01700` añade `updated_at` + trigger a
+`payments`, `service_rates` y `vehicle_inspections` para el sondeo incremental;
+`001800` crea el bucket `inspection-photos` que el código ya esperaba. **No
+quedan migraciones pendientes.**
 
 ## Cómo aplicarlas
 
