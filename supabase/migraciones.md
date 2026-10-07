@@ -11,17 +11,27 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | -------------- | ------------------------------------------------------------- | ------------------- |
 | 000000–001300  | esquema, reglas de negocio, RBAC, roles operativos, ...       | Aplicada            |
 | `20260101001400` | `payments_tip_and_receipt_media.sql`                        | Aplicada (remoto)   |
-| `20260101001500` | `concurrent_intake.sql` **PENDIENTE**                       | **Sin aplicar**     |
+| `20260101001500` | `concurrent_intake.sql`                                     | Aplicada (remoto)   |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
-atómica + índice parcial para el patio) **no se ha aplicado** a la base real:
-nació con el prefijo `20260101001400`, el mismo que ya usaba
-`payments_tip_and_receipt_media.sql`, así que `supabase db push` la habría
-saltado. Se renumeró a `001500` para que se aplique de forma garantizada.
+atómica + índice parcial para el patio) nació con el prefijo
+`20260101001400`, el mismo que ya usaba `payments_tip_and_receipt_media.sql`,
+así que `supabase db push` la habría saltado. Se renumeró a `001500` y ya está
+registrada en remoto (Local | Remote 20260101001500). No quedan migraciones
+pendientes.
 
 ## Cómo aplicarlas
 
-Requiere tener sesión de Supabase CLI (una sola vez, en el navegador):
+Requiere sesión de Supabase CLI o una `--db-url` de conexión. Si no se tiene
+token de Personal Access Token, se puede empujar directamente contra el pooler
+(IPv4) sin `login` ni `link`:
+
+```sh
+supabase db push \
+  --db-url "postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
+```
+
+Con sesión de CLI (una sola vez, en el navegador):
 
 ```sh
 supabase login
