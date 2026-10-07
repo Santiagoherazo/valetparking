@@ -16,10 +16,11 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createInspection, listOrderMedia, type OrderMediaItem } from '@/core/operations';
 import { dateTime } from '@/lib/format';
+import { required } from '@/lib/validation';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
 
 const live = store.live;
 
@@ -51,8 +52,15 @@ const inspections = computed(() =>
 );
 
 async function submit(): Promise<void> {
+  if (!validate([required('orderId', 'Orden', form.orderId)])) return;
+
+  // La orden estaba elegida pero ya no esta en el dataset: el antiguo
+  // `if (!order) return;` no decia nada y el formulario parecia no responder.
   const order = orderOf(form.orderId);
-  if (!order) return;
+  if (order === undefined) {
+    reject('Esa orden ya no existe.', 'orderId');
+    return;
+  }
   const created = await run(
     () =>
       createInspection({
@@ -158,9 +166,9 @@ async function viewSignature(orderId: string): Promise<void> {
     </p>
 
     <Card icon="shield" title="Registrar inspeccion" hint="Una por tipo y orden">
-      <form class="form" @submit.prevent="submit">
+      <form class="form" novalidate @submit.prevent="submit">
         <div class="form-grid">
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderId') }">
             <span class="field__label">Orden</span>
             <select v-model="form.orderId" class="input" required>
               <option value="" disabled>Selecciona orden</option>
@@ -203,7 +211,7 @@ async function viewSignature(orderId: string): Promise<void> {
           size="lg"
           icon="shield"
           :loading="busy"
-          :disabled="!live || !form.orderId"
+          :disabled="!live"
         >
           {{ busy ? 'Guardando...' : 'Registrar inspeccion' }}
         </UiButton>
@@ -271,7 +279,7 @@ async function viewSignature(orderId: string): Promise<void> {
           variant="primary"
           size="sm"
           icon="shield"
-          :disabled="busy || !live || !form.orderId"
+          :disabled="busy || !live"
           @click="submit"
         >
           Registrar inspeccion

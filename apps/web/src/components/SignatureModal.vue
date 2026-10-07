@@ -7,6 +7,7 @@
  */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { rule, validate } from '@/lib/validation';
 
 interface ReceiverOption {
   id: string;
@@ -107,7 +108,28 @@ function toggleOthers(): void {
   if (!showOthers.value) receiverId.value = '';
 }
 
+const formError = ref<string | null>(null);
+const invalidKeys = ref<string[]>([]);
+
 function confirm(): void {
+  // Quien abre "Recibe otro" y confirma sin elegir nadie se quedaba con el
+  // usuario actual, que no es lo que pedia.
+  const result = validate([
+    rule(
+      'receiverId',
+      'Quien recibe',
+      !showOthers.value || receiverId.value !== '',
+      'Selecciona quien recibe el vehiculo.',
+    ),
+  ]);
+  if (!result.ok) {
+    invalidKeys.value = result.keys;
+    formError.value = result.message;
+    return;
+  }
+  invalidKeys.value = [];
+  formError.value = null;
+
   // JPEG a proposito: la firma son trazos sobre blanco y el PNG a resolucion de
   // pantalla pesa varios cientos de KB sin verse mejor.
   const signature =
@@ -144,7 +166,14 @@ function confirm(): void {
       <button v-if="receivers.length" type="button" class="others" @click="toggleOthers">
         Recibe otro
       </button>
-      <select v-if="showOthers" v-model="receiverId" class="input">
+      <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>
+
+      <select
+        v-if="showOthers"
+        v-model="receiverId"
+        class="input"
+        :class="{ 'field--invalid': invalidKeys.includes('receiverId') }"
+      >
         <option value="">Selecciona quien recibe...</option>
         <option v-for="r in receivers" :key="r.id" :value="r.id">{{ r.label }}</option>
       </select>

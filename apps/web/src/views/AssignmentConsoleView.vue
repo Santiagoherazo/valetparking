@@ -17,10 +17,11 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createAssignment, listStaffOptions, setAssignmentStatus, type StaffOption } from '@/core/operations';
 import { dateTime } from '@/lib/format';
+import { required } from '@/lib/validation';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, run, clear } = useOpsAction();
 
 const live = store.live;
 
@@ -85,7 +86,14 @@ const orderOfItem = (itemId: string) => {
 };
 
 async function submit(): Promise<void> {
-  if (!form.orderItemId || !form.staffId) return;
+  if (
+    !validate([
+      required('orderItemId', 'Item de orden', form.orderItemId),
+      required('staffId', 'Empleado', form.staffId),
+    ])
+  ) {
+    return;
+  }
   const created = await run(
     () =>
       createAssignment({
@@ -176,9 +184,9 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
       <template #actions>
         <span class="hint-note">Solo VALET / DRIVER</span>
       </template>
-      <form class="form" @submit.prevent="submit">
+      <form class="form" novalidate @submit.prevent="submit">
         <div class="form-grid">
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderItemId') }">
             <span class="field__label">Item de orden</span>
             <select v-model="form.orderItemId" class="input" required>
               <option value="" disabled>Selecciona item</option>
@@ -187,7 +195,7 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
               </option>
             </select>
           </label>
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('staffId') }">
             <span class="field__label">Empleado</span>
             <select v-model="form.staffId" class="input" required>
               <option value="" disabled>Selecciona empleado</option>
@@ -210,7 +218,7 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
           size="lg"
           icon="user-cog"
           :loading="busy"
-          :disabled="!live || !form.orderItemId || !form.staffId"
+          :disabled="!live"
         >
           {{ busy ? 'Guardando...' : 'Asignar' }}
         </UiButton>
@@ -277,7 +285,7 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
           variant="primary"
           size="sm"
           icon="user-cog"
-          :disabled="busy || !live || !form.orderItemId || !form.staffId"
+          :disabled="busy || !live"
           @click="submit"
         >
           Asignar

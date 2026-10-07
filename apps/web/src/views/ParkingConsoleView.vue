@@ -17,10 +17,11 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createParkingOperation, setParkingOperationStatus } from '@/core/operations';
 import { dateTime } from '@/lib/format';
+import { required } from '@/lib/validation';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
 
 const live = store.live;
 
@@ -89,8 +90,15 @@ const form = reactive({
 });
 
 async function submit(): Promise<void> {
+  if (!validate([required('orderItemId', 'Item de orden', form.orderItemId)])) return;
+
+  // El item estaba elegido pero ya no es aparcable (otro lo servo antes). El
+  // antiguo `if (!target) return;` silencioso lo dejaba pasar sin avisar.
   const target = parkableItems.value.find((p) => p.itemId === form.orderItemId);
-  if (!target) return;
+  if (target === undefined) {
+    reject('Ese item de orden ya no esta disponible.', 'orderItemId');
+    return;
+  }
   const created = await run(
     () =>
       createParkingOperation({
@@ -182,9 +190,9 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
       <template #actions>
         <span class="hint-note">Solo items de servicio PARKING</span>
       </template>
-      <form class="form" @submit.prevent="submit">
+      <form class="form" novalidate @submit.prevent="submit">
         <div class="form-grid">
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderItemId') }">
             <span class="field__label">Item de orden (PARKING)</span>
             <select v-model="form.orderItemId" class="input" required>
               <option value="" disabled>Selecciona item</option>
@@ -213,7 +221,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
           size="lg"
           icon="parking"
           :loading="busy"
-          :disabled="!live || !form.orderItemId"
+          :disabled="!live"
         >
           {{ busy ? 'Guardando...' : 'Registrar parqueo' }}
         </UiButton>
@@ -289,7 +297,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
           variant="primary"
           size="sm"
           icon="parking"
-          :disabled="busy || !live || !form.orderItemId"
+          :disabled="busy || !live"
           @click="submit"
         >
           Registrar parqueo

@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth';
 import logo from '@/assets/logo.png';
 import UiButton from '@/components/ui/Button.vue';
 import Icon from '@/components/Icon.vue';
+import { required, validate } from '@/lib/validation';
 import {
   isAndroid,
   isNativePlatform,
@@ -22,6 +23,9 @@ const router = useRouter();
 
 const identifier = ref('');
 const password = ref('');
+/** Fallos de los propios campos, aparte de `auth.error` que viene del servidor. */
+const formError = ref<string | null>(null);
+const invalidKeys = ref<string[]>([]);
 const showPassword = ref(false);
 
 const APK_DISMISS_KEY = 'cp-apk-login-dismissed';
@@ -67,6 +71,21 @@ function dismissApk(): void {
 loadApk();
 
 async function submit(): Promise<void> {
+  // El `required` nativo solo funcionaba al pulsar Intro dentro del formulario:
+  // ademas el navegador cortaba antes de que el mensaje de la vista pudiera
+  // pintarse. La validacion es JS para que siempre se vea en el mismo banner.
+  const result = validate([
+    required('identifier', 'Documento o correo', identifier.value),
+    required('password', 'Contrasena', password.value),
+  ]);
+  if (!result.ok) {
+    invalidKeys.value = result.keys;
+    formError.value = result.message;
+    return;
+  }
+  invalidKeys.value = [];
+  formError.value = null;
+
   const ok = await auth.signIn(identifier.value, password.value);
   if (!ok) return;
   // Respeta el deep link que dejo el guard (`/login?redirect=...`); solo
@@ -88,7 +107,7 @@ async function submit(): Promise<void> {
         <h1 class="auth__name">ValetParking</h1>
         <p class="auth__sub">Inicia sesion para operar</p>
       </section>
-      <form class="auth__form" @submit.prevent="submit">
+      <form class="auth__form" novalidate @submit.prevent="submit">
         <div v-if="showApkInstall && apkRelease && !apkDismissed" class="apk">
           <div class="apk__body">
             <p class="apk__title">Descarga la app</p>
@@ -109,7 +128,7 @@ async function submit(): Promise<void> {
           <p class="auth__hint">Gestion de valet y parqueadero</p>
         </div>
 
-        <label class="field">
+        <label class="field" :class="{ 'field--invalid': invalidKeys.includes('identifier') }">
           <span class="field__label">Documento o correo</span>
           <div class="field__control">
             <span class="field__icon" aria-hidden="true">
@@ -126,7 +145,7 @@ async function submit(): Promise<void> {
           </div>
         </label>
 
-        <label class="field">
+        <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
           <span class="field__label">Contrasena</span>
           <div class="field__control">
             <span class="field__icon" aria-hidden="true">
@@ -150,7 +169,9 @@ async function submit(): Promise<void> {
           </div>
         </label>
 
-        <p v-if="auth.error" class="banner banner--error">{{ auth.error }}</p>
+        <p v-if="auth.error || formError" class="banner banner--error" role="alert">
+          {{ auth.error || formError }}
+        </p>
 
         <UiButton
           type="submit"

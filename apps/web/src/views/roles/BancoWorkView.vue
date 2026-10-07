@@ -48,13 +48,14 @@ import {
   type StationOption,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { required } from '@/lib/validation';
 import { uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
 
 const services = ref<ServiceOption[]>([]);
 const staff = ref<StaffOption[]>([]);
@@ -211,7 +212,7 @@ function clearMessages(): void {
 }
 
 async function lookup(): Promise<void> {
-  if (!form.phone.trim()) return;
+  if (!validate([required('phone', 'Celular', form.phone)])) return;
   const phone = `${form.countryCode}${form.phone.trim()}`;
   const found = await findCustomerByPhone(phone);
   if (found) {
@@ -247,22 +248,28 @@ function receiverName(receiver: string | null): string {
 }
 
 async function receive(): Promise<void> {
-  if (!form.name.trim() || !form.phone.trim() || !form.plate.trim()) {
-    error.value = 'Nombre, celular y placa son obligatorios.';
+  if (
+    !validate([
+      required('name', 'Nombre', form.name),
+      required('phone', 'Celular', form.phone),
+      required('plate', 'Placa', form.plate),
+      required('serviceId', 'Servicio', form.serviceId),
+    ])
+  ) {
     return;
   }
   const phone = `${form.countryCode}${form.phone.trim()}`;
-  if (!form.serviceId) {
-    error.value = 'Selecciona el servicio contratado.';
-    return;
-  }
+
+  // La sede no es un campo del formulario sino el estado de la estacion, asi
+  // que se avisa sin marcar ningun input.
   if (!branchId.value) {
-    error.value = 'No hay sede asociada. Pide al administrador que asigne una estacion.';
+    reject('No hay sede asociada. Pide al administrador que asigne una estacion.');
     return;
   }
+
   const signature = signaturePad.value?.toDataUrl() ?? null;
   if (!signature) {
-    error.value = 'La firma del cliente es obligatoria.';
+    reject('La firma del cliente es obligatoria.', 'signature');
     return;
   }
 
@@ -451,13 +458,14 @@ async function requestExit(row: ExitRow): Promise<void> {
 const manualPlate = ref('');
 
 async function manualRequestExit(): Promise<void> {
+  if (!validate([required('manualPlate', 'Placa del vehiculo', manualPlate.value)])) return;
+
   const needle = manualPlate.value.trim().toUpperCase().replace(/\s+/g, '');
-  if (!needle) return;
   const row = parkedOps.value.find(
     (r) => r.plate.toUpperCase().replace(/\s+/g, '') === needle,
   );
   if (!row) {
-    error.value = `No hay un vehiculo estacionado con la placa ${needle}.`;
+    reject(`No hay un vehiculo estacionado con la placa ${needle}.`, 'manualPlate');
     return;
   }
   await requestExit(row);
@@ -488,7 +496,7 @@ const delegatee = reactive<Record<string, string>>({});
 async function delegate(row: DeliveryTarget): Promise<void> {
   const userId = delegatee[row.opId];
   if (!userId) {
-    error.value = 'Selecciona a quien delegar la entrega.';
+    reject('Selecciona a quien delegar la entrega.', `delegate.${row.opId}`);
     return;
   }
   await run(() => setOrderDeliveryAssignment(row.orderId, userId), `Entrega delegada · ${row.plate}`);
@@ -622,7 +630,7 @@ function assigneeName(orderId: string): string {
       <div class="block">
         <h3 class="subhead"><Icon name="user" :size="14" /> Cliente</h3>
         <div class="form-grid">
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
             <span class="field__label">Nombre *</span>
             <input v-model="form.name" class="input" type="text" placeholder="Nombre" />
           </label>
@@ -630,7 +638,7 @@ function assigneeName(orderId: string): string {
             <span class="field__label">Apellido</span>
             <input v-model="form.lastName" class="input" type="text" placeholder="Apellido" />
           </label>
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('phone') }">
             <span class="field__label">Celular *</span>
             <div class="field__row">
               <select v-model="form.countryCode" class="input input--code" aria-label="Indicativo de pais">
@@ -687,7 +695,7 @@ function assigneeName(orderId: string): string {
               </UiButton>
             </div>
           </label>
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
             <span class="field__label">Placa *</span>
             <input
               v-model="form.plate"
@@ -708,7 +716,7 @@ function assigneeName(orderId: string): string {
             <span class="field__label">Color</span>
             <input v-model="form.color" class="input" type="text" placeholder="Rojo" />
           </label>
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('serviceId') }">
             <span class="field__label">Servicio *</span>
             <select v-model="form.serviceId" class="input">
               <option v-for="s in services" :key="s.id" :value="s.id">
@@ -851,7 +859,10 @@ function assigneeName(orderId: string): string {
 
       <div class="block">
         <h3 class="subhead"><Icon name="signature" :size="14" /> Firma del cliente</h3>
-        <SignaturePad ref="signaturePad" />
+        <SignaturePad
+          ref="signaturePad"
+          :class="{ 'field--invalid': invalidKeys.includes('signature') }"
+        />
       </div>
 
       <template #footer>
@@ -915,8 +926,8 @@ function assigneeName(orderId: string): string {
       title="Solicitar retiro"
       hint="Paso 2 · Avisa al patio para que saque el vehiculo"
     >
-      <form class="plate-form" @submit.prevent="manualRequestExit">
-        <label class="field">
+      <form class="plate-form" novalidate @submit.prevent="manualRequestExit">
+        <label class="field" :class="{ 'field--invalid': invalidKeys.includes('manualPlate') }">
           <span class="field__label">Placa del vehiculo</span>
           <span class="field__row">
             <input
@@ -1034,6 +1045,7 @@ function assigneeName(orderId: string): string {
                 v-model="delegatee[row.opId]"
                 class="input"
                 :disabled="busy || !store.live"
+                :class="{ 'field--invalid': invalidKeys.includes(`delegate.${row.opId}`) }"
                 :aria-label="`Delegar la entrega de ${row.plate}`"
               >
                 <option value="">Delegar a…</option>
@@ -1045,7 +1057,7 @@ function assigneeName(orderId: string): string {
                 variant="outline"
                 size="sm"
                 icon="user-cog"
-                :disabled="busy || !store.live || !delegatee[row.opId]"
+                :disabled="busy || !store.live"
                 @click="delegate(row)"
               >
                 Delegar

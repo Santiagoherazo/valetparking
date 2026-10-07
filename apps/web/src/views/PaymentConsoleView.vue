@@ -16,10 +16,11 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createPayment, refundPayment } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { required, requiredPositive } from '@/lib/validation';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, run, clear } = useOpsAction();
 
 const live = store.live;
 
@@ -59,7 +60,9 @@ const payments = computed(() =>
 const orderOf = (id: string) => dataset.value.orders.find((o) => o.id === id);
 
 async function submit(): Promise<void> {
-  if (!form.orderId || form.amount <= 0) return;
+  // Antes esto era `if (!form.orderId || form.amount <= 0) return;`: el importe
+  // invalido no mostraba ningun texto y el formulario parecia no responder.
+  if (!validate([required('orderId', 'Orden', form.orderId), requiredPositive('amount', 'Monto', form.amount)])) return;
   const created = await run(
     () =>
       createPayment({
@@ -145,9 +148,9 @@ async function refund(id: string, amount: number): Promise<void> {
     </p>
 
     <Card icon="banknote" title="Registrar pago" hint="Se registra como APPROVED">
-      <form class="form" @submit.prevent="submit">
+      <form class="form" novalidate @submit.prevent="submit">
         <div class="form-grid">
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderId') }">
             <span class="field__label">Orden</span>
             <select v-model="form.orderId" class="input" required>
               <option value="" disabled>Selecciona orden</option>
@@ -156,7 +159,7 @@ async function refund(id: string, amount: number): Promise<void> {
               </option>
             </select>
           </label>
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('amount') }">
             <span class="field__label">Monto</span>
             <input v-model.number="form.amount" class="input" type="number" min="0" step="100" />
           </label>
@@ -177,7 +180,7 @@ async function refund(id: string, amount: number): Promise<void> {
           size="lg"
           icon="circle-dollar"
           :loading="busy"
-          :disabled="!live || !form.orderId"
+          :disabled="!live"
         >
           {{ busy ? 'Guardando...' : 'Registrar pago' }}
         </UiButton>
@@ -253,7 +256,7 @@ async function refund(id: string, amount: number): Promise<void> {
           variant="primary"
           size="sm"
           icon="banknote"
-          :disabled="busy || !live || !form.orderId"
+          :disabled="busy || !live"
           @click="submit"
         >
           Registrar pago

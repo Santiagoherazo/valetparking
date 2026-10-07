@@ -25,11 +25,12 @@ import {
   type CreateOrderItemInput,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { required, rule } from '@/lib/validation';
 
 const store = useDataStore();
 const auth = useAuthStore();
 const { dataset, branches, activeBranch } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
 
 const live = store.live;
 
@@ -76,20 +77,54 @@ function removeItem(index: number): void {
   if (form.items.length === 0) addItem();
 }
 
+function itemInvalid(index: number): boolean {
+  const keys = invalidKeys.value;
+  return keys.includes(`item.${index}`) || keys.includes(`qty.${index}`) || keys.includes(`price.${index}`);
+}
+
 function onServiceChange(item: FormItem): void {
   const service = dataset.value.services.find((s) => s.id === item.service_id);
   if (service) item.unitPrice = service.price;
 }
 
 async function submit(): Promise<void> {
-  if (!form.branchId || !form.userId || !form.vehicleId) return;
-  const items: CreateOrderItemInput[] = form.items
-    .filter((item) => item.service_id)
-    .map((item) => ({
-      serviceId: item.service_id,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-    }));
+  // Cada fila de servicios se comprueba por su cuenta, asi el mensaje apunta a
+  // la fila concreta y no se puede guardar una orden sin servicios ni con una
+  // cantidad invalida.
+  const valid = validate([
+    required('branchId', 'Sede', form.branchId),
+    required('userId', 'Cliente', form.userId),
+    required('vehicleId', 'Vehiculo', form.vehicleId),
+    rule('items', 'Servicios', form.items.length > 0, 'Agrega al menos un servicio a la orden.'),
+    ...form.items.map((item, index) =>
+      required(`item.${index}`, `Servicio de la fila ${index + 1}`, item.service_id),
+    ),
+    ...form.items.map((item, index) =>
+      rule(
+        `qty.${index}`,
+        `Cantidad de la fila ${index + 1}`,
+        Number.isFinite(Number(item.quantity)) && Number(item.quantity) >= 1,
+        `La cantidad de la fila ${index + 1} debe ser al menos 1.`,
+      ),
+    ),
+    ...form.items.map((item, index) =>
+      rule(
+        `price.${index}`,
+        `Precio de la fila ${index + 1}`,
+        Number.isFinite(Number(item.unitPrice)) && Number(item.unitPrice) >= 0,
+        `El precio de la fila ${index + 1} no puede ser negativo.`,
+      ),
+    ),
+  ]);
+  if (!valid) return;
+
+  // Todas las filas tienen servicio por la validacion de arriba, asi que aqui
+  // no se descarta nada en silencio.
+  const items: CreateOrderItemInput[] = form.items.map((item) => ({
+    serviceId: item.service_id,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+  }));
   const created = await run(
     () =>
       createOrder({
@@ -146,8 +181,13 @@ async function completeOrder(id: string): Promise<void> {
 
 async function cancelOrder(id: string): Promise<void> {
   const reason = window.prompt('Motivo de cancelacion', 'Cancelada por el operador');
+  // Cancelar sin motivo dejaba el historial con un registro vacio.
   if (reason === null) return;
-  await run(() => setOrderStatus(id, 'CANCELLED', reason), 'Orden cancelada');
+  if (!reason.trim()) {
+    reject('Escribe el motivo de la cancelacion.');
+    return;
+  }
+  await run(() => setOrderStatus(id, 'CANCELLED', reason.trim()), 'Orden cancelada');
 }
 </script>
 
@@ -208,16 +248,16 @@ async function cancelOrder(id: string): Promise<void> {
 
     <div class="grid grid-2">
       <Card icon="plus" title="Nueva orden" hint="El total se calcula solo (trigger)">
-        <form class="form" @submit.prevent="submit">
+        <form class="form" novalidate @submit.prevent="submit">
           <div class="form-grid">
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchId') }">
               <span class="field__label">Sede</span>
               <select v-model="form.branchId" class="input" :disabled="!!auth.profile?.branchId">
                 <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
               </select>
             </label>
 
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Cliente</span>
               <select v-model="form.userId" class="input" required @change="form.vehicleId = ''">
                 <option value="" disabled>Selecciona cliente</option>
@@ -227,7 +267,7 @@ async function cancelOrder(id: string): Promise<void> {
               </select>
             </label>
 
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('vehicleId') }">
               <span class="field__label">Vehiculo</span>
               <select v-model="form.vehicleId" class="input" required :disabled="!form.userId">
                 <option value="" disabled>
@@ -250,14 +290,22 @@ async function cancelOrder(id: string): Promise<void> {
             </label>
           </div>
 
-          <div class="items">
+          <div
+            class="items"
+            :class="{ 'field--invalid': invalidKeys.includes('items') }"
+          >
             <div class="items__head">
               <p class="field__label">Servicios</p>
               <UiButton variant="outline" size="sm" icon="plus" @click="addItem">
                 Agregar servicio
               </UiButton>
             </div>
-            <div v-for="(item, index) in form.items" :key="index" class="item-card">
+            <div
+              v-for="(item, index) in form.items"
+              :key="index"
+              class="item-card"
+              :class="{ 'field--invalid': itemInvalid(index) }"
+            >
               <div class="form-grid">
                 <label class="field">
                   <span class="field__label">Servicio</span>

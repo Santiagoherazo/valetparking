@@ -32,6 +32,7 @@ export interface DeliveryPayload {
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { money } from '@/lib/format';
+import { rule, validate } from '@/lib/validation';
 import { listOrderMedia, type OrderMediaItem } from '@/core/operations';
 import MediaGallery from './MediaGallery.vue';
 
@@ -141,10 +142,40 @@ function toPayload(list: Draft[]): DeliveryMediaDraft[] {
   }));
 }
 
+/** Faltan campos del modal. El modal no tiene banner propio, se pinta aqui. */
+const formError = ref<string | null>(null);
+const invalidKeys = ref<string[]>([]);
+
 function confirm(): void {
-  if (method.value === 'TRANSFER' && transferMedia.value.length === 0) {
+  const result = validate([
+    rule(
+      'amount',
+      'Recibido ahora',
+      props.due <= 0 ||
+        (Number.isFinite(Number(amount.value)) && Number(amount.value) >= 0),
+      'Indica cuanto recibes ahora (numero mayor o igual a 0).',
+    ),
+    rule(
+      'incidentNote',
+      'Descripcion de la novedad',
+      !hasIncident.value || incidentNote.value.trim().length > 0,
+      'Describe la novedad o desmarca "Reportar novedad / dano".',
+    ),
+    rule(
+      'transfer',
+      'Comprobante de transferencia',
+      method.value !== 'TRANSFER' || transferMedia.value.length > 0,
+      'Adjunta el comprobante de la transferencia.',
+    ),
+  ]);
+  if (!result.ok) {
+    invalidKeys.value = result.keys;
+    formError.value = result.message;
     return;
   }
+  invalidKeys.value = [];
+  formError.value = null;
+
   emit('confirm', {
     method: method.value,
     amount: charged.value,
@@ -186,7 +217,7 @@ function confirm(): void {
               <option value="TRANSFER">Transferencia</option>
             </select>
           </label>
-          <label class="field">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('amount') }">
             <span>Recibido ahora</span>
             <input v-model.number="amount" class="input" type="number" min="0" step="1000" />
           </label>
@@ -209,7 +240,12 @@ function confirm(): void {
       </template>
 
       <template v-if="method === 'TRANSFER'">
-        <h4 class="subhead">Comprobante de transferencia *</h4>
+        <h4
+          class="subhead"
+          :class="{ 'field--invalid': invalidKeys.includes('transfer') }"
+        >
+          Comprobante de transferencia *
+        </h4>
         <div class="capture-row">
           <label class="btn btn--tiny btn--primary">
             Grabar video
@@ -278,7 +314,7 @@ function confirm(): void {
         <span>Reportar novedad / dano</span>
       </label>
       <template v-if="hasIncident">
-        <label class="field field--wide">
+        <label class="field field--wide" :class="{ 'field--invalid': invalidKeys.includes('incidentNote') }">
           <span>Descripcion de la novedad</span>
           <input
             v-model="incidentNote"
@@ -324,6 +360,8 @@ function confirm(): void {
         </div>
         <p class="hint">La novedad queda en el historial del vehiculo; el cobro se arregla con el dueno.</p>
       </template>
+
+      <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>
 
       <footer class="modal__foot">
         <button type="button" class="btn" @click="emit('cancel')">Cancelar</button>

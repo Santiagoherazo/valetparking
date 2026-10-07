@@ -19,6 +19,7 @@ import EmptyState from '@/components/ui/EmptyState.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { required, rule } from '@/lib/validation';
 import {
   adminUsers,
   createService,
@@ -39,7 +40,18 @@ import { activeShift } from '@/lib/shifts';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, run } = useOpsAction();
+
+/** Clave de fila para los editores inline (`svc.<id>.name`). */
+function rowInvalid(prefix: string, id: string, field: string): boolean {
+  return invalidKeys.value.includes(`${prefix}.${id}.${field}`);
+}
+
+/** Una ventana horaria cerrada mal: vacio se permite (sin ventana). */
+function windowOk(start: string, end: string): boolean {
+  if (!start || !end) return true;
+  return end > start;
+}
 
 type Tab = 'users' | 'services' | 'stations' | 'shifts';
 const tab = ref<Tab>('users');
@@ -83,10 +95,20 @@ function resetUserForm(): void {
 const DOC_TYPES = ['CC', 'CE', 'NIT', 'PP', 'TI'] as const;
 
 async function createAccount(): Promise<void> {
-  const document = userForm.document.trim();
-  if (!document || userForm.password.length < 6) {
+  if (
+    !validate([
+      required('document', 'Documento', userForm.document),
+      rule(
+        'password',
+        'Contrasena',
+        userForm.password.length >= 6,
+        'La contrasena necesita al menos 6 caracteres.',
+      ),
+    ])
+  ) {
     return;
   }
+  const document = userForm.document.trim();
   const email = document.includes('@') ? document : `${document}@valetparking.local`;
   const ok = await run(
     () =>
@@ -109,7 +131,19 @@ async function createAccount(): Promise<void> {
 const pwdForm = reactive({ userId: '', password: '' });
 
 async function changePassword(): Promise<void> {
-  if (!pwdForm.userId || pwdForm.password.length < 6) return;
+  if (
+    !validate([
+      required('userId', 'Usuario', pwdForm.userId),
+      rule(
+        'password',
+        'Nueva contrasena',
+        pwdForm.password.length >= 6,
+        'La contrasena necesita al menos 6 caracteres.',
+      ),
+    ])
+  ) {
+    return;
+  }
   const ok = await run(
     () => adminUsers('update_auth', { user_id: pwdForm.userId, password: pwdForm.password }),
     'Contrasena actualizada',
@@ -162,6 +196,18 @@ async function loadStations(): Promise<void> {
 }
 
 async function saveStation(p: StationOption): Promise<void> {
+  if (
+    !validate([
+      rule(
+        `station.${p.id}.receiveEnd`,
+        'Hasta',
+        windowOk(p.receiveStart, p.receiveEnd),
+        'La hora "Hasta" tiene que ser posterior a "Desde".',
+      ),
+    ])
+  ) {
+    return;
+  }
   await run(
     () =>
       updateStation(p.id, {
@@ -175,7 +221,21 @@ async function saveStation(p: StationOption): Promise<void> {
 }
 
 async function addStation(): Promise<void> {
-  if (!stationForm.code.trim() || !stationForm.name.trim() || !stationForm.branchId) return;
+  if (
+    !validate([
+      required('code', 'Codigo', stationForm.code),
+      required('name', 'Nombre', stationForm.name),
+      required('branchId', 'Sede', stationForm.branchId),
+      rule(
+        'receiveEnd',
+        'Hasta',
+        windowOk(stationForm.receiveStart, stationForm.receiveEnd),
+        'La hora "Hasta" tiene que ser posterior a "Desde".',
+      ),
+    ])
+  ) {
+    return;
+  }
   const ok = await run(
     () =>
       createStation({
@@ -213,6 +273,21 @@ async function loadShifts(): Promise<void> {
 }
 
 async function saveShift(s: ShiftRecord): Promise<void> {
+  if (
+    !validate([
+      required(`shift.${s.id}.name`, 'Nombre', s.name),
+      required(`shift.${s.id}.startTime`, 'Desde', s.startTime),
+      required(`shift.${s.id}.endTime`, 'Hasta', s.endTime),
+      rule(
+        `shift.${s.id}.endTime`,
+        'Hasta',
+        windowOk(s.startTime, s.endTime),
+        'La hora "Hasta" tiene que ser posterior a "Desde".',
+      ),
+    ])
+  ) {
+    return;
+  }
   await run(
     () =>
       updateShift(s.id, {
@@ -251,7 +326,28 @@ async function loadServices(): Promise<void> {
 }
 
 async function addService(): Promise<void> {
-  if (!serviceForm.code.trim() || !serviceForm.name.trim()) return;
+  if (
+    !validate([
+      required('code', 'Codigo', serviceForm.code),
+      required('name', 'Nombre', serviceForm.name),
+      rule(
+        'price',
+        'Precio',
+        Number.isFinite(Number(serviceForm.price)) && Number(serviceForm.price) >= 0,
+        'El precio no puede ser negativo.',
+      ),
+      rule(
+        'taxRate',
+        'IVA',
+        Number.isFinite(Number(serviceForm.taxRate)) &&
+          Number(serviceForm.taxRate) >= 0 &&
+          Number(serviceForm.taxRate) <= 1,
+        'El IVA tiene que estar entre 0 y 1.',
+      ),
+    ])
+  ) {
+    return;
+  }
   const ok = await run(
     () =>
       createService({
@@ -273,6 +369,19 @@ async function addService(): Promise<void> {
 }
 
 async function saveService(s: ServiceRecord): Promise<void> {
+  if (
+    !validate([
+      required(`svc.${s.id}.name`, 'Nombre', s.name),
+      rule(
+        `svc.${s.id}.price`,
+        'Precio',
+        Number.isFinite(Number(s.price)) && Number(s.price) >= 0,
+        'El precio no puede ser negativo.',
+      ),
+    ])
+  ) {
+    return;
+  }
   await run(
     () =>
       updateService(s.id, {
@@ -403,8 +512,8 @@ onMounted(async () => {
           title="Nueva cuenta"
           hint="El documento y la contrasena son las credenciales de acceso."
         >
-          <form class="form form-grid" @submit.prevent="createAccount">
-            <label class="field">
+          <form novalidate class="form form-grid" @submit.prevent="createAccount">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('document') }">
               <span class="field__label">Documento</span>
               <input
                 v-model="userForm.document"
@@ -420,7 +529,7 @@ onMounted(async () => {
                 <option v-for="d in DOC_TYPES" :key="d" :value="d">{{ d }}</option>
               </select>
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
               <span class="field__label">Contrasena (min. 6)</span>
               <input v-model="userForm.password" class="input" type="password" required minlength="6" />
             </label>
@@ -472,8 +581,8 @@ onMounted(async () => {
         </Card>
 
         <Card :level="2" icon="key" title="Restablecer contrasena" hint="Minimo 6 caracteres.">
-          <form class="form form-grid" @submit.prevent="changePassword">
-            <label class="field">
+          <form novalidate class="form form-grid" @submit.prevent="changePassword">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Usuario</span>
               <select v-model="pwdForm.userId" class="input" required>
                 <option value="" disabled>Seleccione...</option>
@@ -482,7 +591,7 @@ onMounted(async () => {
                 </option>
               </select>
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
               <span class="field__label">Nueva contrasena</span>
               <input v-model="pwdForm.password" class="input" type="password" minlength="6" required />
             </label>
@@ -601,7 +710,9 @@ onMounted(async () => {
               <tbody>
                 <tr v-for="s in services" :key="s.id">
                   <td class="mono">{{ s.code }}</td>
-                  <td><input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" /></td>
+                  <td :class="{ 'field--invalid': rowInvalid('svc', s.id, 'name') }">
+                    <input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" />
+                  </td>
                   <td>
                     <select v-model="s.serviceType" class="input" :aria-label="`Tipo de ${s.code}`">
                       <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
@@ -612,7 +723,7 @@ onMounted(async () => {
                       <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
                     </select>
                   </td>
-                  <td class="num">
+                  <td class="num" :class="{ 'field--invalid': rowInvalid('svc', s.id, 'price') }">
                     <input
                       v-model.number="s.price"
                       class="input input--num"
@@ -660,12 +771,12 @@ onMounted(async () => {
         </Card>
 
         <Card id="nuevo-servicio" :level="2" icon="plus" title="Nuevo servicio">
-          <form class="form form-grid" @submit.prevent="addService">
-            <label class="field">
+          <form novalidate class="form form-grid" @submit.prevent="addService">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
               <span class="field__label">Codigo</span>
               <input v-model="serviceForm.code" class="input" type="text" required />
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
               <span class="field__label">Nombre</span>
               <input v-model="serviceForm.name" class="input" type="text" required />
             </label>
@@ -681,11 +792,11 @@ onMounted(async () => {
                 <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
               </select>
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('price') }">
               <span class="field__label">Precio</span>
               <input v-model.number="serviceForm.price" class="input" type="number" min="0" />
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('taxRate') }">
               <span class="field__label">IVA (0-1)</span>
               <input v-model.number="serviceForm.taxRate" class="input" type="number" min="0" max="1" step="0.01" placeholder="0" />
             </label>
@@ -729,7 +840,7 @@ onMounted(async () => {
                     <span class="cell-sub mono">{{ p.code }}</span>
                   </td>
                   <td>{{ branchName(p.branchId) }}</td>
-                  <td>
+                  <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'receiveStart') }">
                     <input
                       v-model="p.receiveStart"
                       class="input input--time"
@@ -737,7 +848,7 @@ onMounted(async () => {
                       :aria-label="`Hora de inicio de ${p.name}`"
                     />
                   </td>
-                  <td>
+                  <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'receiveEnd') }">
                     <input
                       v-model="p.receiveEnd"
                       class="input input--time"
@@ -791,16 +902,16 @@ onMounted(async () => {
         </Card>
 
         <Card id="nueva-estacion" :level="2" icon="plus" title="Nueva estacion">
-          <form class="form form-grid" @submit.prevent="addStation">
-            <label class="field">
+          <form novalidate class="form form-grid" @submit.prevent="addStation">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
               <span class="field__label">Codigo</span>
               <input v-model="stationForm.code" class="input" type="text" required />
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
               <span class="field__label">Nombre</span>
               <input v-model="stationForm.name" class="input" type="text" required />
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchId') }">
               <span class="field__label">Sede</span>
               <select v-model="stationForm.branchId" class="input" required>
                 <option value="" disabled>Seleccione...</option>
@@ -811,7 +922,7 @@ onMounted(async () => {
               <span class="field__label">Desde</span>
               <input v-model="stationForm.receiveStart" class="input" type="time" />
             </label>
-            <label class="field">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('receiveEnd') }">
               <span class="field__label">Hasta</span>
               <input v-model="stationForm.receiveEnd" class="input" type="time" />
             </label>
@@ -864,8 +975,10 @@ onMounted(async () => {
               <tbody>
                 <tr v-for="s in shifts" :key="s.id">
                   <td class="mono">{{ s.code }}</td>
-                  <td><input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" /></td>
-                  <td>
+                  <td :class="{ 'field--invalid': rowInvalid('shift', s.id, 'name') }">
+                    <input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" />
+                  </td>
+                  <td :class="{ 'field--invalid': rowInvalid('shift', s.id, 'startTime') }">
                     <input
                       v-model="s.startTime"
                       class="input input--time"
@@ -873,7 +986,7 @@ onMounted(async () => {
                       :aria-label="`Hora de inicio de ${s.code}`"
                     />
                   </td>
-                  <td>
+                  <td :class="{ 'field--invalid': rowInvalid('shift', s.id, 'endTime') }">
                     <input
                       v-model="s.endTime"
                       class="input input--time"
