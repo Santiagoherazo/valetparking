@@ -16,6 +16,7 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | `20260101001700` | `updated_at_polling.sql`                                    | Aplicada (remoto)   |
 | `20260101001800` | `inspection_photos_bucket.sql`                              | Aplicada (remoto)   |
 | `20260101001900` | `dataset_change_marker.sql`                                 | Aplicada (remoto)   |
+| `20260101002000` | `realtime_dataset.sql`                                      | Aplicada (remoto)   |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
 atómica + índice parcial para el patio) nació con el prefijo
@@ -28,7 +29,9 @@ quedado abierta a `anon`/`authenticated`); `01700` añade `updated_at` + trigger
 `payments`, `service_rates` y `vehicle_inspections` para el sondeo incremental;
 `001800` crea el bucket `inspection-photos` que el código ya esperaba. `001900`
 añade `dataset_change_marker()`, la huella por tabla que el polling compara para
-no recargar cuando nada cambió. **No quedan migraciones pendientes.**
+no recargar cuando nada cambió. `002000` añade las tablas del dataset a la
+publicación `supabase_realtime` para el refresco en vivo. **No quedan migraciones
+pendientes.**
 
 ## Cómo aplicarlas
 
