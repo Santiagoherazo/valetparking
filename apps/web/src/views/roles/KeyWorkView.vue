@@ -367,7 +367,7 @@ function elapsed(entryAt: string | null): string {
         title="No hay vehiculos pendientes de estacionar."
         hint="Cuando el valet entregue las llaves de un vehiculo aparece aqui para asignarle espacio."
         icon="inbox"
-      >
+      />
     </Card>
 
     <Card icon="qr" title="Patio · tickets de salida" hint="Organiza la salida y marca listo">
@@ -415,7 +415,7 @@ function elapsed(entryAt: string | null): string {
         title="Sin vehiculos en el parqueadero."
         hint="Cuando el valet deje un vehiculo en el patio aparece aqui su ticket de salida."
         icon="parking"
-      >
+      />
     </Card>
 
     <SignatureModal

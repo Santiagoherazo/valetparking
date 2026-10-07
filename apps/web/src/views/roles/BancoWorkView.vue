@@ -901,7 +901,7 @@ function assigneeName(orderId: string): string {
         icon="inbox"
         title="Aun no hay vehiculos recibidos."
         hint="Registra el vehiculo en el paso 1 y aparece aqui con su placa y hora de ingreso."
-      >
+      />
     </Card>
 
     <Card
@@ -976,7 +976,7 @@ function assigneeName(orderId: string): string {
         icon="parking"
         title="No hay vehiculos estacionados."
         hint="Cuando el patio estacione un vehiculo aparece aqui para solicitar su retiro por placa."
-      >
+      />
 
       <template #footer>
         <p v-if="waitingExit.length" class="foot-note">
