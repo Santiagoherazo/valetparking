@@ -39,8 +39,19 @@ const { busy, error, notice, run, clear } = useOpsAction();
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
 const branchName = computed(
-  () => dataset.value.branches.find((b) => b.id === branchId.value)?.name ?? 'Todas las sedes',
+  () =>
+    dataset.value.branches.find((b) => b.id === branchId.value)?.name ??
+    (store.live ? 'Sin sede asignada' : 'Todas las sedes'),
 );
+
+/**
+ * La sede acota las listas. Sin sede asignada (perfil incompleto) el filtro no
+ * se relaja: en live no se listan filas de ninguna sede; en demo se ve todo.
+ */
+function inBranch(orderBranchId: string): boolean {
+  if (branchId.value) return orderBranchId === branchId.value;
+  return !store.live;
+}
 
 const NEXT: Partial<Record<ParkingOperationStatus, ParkingOperationStatus>> = {
   PARKED: 'EXIT_REQUESTED',
@@ -132,7 +143,7 @@ const parkable = computed(() => {
   const rows: ParkRow[] = [];
   for (const order of dataset.value.orders) {
     if (order.status === 'CANCELLED' || order.status === 'COMPLETED') continue;
-    if (branchId.value && order.branchId !== branchId.value) continue;
+    if (!inBranch(order.branchId)) continue;
     for (const item of order.items) {
       if (serviceOf(item.serviceId)?.serviceType !== 'PARKING') continue;
       const op = opByItem.get(item.id);
@@ -150,9 +161,17 @@ const parkable = computed(() => {
   return rows;
 });
 
+const ordersById = computed(() => new Map(dataset.value.orders.map((o) => [o.id, o] as const)));
+
 const activeOperations = computed(() =>
   [...dataset.value.parkingOperations]
     .filter((op) => op.status !== 'COMPLETED' && op.status !== 'CANCELLED')
+    // Mismo criterio de sede que `parkable`: sin el, el operador veria
+    // activas de otras sedes rotuladas con el encabezado de la suya.
+    .filter((op) => {
+      const order = ordersById.value.get(op.orderId);
+      return order ? inBranch(order.branchId) : false;
+    })
     .sort((a, b) => (a.entryAt ?? '').localeCompare(b.entryAt ?? '')),
 );
 

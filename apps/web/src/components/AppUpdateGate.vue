@@ -50,7 +50,10 @@ async function run(): Promise<void> {
   if (!isLiveMode) return;
   try {
     const [web, androidRelease] = await Promise.all([
-      checkForUpdate('web'),
+      // En la app nativa no aplica el canal web: el bundle viene embebido en
+      // el APK y `reload()` no lo actualiza, asi que el modal (especialmente
+      // el obligatorio) se repetiria sin salida.
+      nativeApp ? Promise.resolve(null) : checkForUpdate('web'),
       android || androidBrowser ? checkForUpdate('android') : Promise.resolve(null),
     ]);
     state.value = web;
@@ -109,7 +112,16 @@ const showApkBanner = computed(
   () => !androidBrowser && apkRelease.value !== null && !dismissed.value,
 );
 
-function reload(): void {
+async function reload(): Promise<void> {
+  try {
+    // Fuerza la comprobacion del service worker antes de recargar para que la
+    // recarga pille el bundle nuevo en vez del precache anterior.
+    const registration = await navigator.serviceWorker?.getRegistration?.();
+    await registration?.update();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  } catch {
+    /* sin SW o sin red: se recarga igual */
+  }
   window.location.reload();
 }
 

@@ -4,7 +4,7 @@
  */
 
 import { ref, computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import logo from '@/assets/logo.png';
 import UiButton from '@/components/ui/Button.vue';
@@ -17,6 +17,7 @@ import {
 } from '@/lib/updates';
 
 const auth = useAuthStore();
+const route = useRoute();
 const router = useRouter();
 
 const identifier = ref('');
@@ -67,7 +68,15 @@ loadApk();
 
 async function submit(): Promise<void> {
   const ok = await auth.signIn(identifier.value, password.value);
-  if (ok) await router.push('/');
+  if (!ok) return;
+  // Respeta el deep link que dejo el guard (`/login?redirect=...`); solo
+  // rutas internas para no abrir la puerta a un redirect externo.
+  const redirect = route.query.redirect;
+  const target =
+    typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+      ? redirect
+      : '/';
+  await router.push(target);
 }
 </script>
 

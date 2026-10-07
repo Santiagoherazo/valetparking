@@ -247,6 +247,10 @@ export const useDataStore = defineStore('data', () => {
     if (inFlight) {
       if (!options.freshAfter) return inFlight;
       await inFlight;
+      // Otro caller pudo encadenar una recarga nueva mientras esperabamos
+      // (dos acciones casi simultaneas): engancharse a la suya evita poner
+      // dos cargas de todo el dataset en paralelo.
+      if (inFlight) return inFlight;
     }
 
     // El esqueleto solo se muestra si aun no hay nada que pintar; si ya hay

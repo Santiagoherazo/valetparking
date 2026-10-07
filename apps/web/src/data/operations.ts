@@ -711,13 +711,20 @@ export interface CreatePaymentInput {
 }
 
 export async function createPayment(input: CreatePaymentInput): Promise<string> {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('El monto del pago debe ser mayor a cero');
+  }
+  const tip = input.tip ?? 0;
+  if (!Number.isFinite(tip) || tip < 0) {
+    throw new Error('La propina no puede ser negativa');
+  }
   const reference = input.reference ?? `PET-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const result = await requireSupabase()
     .from('payments')
     .insert({
       order_id: input.orderId,
       amount: input.amount,
-      tip: Math.max(0, input.tip ?? 0),
+      tip: Math.max(0, tip),
       method: input.method,
       status: 'APPROVED',
       reference,
@@ -730,6 +737,9 @@ export async function createPayment(input: CreatePaymentInput): Promise<string> 
 }
 
 export async function refundPayment(paymentId: string, amount: number): Promise<void> {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error('El monto del reembolso debe ser mayor a cero');
+  }
   const { error } = await requireSupabase()
     .from('payments')
     .update({

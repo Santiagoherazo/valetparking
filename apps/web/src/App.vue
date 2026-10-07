@@ -109,7 +109,9 @@ const nav = computed<NavGroup[]>(() => {
       },
     ];
   }
-  return ROLE_NAV[auth.role ?? ''] ?? ADMIN_NAV;
+  // Un rol sin espacio de trabajo (o perfil todavia sin rol) no debe ver el
+  // menu administrativo: antes caia aqui y el guard bloqueaba cada clic.
+  return ROLE_NAV[auth.role ?? ''] ?? [];
 });
 const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
 const roleIcon = computed<IconName>(() => (auth.role ? ROLE_ICON[auth.role] ?? 'user' : 'user'));

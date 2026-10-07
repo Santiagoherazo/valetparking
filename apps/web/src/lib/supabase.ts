@@ -38,10 +38,36 @@ export function requireSupabase(): SupabaseClient {
   return supabase;
 }
 
+/** Mensajes en español para los codigos habituales de GoTrue (Auth). */
+const AUTH_MESSAGES: Record<string, string> = {
+  invalid_credentials: 'Documento o contraseña incorrectos.',
+  email_not_confirmed: 'Tu correo electronico aun no ha sido verificado.',
+  user_not_found: 'No encontramos una cuenta con esos datos.',
+  session_not_found: 'Tu sesion expiro. Vuelve a iniciar sesion.',
+  refresh_token_not_found: 'Tu sesion expiro. Vuelve a iniciar sesion.',
+  over_request_rate_limit:
+    'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.',
+  over_email_send_rate_limit:
+    'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.',
+};
+
 /** Mensaje legible para errores de PostgREST / Auth. */
 export function describeError(error: unknown): string {
   if (!error) return 'Error desconocido';
   if (typeof error === 'string') return error;
-  const e = error as { message?: string; details?: string; hint?: string; code?: string };
-  return [e.message, e.details, e.hint].filter(Boolean).join(' · ') || 'Error desconocido';
+  const e = error as {
+    message?: string;
+    details?: string;
+    hint?: string;
+    code?: string;
+    status?: number;
+  };
+  const mapped = e.code ? AUTH_MESSAGES[e.code] : undefined;
+  if (mapped) return mapped;
+  const message = e.message ?? '';
+  if (e.status === 429 || /rate limit/i.test(message)) {
+    return 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.';
+  }
+  if (/invalid login credentials/i.test(message)) return 'Documento o contraseña incorrectos.';
+  return [message, e.details, e.hint].filter(Boolean).join(' · ') || 'Error desconocido';
 }

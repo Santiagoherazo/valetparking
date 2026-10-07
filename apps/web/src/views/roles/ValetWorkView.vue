@@ -44,6 +44,15 @@ const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
 
+/**
+ * La sede acota las listas. Sin sede asignada (perfil incompleto) el filtro no
+ * se relaja: en live no se listan filas de ninguna sede; en demo se ve todo.
+ */
+function inBranch(orderBranchId: string): boolean {
+  if (branchId.value) return orderBranchId === branchId.value;
+  return !store.live;
+}
+
 const NEXT: Partial<Record<AssignmentStatus, AssignmentStatus>> = {
   ASSIGNED: 'ACCEPTED',
   ACCEPTED: 'IN_PROGRESS',
@@ -80,7 +89,7 @@ const pickups = computed<PickupRow[]>(() => {
   const rows: PickupRow[] = [];
   for (const order of dataset.value.orders) {
     if (order.status !== 'IN_PROGRESS') continue;
-    if (branchId.value && order.branchId !== branchId.value) continue;
+    if (!inBranch(order.branchId)) continue;
     if (!hasEntry(order.id)) continue;
     const item = order.items.find(
       (i) => serviceOf(i.serviceId)?.serviceType === 'PARKING' && !used.has(i.id),

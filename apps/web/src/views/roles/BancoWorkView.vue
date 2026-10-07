@@ -64,7 +64,9 @@ const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
 const branchId = computed(() => auth.profile?.branchId ?? assignedStation.value?.branchId ?? null);
 const branchName = computed(
-  () => dataset.value.branches.find((b) => b.id === branchId.value)?.name ?? 'Todas las sedes',
+  () =>
+    dataset.value.branches.find((b) => b.id === branchId.value)?.name ??
+    (store.live ? 'Sin sede asignada' : 'Todas las sedes'),
 );
 
 const form = reactive({
@@ -363,7 +365,9 @@ async function receive(): Promise<void> {
 
 function inScope(order: { stationId?: string | null; branchId: string }): boolean {
   if (assignedStationId.value) return order.stationId === assignedStationId.value;
-  return !branchId.value || order.branchId === branchId.value;
+  if (branchId.value) return order.branchId === branchId.value;
+  // Sin estacion ni sede el filtro no se relaja en live (en demo se ve todo).
+  return !store.live;
 }
 
 const receivedList = computed(() =>

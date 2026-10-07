@@ -113,28 +113,31 @@ export async function compressImage(
       }
     }
 
-    // Sin reduction no se toca: recomprimir sin ganancia solo pierde calidad.
-    if (width <= maxSize && height <= maxSize) {
+    try {
+      // Sin reduction no se toca: recomprimir sin ganancia solo pierde calidad.
+      if (width <= maxSize && height <= maxSize) return file;
+
+      const scale = maxSize / Math.max(width, height);
+      const blob = await drawAndEncode(
+        bitmap,
+        Math.max(1, Math.round(width * scale)),
+        Math.max(1, Math.round(height * scale)),
+        quality,
+      );
+
+      if (blob.size >= file.size * WORTH_IT_RATIO) return file;
+
+      const stamp = Date.now();
+      return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-${stamp}.jpg`, {
+        type: 'image/jpeg',
+        lastModified: stamp,
+      });
+    } finally {
+      // Cierra el bitmap en todos los caminos (incluido un error de
+      // `drawAndEncode`): un ImageBitmap sin cerrar retiene su decodificacion
+      // en memoria hasta que el colector lo recoja.
       if ('close' in bitmap) bitmap.close();
-      return file;
     }
-
-    const scale = maxSize / Math.max(width, height);
-    const blob = await drawAndEncode(
-      bitmap,
-      Math.max(1, Math.round(width * scale)),
-      Math.max(1, Math.round(height * scale)),
-      quality,
-    );
-    if ('close' in bitmap) bitmap.close();
-
-    if (blob.size >= file.size * WORTH_IT_RATIO) return file;
-
-    const stamp = Date.now();
-    return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-${stamp}.jpg`, {
-      type: 'image/jpeg',
-      lastModified: stamp,
-    });
   } catch {
     return file;
   }
@@ -155,16 +158,25 @@ export async function uploadParallel<TItem, TResult>(
 ): Promise<TResult[]> {
   const results: TResult[] = new Array(items.length);
   let cursor = 0;
+  // Tras el primer fallo ya no se reclutan items nuevos: la promesa global
+  // rechaza y seguir subiendo solo generaria duplicados en el reintento.
+  let failed = false;
 
   async function worker(): Promise<void> {
     for (;;) {
       const index = cursor++;
-      if (index >= items.length) return;
-      results[index] = await upload(items[index]!);
+      if (index >= items.length || failed) return;
+      try {
+        results[index] = await upload(items[index]!);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   }
 
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () => worker());
+  const size = Math.max(1, Math.floor(limit));
+  const workers = Array.from({ length: Math.min(size, items.length) }, () => worker());
   await Promise.all(workers);
   return results;
 }

@@ -169,9 +169,30 @@ export const useAuthStore = defineStore('auth', () => {
       const { data } = await requireSupabase().auth.getSession();
       session.value = data.session ?? null;
       await loadProfile();
+
+      // Solo el staff activo opera la plataforma: un perfil sin rol operativo,
+      // sin fila en `users` o con la cuenta deshabilitada no debe quedar con
+      // sesion iniciada (aunque Supabase Auth haya aceptado la contraseña).
+      const p = profile.value;
+      if (!session.value || !p) {
+        await signOut();
+        error.value = 'No pudimos cargar tu perfil. Intenta de nuevo.';
+        return false;
+      }
+      if (!STAFF_ROLES.includes(p.role)) {
+        await signOut();
+        error.value = 'Tu cuenta no tiene funciones asignadas en la plataforma.';
+        return false;
+      }
+      if (p.status !== 'ACTIVE') {
+        await signOut();
+        error.value = 'Tu cuenta esta deshabilitada. Contacta al administrador.';
+        return false;
+      }
+
       // Tras `signOut()` el ticker de refresco queda detenido; hay que
       // reactivarlo o la sesion nueva no se renueva sola.
-      if (session.value) await requireSupabase().auth.startAutoRefresh();
+      await requireSupabase().auth.startAutoRefresh();
       return true;
     } finally {
       loading.value = false;
@@ -239,8 +260,9 @@ export const useAuthStore = defineStore('auth', () => {
       if (isLiveMode) {
         const client = requireSupabase();
         // Sin esto, el ticker de refresco puede reescribir el token en
-        // `localStorage` mientras la revocacion sigue en vuelo.
-        void client.auth.stopAutoRefresh().catch(() => undefined);
+        // `localStorage` mientras la revocacion sigue en vuelo. Se espera a
+        // que pare antes de revocar para que la orden de limpieza sea clara.
+        await client.auth.stopAutoRefresh().catch(() => undefined);
         const revoke = client.auth.signOut({ scope: 'global' }).catch(() => undefined);
         void Promise.race([
           revoke,

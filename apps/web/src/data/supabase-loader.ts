@@ -98,6 +98,10 @@ async function selectAll<R>(
   let from = 0;
   for (;;) {
     let query = client.from(table).select(select) as unknown as QueryBuilder;
+    // Orden estable obligatorio: sin `order`, PostgREST no garantiza el mismo
+    // orden entre paginas y una tabla mayor a PAGE_SIZE (1000) puede duplicar
+    // o perder filas entre rangos.
+    query = query.order('id', { ascending: true });
     if (refine) query = refine(query);
     query = query.range(from, from + PAGE_SIZE - 1);
     const { data, error } = await (query as unknown as Promise<{

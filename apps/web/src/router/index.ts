@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
-import { useAuthStore } from '@/stores/auth';
+import { STAFF_ROLES, useAuthStore } from '@/stores/auth';
 
 /**
  * Rutas de la app.
@@ -111,6 +111,17 @@ router.beforeEach(async (to) => {
 
   if (!auth.isAuthenticated) {
     return { path: '/login', query: { redirect: to.fullPath } };
+  }
+
+  // Defensa en profundidad ademas del chequeo en `signIn`: una sesion ya
+  // existente (restaurada de una version anterior, o perfil deshabilitado
+  // despues del login) no accede al panel. `profile === null` durante un
+  // fallo transitorio de red no cierra sesion para no perder el trabajo.
+  const profile = auth.profile;
+  if (profile && (!STAFF_ROLES.includes(profile.role) || profile.status !== 'ACTIVE')) {
+    await auth.signOut();
+    auth.error = 'Tu cuenta esta deshabilitada o no tiene funciones asignadas.';
+    return { path: '/login' };
   }
 
   // Las rutas del panel administrativo son solo para ADMIN.
