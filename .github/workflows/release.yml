@@ -18,7 +18,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # La version de `app_releases` solo se publica despues de comprobar que la
+  # web compila: antes se publicaba primero y un commit rojo dejaba la version
+  # marcada como "actualizable" sin deploy que la respaldara.
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Verificar que la web compila
+        run: |
+          npm run build:shared
+          npm run build -w @valetparking/web
+
   publish-web:
+    needs: build-web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

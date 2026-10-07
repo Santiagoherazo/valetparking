@@ -69,12 +69,10 @@ for (const total of [0, 1, 7, 16]) {
 /* ---------------------- 4. un fallo se propaga ----------------------- */
 
 console.log('\n4. Un fallo se propaga (no se avisa "guardado" en falso)');
-let uploaded = 0;
 const boom = new Error('sin conexion a mitad');
 let caught: unknown = null;
 try {
   await uploadParallel(['a', 'b', 'c', 'd', 'e', 'f'], 3, async (f) => {
-    uploaded += 1;
     if (f === 'c') throw boom;
     await tick();
     return f;

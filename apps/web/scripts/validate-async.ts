@@ -170,7 +170,7 @@ check('isRefreshing se apago tras el fallo', !store.isRefreshing);
 
 console.log('\n6. Una escritura con useOpsAction ve lo que acaba de guardar');
 // El polling sale con los datos viejo, todavia en vuelo.
-const pollBefore = store.reload();
+void store.reload();
 // El usuario guarda mientras el polling sigue en el aire.
 const { useOpsAction } = await import('../src/composables/useOpsAction');
 const action = useOpsAction();
