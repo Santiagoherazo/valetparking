@@ -68,7 +68,7 @@ const KIND_LABEL: Record<string, string> = {
           </span>
           <button type="button" class="lightbox__x" @click="current = null">×</button>
         </header>
-        <!-- El visor si necesita la foto entera: aqui si se carga sin recortar. -->
+        <!-- El visor si necesita la foto entera: aquí si se carga sin recortar. -->
         <img
           v-if="current.mediaType === 'PHOTO'"
           :src="current.url"

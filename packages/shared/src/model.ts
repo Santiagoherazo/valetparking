@@ -1,5 +1,5 @@
 /**
- * Metadata del modelo de datos: las 18 tablas de la seccion 3 del documento.
+ * Metadata del modelo de datos: las 18 tablas de la sección 3 del documento.
  *
  * `state` distingue tablas existentes que el documento propone ajustar
  * (AJUSTADA) de las 7 tablas nuevas (NUEVA).
@@ -15,7 +15,7 @@ export interface TableMeta {
   readonly columns: readonly string[];
   /** Restricciones declaradas en el documento. */
   readonly constraints: readonly string[];
-  /** Indices sugeridos en la seccion 5. */
+  /** Indices sugeridos en la sección 5. */
   readonly indexes: readonly string[];
 }
 
@@ -31,7 +31,7 @@ export const TABLES = {
   branches: {
     name: 'branches',
     state: 'NUEVA',
-    purpose: 'Sedes / parqueaderos. Habilita KPIs por sede y operacion multi-sucursal.',
+    purpose: 'Sedes / parqueaderos. Habilita KPIs por sede y operación multi-sucursal.',
     columns: [
       'id',
       'code',
@@ -74,7 +74,7 @@ export const TABLES = {
   vehicles: {
     name: 'vehicles',
     state: 'AJUSTADA',
-    purpose: 'Vehiculos de los clientes.',
+    purpose: 'Vehículos de los clientes.',
     columns: [
       'id',
       'user_id',
@@ -114,7 +114,7 @@ export const TABLES = {
   service_rates: {
     name: 'service_rates',
     state: 'NUEVA',
-    purpose: 'Tarifas por vehiculo/vigencia. Evita sobrescribir services.price.',
+    purpose: 'Tarifas por vehículo/vigencia. Evita sobrescribir services.price.',
     columns: [
       'id',
       'service_id',
@@ -150,7 +150,7 @@ export const TABLES = {
   orders: {
     name: 'orders',
     state: 'AJUSTADA',
-    purpose: 'Operacion comercial completa del cliente.',
+    purpose: 'Operación comercial completa del cliente.',
     columns: [
       'id',
       'order_number',
@@ -189,7 +189,7 @@ export const TABLES = {
   order_items: {
     name: 'order_items',
     state: 'AJUSTADA',
-    purpose: 'Servicios contratados dentro de una orden. Conserva precio historico.',
+    purpose: 'Servicios contratados dentro de una orden. Conserva precio histórico.',
     columns: [
       'id',
       'order_id',
@@ -226,7 +226,7 @@ export const TABLES = {
   parking_operations: {
     name: 'parking_operations',
     state: 'AJUSTADA',
-    purpose: 'Operacion fisica de parqueo (entrada, permanencia, salida).',
+    purpose: 'Operación fisica de parqueo (entrada, permanencia, salida).',
     columns: [
       'id',
       'order_item_id',
@@ -254,7 +254,7 @@ export const TABLES = {
   service_assignments: {
     name: 'service_assignments',
     state: 'AJUSTADA',
-    purpose: 'Asignacion de un servicio a un empleado. Un order_item puede tener varias.',
+    purpose: 'Asignación de un servicio a un empleado. Un order_item puede tener varias.',
     columns: [
       'id',
       'order_item_id',
@@ -278,7 +278,7 @@ export const TABLES = {
   vehicle_inspections: {
     name: 'vehicle_inspections',
     state: 'AJUSTADA',
-    purpose: 'Inspeccion fisica al recibir y entregar el vehiculo.',
+    purpose: 'Inspección fisica al recibir y entregar el vehículo.',
     columns: [
       'id',
       'order_id',
@@ -298,7 +298,7 @@ export const TABLES = {
   vehicle_inspection_photos: {
     name: 'vehicle_inspection_photos',
     state: 'AJUSTADA',
-    purpose: 'Evidencia fotografica de cada inspeccion.',
+    purpose: 'Evidencia fotografica de cada inspección.',
     columns: ['id', 'inspection_id', 'photo_type', 'photo_url', 'created_at'],
     constraints: [],
     indexes: ['vehicle_inspection_photos(inspection_id)'],
@@ -306,7 +306,7 @@ export const TABLES = {
   damage_claims: {
     name: 'damage_claims',
     state: 'NUEVA',
-    purpose: 'Reclamos por danos. Permite medir costo de siniestralidad.',
+    purpose: 'Reclamos por daños. Permite medir costo de siniestralidad.',
     columns: [
       'id',
       'order_id',
@@ -361,7 +361,7 @@ export const NEW_TABLES = TABLE_NAMES.filter((t) => TABLES[t].state === 'NUEVA')
 export const ADJUSTED_TABLES = TABLE_NAMES.filter((t) => TABLES[t].state === 'AJUSTADA');
 
 /* -------------------------------------------------------------------------- */
-/* Relaciones (seccion 3.2)                                                    */
+/* Relaciones (sección 3.2)                                                    */
 /* -------------------------------------------------------------------------- */
 
 export interface RelationMeta {
@@ -374,21 +374,21 @@ export interface RelationMeta {
 export const RELATIONS = [
   { from: 'roles', to: 'users', cardinality: '1:N', description: 'Un rol lo tienen muchos usuarios' },
   { from: 'branches', to: 'parking_spaces', cardinality: '1:N', description: 'Una sede tiene muchos espacios' },
-  { from: 'branches', to: 'orders', cardinality: '1:N', description: 'Una sede atiende muchas ordenes' },
-  { from: 'users', to: 'vehicles', cardinality: '1:N', description: 'Un cliente registra varios vehiculos' },
-  { from: 'users', to: 'orders', cardinality: '1:N', description: 'Un cliente genera muchas ordenes' },
-  { from: 'vehicles', to: 'orders', cardinality: '1:N', description: 'Un vehiculo aparece en muchas ordenes' },
-  { from: 'coupons', to: 'orders', cardinality: '1:N', description: 'Un cupon se aplica en varias ordenes' },
+  { from: 'branches', to: 'orders', cardinality: '1:N', description: 'Una sede atiende muchas órdenes' },
+  { from: 'users', to: 'vehicles', cardinality: '1:N', description: 'Un cliente registra varios vehículos' },
+  { from: 'users', to: 'orders', cardinality: '1:N', description: 'Un cliente genera muchas órdenes' },
+  { from: 'vehicles', to: 'orders', cardinality: '1:N', description: 'Un vehículo aparece en muchas órdenes' },
+  { from: 'coupons', to: 'orders', cardinality: '1:N', description: 'Un cupon se aplica en varias órdenes' },
   { from: 'orders', to: 'order_items', cardinality: '1:N', description: 'Una orden contiene varios servicios' },
   { from: 'services', to: 'order_items', cardinality: '1:N', description: 'Un servicio se contrata muchas veces' },
-  { from: 'services', to: 'service_rates', cardinality: '1:N', description: 'Un servicio tiene historico de tarifas' },
+  { from: 'services', to: 'service_rates', cardinality: '1:N', description: 'Un servicio tiene histórico de tarifas' },
   { from: 'orders', to: 'order_status_history', cardinality: '1:N', description: 'Cada cambio de estado queda registrado' },
   { from: 'orders', to: 'payments', cardinality: '1:N', description: 'Una orden puede tener varios pagos' },
   { from: 'orders', to: 'vehicle_inspections', cardinality: '1:N', description: 'Normalmente 2 por orden: ENTRY y EXIT' },
-  { from: 'vehicles', to: 'vehicle_inspections', cardinality: '1:N', description: 'Historial de inspecciones de un vehiculo' },
-  { from: 'vehicle_inspections', to: 'vehicle_inspection_photos', cardinality: '1:N', description: 'Cada inspeccion tiene varias fotos' },
+  { from: 'vehicles', to: 'vehicle_inspections', cardinality: '1:N', description: 'Historial de inspecciones de un vehículo' },
+  { from: 'vehicle_inspections', to: 'vehicle_inspection_photos', cardinality: '1:N', description: 'Cada inspección tiene varias fotos' },
   { from: 'orders', to: 'damage_claims', cardinality: '1:N', description: 'Una orden puede generar reclamos' },
-  { from: 'orders', to: 'ratings', cardinality: '1:1', description: 'Una calificacion por orden' },
+  { from: 'orders', to: 'ratings', cardinality: '1:1', description: 'Una calificación por orden' },
   { from: 'order_items', to: 'parking_operations', cardinality: '1:1', description: 'Solo los items de tipo PARKING' },
   { from: 'parking_spaces', to: 'parking_operations', cardinality: '1:N', description: 'Un espacio se usa muchas veces' },
   { from: 'order_items', to: 'service_assignments', cardinality: '1:N', description: 'Un item puede tener varios empleados' },

@@ -39,7 +39,7 @@ if (firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
     const messaging = getMessaging(app);
     onBackgroundMessage(messaging, (payload) => {
       const data = payload.data ?? {};
-      const title = payload.notification?.title ?? data.title ?? 'Cars Parking';
+      const title = payload.notification?.title ?? data.title ?? 'ValetParking';
       const body = payload.notification?.body ?? data.body ?? '';
       self.registration.showNotification(title, {
         body,

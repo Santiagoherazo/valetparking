@@ -168,7 +168,7 @@ async function isPrivilegedCaller(admin: SupabaseClient, req: Request): Promise<
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return json({ error: 'Metodo no permitido' }, 405);
+  if (req.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
 
   try {
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {

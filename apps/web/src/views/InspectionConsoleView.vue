@@ -107,11 +107,11 @@ async function viewSignature(orderId: string): Promise<void> {
       :level="1"
       icon="shield"
       title="Consola de inspecciones"
-      hint="Verificacion del vehiculo al recibirlo y al entregarlo."
+      hint="Verificación del vehículo al recibirlo y al entregarlo."
     >
       <div class="stats">
         <StatTile
-          label="Sin inspeccion de entrada"
+          label="Sin inspección de entrada"
           :value="
             openOrders.filter(
               (o) =>
@@ -123,21 +123,21 @@ async function viewSignature(orderId: string): Promise<void> {
           "
           icon="inbox"
           tone="warn"
-          hint="Ordenes en PENDING"
+          hint="Órdenes en PENDING"
         />
         <StatTile
           label="Registradas"
           :value="inspections.length"
           icon="clipboard-check"
           tone="neutral"
-          hint="Ultimas inspecciones"
+          hint="Últimas inspecciones"
         />
         <StatTile
-          label="Con danos"
+          label="Con daños"
           :value="inspections.filter((i) => i.hasDamage).length"
           icon="warning"
           :tone="inspections.filter((i) => i.hasDamage).length ? 'bad' : 'neutral'"
-          hint="Reportan danos"
+          hint="Reportan daños"
         />
         <StatTile
           label="Firmadas"
@@ -165,7 +165,7 @@ async function viewSignature(orderId: string): Promise<void> {
       {{ notice }}
     </p>
 
-    <Card icon="shield" title="Registrar inspeccion" hint="Una por tipo y orden">
+    <Card icon="shield" title="Registrar inspección" hint="Una por tipo y orden">
       <form class="form" novalidate @submit.prevent="submit">
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderId') }">
@@ -196,7 +196,7 @@ async function viewSignature(orderId: string): Promise<void> {
           <label class="check">
             <input v-model="form.hasDamage" type="checkbox" />
             <Icon name="warning" :size="14" />
-            Tiene danos
+            Tiene daños
           </label>
           <label class="check">
             <input v-model="form.customerSigned" type="checkbox" />
@@ -213,7 +213,7 @@ async function viewSignature(orderId: string): Promise<void> {
           :loading="busy"
           :disabled="!live"
         >
-          {{ busy ? 'Guardando...' : 'Registrar inspeccion' }}
+          {{ busy ? 'Guardando...' : 'Registrar inspección' }}
         </UiButton>
       </form>
     </Card>
@@ -247,7 +247,7 @@ async function viewSignature(orderId: string): Promise<void> {
           <div class="insp__flags">
             <span class="flag" :class="i.hasDamage ? 'flag--bad' : 'flag--good'">
               <Icon :name="i.hasDamage ? 'warning' : 'circle-check'" :size="12" />
-              {{ i.hasDamage ? 'Con danos' : 'Sin danos' }}
+              {{ i.hasDamage ? 'Con daños' : 'Sin daños' }}
             </span>
             <span class="flag" :class="i.customerSigned ? 'flag--good' : 'flag--muted'">
               <Icon :name="i.customerSigned ? 'signature' : 'circle-x'" :size="12" />
@@ -271,7 +271,7 @@ async function viewSignature(orderId: string): Promise<void> {
       <EmptyState
         v-else
         title="Sin inspecciones."
-        hint="Registra la ENTRY de una orden para dejar constancia del estado del vehiculo."
+        hint="Registra la ENTRY de una orden para dejar constancia del estado del vehículo."
         icon="shield"
         tone="info"
       >
@@ -282,7 +282,7 @@ async function viewSignature(orderId: string): Promise<void> {
           :disabled="busy || !live"
           @click="submit"
         >
-          Registrar inspeccion
+          Registrar inspección
         </UiButton>
       </EmptyState>
     </Card>

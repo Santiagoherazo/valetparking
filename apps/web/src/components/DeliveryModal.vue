@@ -49,7 +49,7 @@ const props = withDefaults(
     staff?: { id: string; label: string }[];
   }>(),
   {
-    title: 'Entregar vehiculo',
+    title: 'Entregar vehículo',
     subtitle: 'Cobra el saldo y deja la evidencia de la entrega.',
     orderId: null,
     meId: null,
@@ -267,7 +267,7 @@ function confirm(): void {
       </template>
 
       <template v-if="registeredMedia.length">
-        <h4 class="subhead">Evidencia registrada del vehiculo</h4>
+        <h4 class="subhead">Evidencia registrada del vehículo</h4>
         <p class="hint">Revisa fotos y videos del ingreso antes de entregar.</p>
         <MediaGallery :items="registeredMedia" />
       </template>
@@ -320,7 +320,7 @@ function confirm(): void {
             v-model="incidentNote"
             class="input"
             type="text"
-            placeholder="Rayon, golpe, espejo, novedad reportada por el cliente..."
+            placeholder="Rayón, golpe, espejo, novedad reportada por el cliente..."
           />
         </label>
         <div class="capture-row">
@@ -358,7 +358,7 @@ function confirm(): void {
             <img v-else :src="item.previewUrl" class="thumb" alt="Novedad" />
           </div>
         </div>
-        <p class="hint">La novedad queda en el historial del vehiculo; el cobro se arregla con el dueno.</p>
+        <p class="hint">La novedad queda en el historial del vehículo; el cobro se arregla con el dueno.</p>
       </template>
 
       <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>

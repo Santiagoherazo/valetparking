@@ -49,7 +49,7 @@ const ADMIN_NAV: NavGroup[] = [
     section: 'Tableros',
     items: [
       { to: '/', label: 'Resumen', icon: 'dashboard' },
-      { to: '/operacion', label: 'Operacion en vivo', icon: 'activity' },
+      { to: '/operacion', label: 'Operación en vivo', icon: 'activity' },
       { to: '/ordenes', label: 'Ordenes', icon: 'clipboard' },
       { to: '/espacios', label: 'Espacios', icon: 'parking' },
       { to: '/kpis', label: 'KPIs', icon: 'gauge' },
@@ -79,7 +79,7 @@ const ROLE_NAV: Record<string, NavGroup[]> = {
   BANCO: [
     {
       section: 'Mi trabajo',
-      items: [{ to: '/', label: 'Recepcion de vehiculo', icon: 'landmark', primary: true }],
+      items: [{ to: '/', label: 'Recepción de vehículo', icon: 'landmark', primary: true }],
     },
   ],
 };
@@ -105,7 +105,7 @@ const nav = computed<NavGroup[]>(() => {
     return [
       {
         section: 'Banco',
-        items: [{ to: '/', label: myStation.value || 'Mi estacion', icon: 'landmark', primary: true }],
+        items: [{ to: '/', label: myStation.value || 'Mi estación', icon: 'landmark', primary: true }],
       },
     ];
   }
@@ -222,10 +222,10 @@ function logout(): Promise<unknown> {
   <div v-else class="shell" :class="{ 'shell--collapsed': collapsed }">
     <aside class="side" :class="{ 'side--open': mobileNavOpen }">
       <div class="side__brand">
-        <img class="side__mark" :src="logo" alt="Cars Parking" />
+        <img class="side__mark" :src="logo" alt="ValetParking" />
         <div v-if="!collapsed" class="side__brandtext">
           <p class="side__name">ValetParking</p>
-          <p class="side__sub">Panel de operacion</p>
+          <p class="side__sub">Panel de operación</p>
         </div>
         <button
           type="button"
@@ -276,7 +276,7 @@ function logout(): Promise<unknown> {
           >
             <span class="user__avatar">{{ initials }}</span>
             <span v-if="!collapsed" class="user__meta">
-              <span class="user__name">{{ auth.displayName || 'Sesion' }}</span>
+              <span class="user__name">{{ auth.displayName || 'Sesión' }}</span>
               <span class="user__role">{{ roleLabel }}</span>
             </span>
             <Icon v-if="!collapsed" name="chevron-down" :size="14" class="user__caret" />
@@ -294,13 +294,13 @@ function logout(): Promise<unknown> {
               :loading="loggingOut"
               @click="logout"
             >
-              {{ loggingOut ? 'Cerrando...' : 'Cerrar sesion' }}
+              {{ loggingOut ? 'Cerrando...' : 'Cerrar sesión' }}
             </UiButton>
           </div>
         </div>
 
         <div v-else-if="!collapsed" class="who">
-          <p class="who__name">{{ auth.displayName || 'Sesion' }}</p>
+          <p class="who__name">{{ auth.displayName || 'Sesión' }}</p>
           <p class="who__role">{{ roleLabel }}</p>
         </div>
       </div>
@@ -327,7 +327,7 @@ function logout(): Promise<unknown> {
           <span class="topbar__pill">{{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
           <span class="topbar__meta">{{ store.rangeLabel }}</span>
           <span class="topbar__dot" />
-          <span class="topbar__meta">{{ store.totals.orders }} ordenes</span>
+          <span class="topbar__meta">{{ store.totals.orders }} órdenes</span>
           <span class="topbar__dot" />
           <span class="topbar__meta">
             {{ store.totals.occupied }}/{{ store.totals.spaces }} espacios
@@ -338,7 +338,7 @@ function logout(): Promise<unknown> {
             <Icon :name="roleIcon" :size="13" />
             {{ roleLabel }}
           </span>
-          <span class="topbar__meta">estacion de trabajo</span>
+          <span class="topbar__meta">estación de trabajo</span>
         </p>
       </header>
 

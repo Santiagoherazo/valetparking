@@ -23,8 +23,8 @@ const props = withDefaults(
     receivers?: ReceiverOption[];
   }>(),
   {
-    title: 'Recibir vehiculo',
-    subtitle: 'Firma del cliente para confirmar la recepcion.',
+    title: 'Recibir vehículo',
+    subtitle: 'Firma del cliente para confirmar la recepción.',
     meId: null,
     meLabel: 'Yo',
     receivers: () => [],
@@ -182,7 +182,7 @@ function confirm(): void {
 
       <footer class="modal__foot">
         <button type="button" class="btn" @click="emit('cancel')">Cancelar</button>
-        <button type="button" class="btn btn--primary" @click="confirm">Confirmar recepcion</button>
+        <button type="button" class="btn btn--primary" @click="confirm">Confirmar recepción</button>
       </footer>
     </div>
   </div>

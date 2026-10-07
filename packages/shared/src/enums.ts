@@ -4,7 +4,7 @@
  * Fuente: "Parking_Modelo_Datos_y_KPIs" v1.0, secciones 3.1 (diccionario de datos)
  * y 3.4 (estados y transiciones).
  *
- * Los nombres de dominio van en ingles / snake_case segun el hallazgo #1 del
+ * Los nombres de dominio van en ingles / snake_case según el hallazgo #1 del
  * documento ("unificar todo en ingles, snake_case y plural").
  */
 
@@ -65,7 +65,7 @@ export const PARKING_OPERATION_STATUSES = [
 ] as const;
 export type ParkingOperationStatus = (typeof PARKING_OPERATION_STATUSES)[number];
 
-/** Estados considered "activos" para la regla de ocupacion de un espacio. */
+/** Estados considered "activos" para la regla de ocupación de un espacio. */
 export const ACTIVE_PARKING_OPERATION_STATUSES: readonly ParkingOperationStatus[] = [
   'RECEIVED',
   'PARKED',
@@ -101,7 +101,7 @@ export const PHOTO_TYPES = [
 ] as const;
 export type PhotoType = (typeof PHOTO_TYPES)[number];
 
-/** Las 6 fotos requeridas para que una inspeccion se considere completa (KPI I02). */
+/** Las 6 fotos requeridas para que una inspección se considere completa (KPI I02). */
 export const REQUIRED_PHOTO_TYPES: readonly PhotoType[] = [
   'FRONT',
   'BACK',
@@ -130,7 +130,7 @@ export const DAMAGE_CLAIM_STATUSES = [
 export type DamageClaimStatus = (typeof DAMAGE_CLAIM_STATUSES)[number];
 
 /* -------------------------------------------------------------------------- */
-/* Transiciones de estado (seccion 3.4)                                        */
+/* Transiciones de estado (sección 3.4)                                        */
 /* -------------------------------------------------------------------------- */
 
 export const ORDER_STATUS_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
@@ -189,7 +189,7 @@ export const DAMAGE_CLAIM_STATUS_TRANSITIONS: Readonly<
   PAID: [],
 };
 
-/** Indica si `to` es una transicion valida desde `from`. */
+/** Indica si `to` es una transición válida desde `from`. */
 export function canTransition<S extends string>(
   transitions: Readonly<Record<S, readonly S[]>>,
   from: S,

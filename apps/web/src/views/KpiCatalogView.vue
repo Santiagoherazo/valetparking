@@ -105,7 +105,7 @@ function formatted(value: number | null, unit: string): string {
             v-model="search"
             class="search__input"
             type="search"
-            placeholder="Buscar por nombre, formula, tabla o id"
+            placeholder="Buscar por nombre, fórmula, tabla o ID"
             aria-label="Buscar indicadores"
           />
         </div>
@@ -147,8 +147,8 @@ function formatted(value: number | null, unit: string): string {
 
     <EmptyState
       v-if="rows.length === 0"
-      title="Ningun indicador coincide con la busqueda"
-      hint="Ajusta los filtros o el termino de busqueda"
+      title="Ningún indicador coincide con la búsqueda"
+      hint="Ajusta los filtros o el término de búsqueda"
       icon="search"
       tone="neutral"
     />
@@ -183,8 +183,8 @@ function formatted(value: number | null, unit: string): string {
             <tr>
               <th>Id</th>
               <th>Indicador</th>
-              <th>Categoria</th>
-              <th>Formula</th>
+              <th>Categoría</th>
+              <th>Fórmula</th>
               <th>Fuentes</th>
               <th>Frecuencia</th>
               <th class="num">Valor</th>

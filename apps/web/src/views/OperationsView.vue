@@ -134,7 +134,7 @@ const customerName = (userId: string): string => {
 <template>
   <section class="stack">
     <!-- 1) KPIs cabecera -->
-    <Card :level="1" title="Operacion en vivo" icon="activity" hint="Estado operativo en tiempo real">
+    <Card :level="1" title="Operación en vivo" icon="activity" hint="Estado operativo en tiempo real">
       <div class="grid kpi-grid">
         <KpiCard
           v-for="item in live"
@@ -147,14 +147,14 @@ const customerName = (userId: string): string => {
       </div>
     </Card>
 
-    <!-- 2) Estado de operacion -->
-    <Card :level="2" title="Estado de operacion" icon="gauge" hint="Ocupacion y pipeline">
+    <!-- 2) Estado de operación -->
+    <Card :level="2" title="Estado de operación" icon="gauge" hint="Ocupación y pipeline">
       <div class="grid grid-2">
-        <Card title="Ocupacion por tipo de espacio" :hint="store.activeBranch?.name ?? 'Ambas sedes'" icon="parking">
+        <Card title="Ocupación por tipo de espacio" :hint="store.activeBranch?.name ?? 'Ambas sedes'" icon="parking">
           <EChart :option="occupancyOption" height="220px" />
         </Card>
 
-        <Card title="Pipeline de entrega" :hint="openOperations.length + ' vehiculos dentro'" icon="arrow-right-left">
+        <Card title="Pipeline de entrega" :hint="openOperations.length + ' vehículos dentro'" icon="arrow-right-left">
           <EChart :option="pipelineOption" height="220px" />
         </Card>
       </div>
@@ -162,11 +162,11 @@ const customerName = (userId: string): string => {
 
     <!-- 3) Detalle -->
     <section :level="2" class="detail">
-      <Card title="Vehiculos dentro del parqueadero" :hint="openOperations.length + ' en sitio · ordenado por permanencia'" icon="car" flush>
+      <Card title="Vehículos dentro del parqueadero" :hint="openOperations.length + ' en sitio · ordenado por permanencia'" icon="car" flush>
         <EmptyState
           v-if="openOperations.length === 0"
           title="No hay operaciones abiertas"
-          hint="No hay vehiculos en el parqueadero en este momento"
+          hint="No hay vehículos en el parqueadero en este momento"
           icon="parking"
           tone="neutral"
           compact
@@ -176,7 +176,7 @@ const customerName = (userId: string): string => {
             <thead>
               <tr>
                 <th>Placa</th>
-                <th>Vehiculo</th>
+                <th>Vehículo</th>
                 <th>Sede</th>
                 <th>Espacio</th>
                 <th>Estado</th>
@@ -207,11 +207,11 @@ const customerName = (userId: string): string => {
         </div>
       </Card>
 
-      <Card title="Ordenes abiertas" :hint="count(openOrders.length) + ' sin cerrar'" icon="receipt" flush>
+      <Card title="Órdenes abiertas" :hint="count(openOrders.length) + ' sin cerrar'" icon="receipt" flush>
         <EmptyState
           v-if="openOrders.length === 0"
-          title="No hay ordenes abiertas"
-          hint="Todas las ordenes estan cerradas"
+          title="No hay órdenes abiertas"
+          hint="Todas las órdenes están cerradas"
           icon="check"
           tone="neutral"
           compact
@@ -220,7 +220,7 @@ const customerName = (userId: string): string => {
           <table class="table--dense">
             <thead>
               <tr>
-                <th>Numero</th>
+                <th>Número</th>
                 <th>Cliente</th>
                 <th>Sede</th>
                 <th>Estado</th>

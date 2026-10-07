@@ -37,7 +37,7 @@ function roleCodeOf(value: unknown): string | null {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return json({ error: 'Metodo no permitido' }, 405);
+  if (req.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
 
   try {
     const authHeader = req.headers.get('Authorization') ?? '';

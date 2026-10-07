@@ -178,7 +178,7 @@ function notificationFor(payload: {
   notification?: { title?: string; body?: string };
   data?: Record<string, string>;
 }): void {
-  const title = payload.notification?.title ?? payload.data?.title ?? 'Cars Parking';
+  const title = payload.notification?.title ?? payload.data?.title ?? 'ValetParking';
   const body = payload.notification?.body ?? payload.data?.body ?? '';
   const notice = new Notification(title, { body, icon: '/icon-192.png' });
   notice.onclick = () => {

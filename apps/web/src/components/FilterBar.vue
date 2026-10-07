@@ -50,7 +50,7 @@ function onTo(value: string): void {
     </div>
 
     <div class="filters__group">
-      <span class="filters__label">Periodo</span>
+      <span class="filters__label">Período</span>
       <div class="filters__segmented">
         <button
           v-for="preset in RANGE_PRESETS"

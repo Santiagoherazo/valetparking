@@ -14,7 +14,7 @@ const routes: RouteRecordRaw[] = [
     path: '/login',
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
-    meta: { title: 'Iniciar sesion', public: true },
+    meta: { title: 'Iniciar sesión', public: true },
   },
   {
     path: '/',
@@ -26,19 +26,19 @@ const routes: RouteRecordRaw[] = [
     path: '/operacion',
     name: 'operations',
     component: () => import('@/views/OperationsView.vue'),
-    meta: { title: 'Operacion en vivo', adminOnly: true },
+    meta: { title: 'Operación en vivo', adminOnly: true },
   },
   {
     path: '/ordenes',
     name: 'orders',
     component: () => import('@/views/OrdersView.vue'),
-    meta: { title: 'Ordenes', adminOnly: true },
+    meta: { title: 'Órdenes', adminOnly: true },
   },
   {
     path: '/kpis',
     name: 'kpis',
     component: () => import('@/views/KpiCatalogView.vue'),
-    meta: { title: 'Catalogo de KPIs', adminOnly: true },
+    meta: { title: 'Catálogo de KPIs', adminOnly: true },
   },
   {
     path: '/espacios',
@@ -50,7 +50,7 @@ const routes: RouteRecordRaw[] = [
     path: '/operar/ordenes',
     name: 'order-console',
     component: () => import('@/views/OrderConsoleView.vue'),
-    meta: { title: 'Operar ordenes', adminOnly: true },
+    meta: { title: 'Operar órdenes', adminOnly: true },
   },
   {
     path: '/operar/parqueo',
@@ -80,7 +80,7 @@ const routes: RouteRecordRaw[] = [
     path: '/admin',
     name: 'admin',
     component: () => import('@/views/AdminView.vue'),
-    meta: { title: 'Administracion', adminOnly: true },
+    meta: { title: 'Administración', adminOnly: true },
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
@@ -120,7 +120,7 @@ router.beforeEach(async (to) => {
   const profile = auth.profile;
   if (profile && (!STAFF_ROLES.includes(profile.role) || profile.status !== 'ACTIVE')) {
     await auth.signOut();
-    auth.error = 'Tu cuenta esta deshabilitada o no tiene funciones asignadas.';
+    auth.error = 'Tu cuenta está deshabilitada o no tiene funciones asignadas.';
     return { path: '/login' };
   }
 

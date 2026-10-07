@@ -186,7 +186,7 @@ export const useAuthStore = defineStore('auth', () => {
       }
       if (p.status !== 'ACTIVE') {
         await signOut();
-        error.value = 'Tu cuenta esta deshabilitada. Contacta al administrador.';
+        error.value = 'Tu cuenta está deshabilitada. Contacta al administrador.';
         return false;
       }
 

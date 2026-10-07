@@ -184,7 +184,7 @@ async function cancelOrder(id: string): Promise<void> {
   // Cancelar sin motivo dejaba el historial con un registro vacio.
   if (reason === null) return;
   if (!reason.trim()) {
-    reject('Escribe el motivo de la cancelacion.');
+    reject('Escribe el motivo de la cancelación.');
     return;
   }
   await run(() => setOrderStatus(id, 'CANCELLED', reason.trim()), 'Orden cancelada');
@@ -196,8 +196,8 @@ async function cancelOrder(id: string): Promise<void> {
     <Card
       :level="1"
       icon="clipboard-check"
-      title="Consola de ordenes"
-      hint="Alta de ordenes, arranque de servicios y cierre."
+      title="Consola de órdenes"
+      hint="Alta de órdenes, arranque de servicios y cierre."
     >
       <div class="stats">
         <StatTile
@@ -212,14 +212,14 @@ async function cancelOrder(id: string): Promise<void> {
           :value="recentOrders.filter((o) => o.status === 'IN_PROGRESS').length"
           icon="timer"
           tone="accent"
-          hint="Servicios en ejecucion"
+          hint="Servicios en ejecución"
         />
         <StatTile
           label="Listas para cerrar"
           :value="recentOrders.filter((o) => o.status === 'IN_PROGRESS' && canComplete(o)).length"
           icon="circle-check"
           tone="good"
-          hint="Servicios, pago e inspeccion EXIT"
+          hint="Servicios, pago e inspección EXIT"
         />
         <StatTile
           label="Cobrado en la cola"
@@ -268,10 +268,10 @@ async function cancelOrder(id: string): Promise<void> {
             </label>
 
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('vehicleId') }">
-              <span class="field__label">Vehiculo</span>
+              <span class="field__label">Vehículo</span>
               <select v-model="form.vehicleId" class="input" required :disabled="!form.userId">
                 <option value="" disabled>
-                  {{ form.userId ? 'Selecciona vehiculo' : 'Elige un cliente' }}
+                  {{ form.userId ? 'Selecciona vehículo' : 'Elige un cliente' }}
                 </option>
                 <option v-for="v in clientVehicles" :key="v.id" :value="v.id">
                   {{ v.plate }} · {{ v.brand }} {{ v.model }}
@@ -357,7 +357,7 @@ async function cancelOrder(id: string): Promise<void> {
         </form>
       </Card>
 
-      <Card icon="clipboard" title="Cola de ordenes" :hint="`${recentOrders.length} ordenes recientes`">
+      <Card icon="clipboard" title="Cola de órdenes" :hint="`${recentOrders.length} órdenes recientes`">
         <ul v-if="recentOrders.length" class="job-list">
           <li v-for="order in recentOrders" :key="order.id" class="job">
             <div class="job__top">
@@ -412,7 +412,7 @@ async function cancelOrder(id: string): Promise<void> {
 
             <p v-if="order.status === 'IN_PROGRESS' && !canComplete(order)" class="job__note">
               <Icon name="info" :size="13" />
-              Requiere servicios completados, pago total e inspeccion EXIT
+              Requiere servicios completados, pago total e inspección EXIT
             </p>
 
             <div class="job__actions">
@@ -437,7 +437,7 @@ async function cancelOrder(id: string): Promise<void> {
                 :title="
                   canComplete(order)
                     ? ''
-                    : 'Requiere servicios completados, pago total e inspeccion EXIT'
+                    : 'Requiere servicios completados, pago total e inspección EXIT'
                 "
                 @click="completeOrder(order.id)"
               >
@@ -453,14 +453,14 @@ async function cancelOrder(id: string): Promise<void> {
               >
                 Cancelar
               </UiButton>
-              <p v-else class="job__idle">Sin accion pendiente</p>
+              <p v-else class="job__idle">Sin acción pendiente</p>
             </div>
           </li>
         </ul>
 
         <EmptyState
           v-else
-          title="Sin ordenes todavia."
+          title="Sin órdenes todavía."
           hint="Registra la primera orden en el formulario para empezar a operarla."
           icon="inbox"
           tone="info"

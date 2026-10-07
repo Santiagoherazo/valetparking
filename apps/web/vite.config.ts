@@ -17,8 +17,8 @@ export default defineConfig({
       injectRegister: false,
       includeAssets: ['favicon-32.png', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Cars Parking — Operacion Valet',
-        short_name: 'Cars Parking',
+        name: 'ValetParking — Operacion Valet',
+        short_name: 'ValetParking',
         description: 'Operacion y tableros de Parking & Valet.',
         lang: 'es',
         theme_color: '#e1251b',

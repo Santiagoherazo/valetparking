@@ -75,7 +75,7 @@ const tooltip = computed(() => props.definition.formula);
       <span v-if="deltaPct !== null && deltaPct !== undefined" class="kpi__delta" :class="`kpi__delta--${tone}`">
         {{ delta(deltaPct) }}
       </span>
-      <span v-else class="kpi__delta kpi__delta--flat">sin comparacion</span>
+      <span v-else class="kpi__delta kpi__delta--flat">sin comparación</span>
     </footer>
   </article>
 </template>

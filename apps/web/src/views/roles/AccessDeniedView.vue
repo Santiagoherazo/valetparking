@@ -24,7 +24,7 @@ const auth = useAuthStore();
           Tu cuenta no tiene un rol operativo configurado. Pide al administrador que te asigne
           uno (VALET, BANCO o KEY).
         </p>
-        <p class="denied__who">{{ auth.displayName || 'Sesion' }} · {{ auth.role ?? 'sin rol' }}</p>
+        <p class="denied__who">{{ auth.displayName || 'Sesión' }} · {{ auth.role ?? 'sin rol' }}</p>
         <RouterLink to="/" class="denied__back">
           <UiButton variant="primary" icon="chevron-left">Volver al inicio</UiButton>
         </RouterLink>

@@ -174,14 +174,14 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
 <template>
   <section class="stack">
     <!-- 1) KPIs cabecera -->
-    <Card :level="1" title="Resumen ejecutivo" icon="dashboard" hint="Como va el negocio">
+    <Card :level="1" title="Resumen ejecutivo" icon="dashboard" hint="Cómo va el negocio">
       <div class="stat-tiles">
         <StatTile
           v-for="item in headline.slice(0, 5)"
           :key="item.id"
           :label="item.label"
           :value="item.value === null ? 'n/d' : count(item.value)"
-          :hint="item.deltaPct === null ? 'sin comparacion' : (item.deltaPct > 0 ? '+' : '') + item.deltaPct + '% vs periodo anterior'"
+          :hint="item.deltaPct === null ? 'sin comparación' : (item.deltaPct > 0 ? '+' : '') + item.deltaPct + '% vs período anterior'"
           :tone="item.deltaPct === null ? 'neutral' : (item.higherIsBetter ? (item.deltaPct >= 0 ? 'good' : 'bad') : (item.deltaPct <= 0 ? 'good' : 'bad'))"
         />
       </div>
@@ -200,22 +200,22 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
       />
     </div>
 
-    <!-- 2) Estado de operacion -->
-    <Card :level="2" title="Estado de operacion" icon="activity" hint="Estado actual del negocio">
+    <!-- 2) Estado de operación -->
+    <Card :level="2" title="Estado de operación" icon="activity" hint="Estado actual del negocio">
       <div class="grid grid-2">
-        <Card title="Ingreso neto por dia" hint="Cobrado menos reembolsos" icon="dollar">
+        <Card title="Ingreso neto por día" hint="Cobrado menos reembolsos" icon="dollar">
           <EChart :option="revenueOption" height="240px" />
         </Card>
 
-        <Card title="Ordenes por dia" hint="Creadas en el periodo" icon="receipt">
+        <Card title="Órdenes por día" hint="Creadas en el período" icon="receipt">
           <EChart :option="ordersByDayOption" height="240px" />
         </Card>
 
-        <Card title="Estado de las ordenes" :hint="count(statusBreakdown.reduce((a, b) => a + b.value, 0)) + ' en total'" icon="circle-alert">
+        <Card title="Estado de las órdenes" :hint="count(statusBreakdown.reduce((a, b) => a + b.value, 0)) + ' en total'" icon="circle-alert">
           <EChart :option="statusOption" height="240px" />
         </Card>
 
-        <Card title="Llegadas por hora" hint="Picos de manana y tarde" icon="clock">
+        <Card title="Llegadas por hora" hint="Picos de mañana y tarde" icon="clock">
           <EChart :option="hourOption" height="240px" />
         </Card>
       </div>
@@ -228,7 +228,7 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
           <EChart :option="serviceOption" height="240px" />
         </Card>
 
-        <Card title="Ordenes por dia de la semana" :hint="store.rangeLabel" icon="calendar">
+        <Card title="Órdenes por día de la semana" :hint="store.rangeLabel" icon="calendar">
           <EChart :option="weekdayOption" height="240px" />
         </Card>
       </div>

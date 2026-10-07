@@ -91,11 +91,11 @@ async function refund(id: string, amount: number): Promise<void> {
       :level="1"
       icon="circle-dollar"
       title="Consola de pagos"
-      hint="Cobro de ordenes abiertas y reembolsos."
+      hint="Cobro de órdenes abiertas y reembolsos."
     >
       <div class="stats">
         <StatTile
-          label="Ordenes con saldo"
+          label="Órdenes con saldo"
           :value="openOrders.filter((o) => o.total - approvedPaid(o.id) > 0).length"
           icon="receipt"
           tone="warn"
@@ -126,7 +126,7 @@ async function refund(id: string, amount: number): Promise<void> {
           :value="payments.length"
           icon="activity"
           tone="neutral"
-          hint="Ultimos registrados"
+          hint="Últimos registrados"
         />
       </div>
       <template #actions>
@@ -164,7 +164,7 @@ async function refund(id: string, amount: number): Promise<void> {
             <input v-model.number="form.amount" class="input" type="number" min="0" step="100" />
           </label>
           <label class="field">
-            <span class="field__label">Metodo</span>
+            <span class="field__label">Método</span>
             <select v-model="form.method" class="input">
               <option v-for="m in METHODS" :key="m" :value="m">{{ m }}</option>
             </select>
@@ -194,13 +194,13 @@ async function refund(id: string, amount: number): Promise<void> {
             <tr>
               <th>Referencia</th>
               <th>Orden</th>
-              <th>Metodo</th>
+              <th>Método</th>
               <th class="num">Monto</th>
               <th class="num">Propina</th>
               <th class="num">Reembolsado</th>
               <th>Estado</th>
               <th>Pagado</th>
-              <th>Accion</th>
+              <th>Acción</th>
             </tr>
           </thead>
           <tbody>
@@ -226,7 +226,7 @@ async function refund(id: string, amount: number): Promise<void> {
                 >
                   Reembolsar
                 </UiButton>
-                <span v-else class="idle">Sin accion</span>
+                <span v-else class="idle">Sin acción</span>
               </td>
             </tr>
           </tbody>

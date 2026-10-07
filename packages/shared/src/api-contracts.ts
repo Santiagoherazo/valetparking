@@ -1,8 +1,8 @@
 /**
  * Contratos de API compartidos entre el backend NestJS y el frontend Vue.
  *
- * Las formas de request/response viven aqui para que ambos extremos compilen
- * contra la misma definicion y no se desincronicen.
+ * Las formas de request/response viven aquí para que ambos extremos compilen
+ * contra la misma definición y no se desincronicen.
  */
 
 import type {
@@ -138,7 +138,7 @@ export interface CouponDto {
   isActive: boolean;
 }
 
-/* --------------------------------- Ordenes -------------------------------- */
+/* --------------------------------- Órdenes -------------------------------- */
 
 export interface OrderSummaryDto {
   id: string;
@@ -351,7 +351,7 @@ export interface CreateInspectionPhotoBody {
   photoUrl: string;
 }
 
-/* -------------------------------- Vehiculos -------------------------------- */
+/* -------------------------------- Vehículos -------------------------------- */
 
 export interface VehicleDto {
   id: string;

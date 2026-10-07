@@ -103,15 +103,15 @@ async function submit(): Promise<void> {
   <div class="auth">
     <div class="auth__layout">
       <section class="auth__brand-panel">
-        <img class="auth__mark" :src="logo" alt="Cars Parking" />
+        <img class="auth__mark" :src="logo" alt="ValetParking" />
         <h1 class="auth__name">ValetParking</h1>
-        <p class="auth__sub">Inicia sesion para operar</p>
+        <p class="auth__sub">Inicia sesión para operar</p>
       </section>
       <form class="auth__form" novalidate @submit.prevent="submit">
         <div v-if="showApkInstall && apkRelease && !apkDismissed" class="apk">
           <div class="apk__body">
             <p class="apk__title">Descarga la app</p>
-            <p class="apk__meta">Cars Parking v{{ apkRelease.version }}</p>
+            <p class="apk__meta">ValetParking v{{ apkRelease.version }}</p>
           </div>
           <div class="apk__actions">
             <UiButton type="button" size="sm" variant="primary" @click="downloadApk">
@@ -146,7 +146,7 @@ async function submit(): Promise<void> {
         </label>
 
         <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
-          <span class="field__label">Contrasena</span>
+          <span class="field__label">Contraseña</span>
           <div class="field__control">
             <span class="field__icon" aria-hidden="true">
               <Icon name="lock" :size="16" />
@@ -161,7 +161,7 @@ async function submit(): Promise<void> {
             <button
               type="button"
               class="field__action"
-              :aria-label="showPassword ? 'Ocultar contrasena' : 'Mostrar contrasena'"
+              :aria-label="showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'"
               @click="showPassword = !showPassword"
             >
               <Icon :name="showPassword ? 'eye-off' : 'eye'" :size="16" />

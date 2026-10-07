@@ -205,7 +205,7 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
             </select>
           </label>
           <label class="field">
-            <span class="field__label">Rol de la asignacion</span>
+            <span class="field__label">Rol de la asignación</span>
             <select v-model="form.assignmentRole" class="input">
               <option value="VALET">VALET</option>
               <option value="DRIVER">DRIVER</option>
@@ -269,7 +269,7 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
             >
               {{ NEXT_LABEL[a.status] }}
             </UiButton>
-            <p v-else class="task__idle">Sin accion pendiente</p>
+            <p v-else class="task__idle">Sin acción pendiente</p>
           </div>
         </li>
       </ul>

@@ -2,8 +2,8 @@
 /**
  * Metrica resumida para cabeceras de vista.
  *
- * No es lo mismo que `KpiCard`: aqui no hay公式 ni comparacion contra periodo,
- * solo el dato actual del turno con su unidad y un icono de contexto.
+ * No es lo mismo que `KpiCard`: aquí no hay fórmula ni comparación contra período,
+ * solo el dato actual del turno con su unidad y un ícono de contexto.
  */
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';

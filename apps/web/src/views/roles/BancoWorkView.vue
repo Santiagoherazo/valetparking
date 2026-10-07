@@ -263,7 +263,7 @@ async function receive(): Promise<void> {
   // La sede no es un campo del formulario sino el estado de la estacion, asi
   // que se avisa sin marcar ningun input.
   if (!branchId.value) {
-    reject('No hay sede asociada. Pide al administrador que asigne una estacion.');
+    reject('No hay sede asociada. Pide al administrador que asigne una estación.');
     return;
   }
 
@@ -465,7 +465,7 @@ async function manualRequestExit(): Promise<void> {
     (r) => r.plate.toUpperCase().replace(/\s+/g, '') === needle,
   );
   if (!row) {
-    reject(`No hay un vehiculo estacionado con la placa ${needle}.`, 'manualPlate');
+    reject(`No hay un vehículo estacionado con la placa ${needle}.`, 'manualPlate');
     return;
   }
   await requestExit(row);
@@ -496,7 +496,7 @@ const delegatee = reactive<Record<string, string>>({});
 async function delegate(row: DeliveryTarget): Promise<void> {
   const userId = delegatee[row.opId];
   if (!userId) {
-    reject('Selecciona a quien delegar la entrega.', `delegate.${row.opId}`);
+    reject('Selecciona a quién delegar la entrega.', `delegate.${row.opId}`);
     return;
   }
   await run(() => setOrderDeliveryAssignment(row.orderId, userId), `Entrega delegada · ${row.plate}`);
@@ -504,7 +504,7 @@ async function delegate(row: DeliveryTarget): Promise<void> {
     void notifyPush({
       userIds: [userId],
       title: 'Entrega delegada',
-      body: `Te asignaron la entrega del vehiculo ${row.plate} (orden ${row.orderNumber}).`,
+      body: `Te asignaron la entrega del vehículo ${row.plate} (orden ${row.orderNumber}).`,
       url: '/',
     });
   }
@@ -523,19 +523,19 @@ function assigneeName(orderId: string): string {
     <Card
       :level="1"
       icon="dashboard"
-      title="Recepcion de vehiculos"
-      :hint="`${assignedStation?.name ?? branchName} · ${assignedStation ? 'tu estacion asignada' : 'sin estacion asignada'}`"
+      title="Recepción de vehículos"
+      :hint="`${assignedStation?.name ?? branchName} · ${assignedStation ? 'tu estación asignada' : 'sin estación asignada'}`"
     >
       <template #title><span class="role-tag">Banco</span></template>
 
       <!-- Efecto del turno: solo datos que la vista ya trae cargados. -->
       <div class="grid stats">
         <StatTile
-          label="En operacion"
+          label="En operación"
           :value="receivedList.length"
           icon="clipboard-check"
           tone="accent"
-          hint="Recibidos en tu estacion"
+          hint="Recibidos en tu estación"
         />
         <StatTile
           label="Estacionados"
@@ -556,14 +556,14 @@ function assigneeName(orderId: string): string {
           :value="deliverable.length"
           icon="circle-check"
           :tone="deliverable.length ? 'good' : 'neutral'"
-          hint="Ya estan en recepcion"
+          hint="Ya están en recepción"
         />
         <StatTile
           label="Cobrado"
           :value="money(deliverable.reduce((sum, row) => sum + row.paid, 0))"
           icon="banknote"
           tone="good"
-          hint="Abonado en ordenes por entregar"
+          hint="Abonado en órdenes por entregar"
         />
         <StatTile
           label="Por cobrar"
@@ -595,7 +595,7 @@ function assigneeName(orderId: string): string {
         <div><dt>Placa</dt><dd class="plate">{{ receipt.plate }}</dd></div>
         <div><dt>Servicio</dt><dd>{{ receipt.service }}</dd></div>
         <div><dt>Total</dt><dd class="mono">{{ money(receipt.total) }}</dd></div>
-        <div><dt>Estacion</dt><dd>{{ receipt.station }}</dd></div>
+        <div><dt>Estación</dt><dd>{{ receipt.station }}</dd></div>
         <div><dt>Recibe</dt><dd>{{ receipt.receiver }}</dd></div>
         <div><dt>Recibido</dt><dd>{{ dateTime(receipt.receivedAt) }}</dd></div>
         <div>
@@ -609,7 +609,7 @@ function assigneeName(orderId: string): string {
         </div>
       </dl>
       <p class="receipt__note">
-        Conserve este recibo. El vehiculo sera trasladado al parqueadero y entregado contra
+        Conserve este recibo. El vehículo sera trasladado al parqueadero y entregado contra
         presentacion del mismo.
       </p>
       <template #footer>
@@ -624,7 +624,7 @@ function assigneeName(orderId: string): string {
       v-else
       class="phase phase--recepcion"
       icon="inbox"
-      title="Recibir vehiculo"
+      title="Recibir vehículo"
       hint="Paso 1 · Registra, evidencia y firma en un solo paso"
     >
       <div class="block">
@@ -641,7 +641,7 @@ function assigneeName(orderId: string): string {
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('phone') }">
             <span class="field__label">Celular *</span>
             <div class="field__row">
-              <select v-model="form.countryCode" class="input input--code" aria-label="Indicativo de pais">
+              <select v-model="form.countryCode" class="input input--code" aria-label="Indicativo de país">
                 <option value="+57">+57 Colombia</option>
                 <option value="+54">+54 Argentina</option>
                 <option value="+51">+51 Perú</option>
@@ -731,7 +731,7 @@ function assigneeName(orderId: string): string {
         <h3 class="subhead"><Icon name="package" :size="14" /> Objetos de valor</h3>
         <label class="field field--check">
           <input v-model="hasValuables" type="checkbox" />
-          <span>El cliente porta objetos de valor en el vehiculo</span>
+          <span>El cliente porta objetos de valor en el vehículo</span>
         </label>
         <div v-if="hasValuables" class="media-list">
           <div v-for="(item, index) in valuables" :key="item.id" class="media-row">
@@ -781,7 +781,7 @@ function assigneeName(orderId: string): string {
       </div>
 
       <div class="block">
-        <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehiculo</h3>
+        <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehículo</h3>
         <div class="capture-row">
           <label class="pick pick--primary">
             <Icon name="camera" :size="14" /> Grabar video
@@ -803,7 +803,7 @@ function assigneeName(orderId: string): string {
               @change="captureVehicleMedia($event, 'PHOTO')"
             />
           </label>
-          <span class="hint">El video abre la camara directo; la foto es para enfocar algo puntual.</span>
+          <span class="hint">El video abre la cámara directo; la foto es para enfocar algo puntual.</span>
         </div>
         <div v-if="vehicleMedia.length" class="media-list">
           <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
@@ -814,7 +814,7 @@ function assigneeName(orderId: string): string {
                 variant="ghost"
                 size="sm"
                 icon="trash"
-                :aria-label="`Quitar evidencia ${index + 1} del vehiculo`"
+                :aria-label="`Quitar evidencia ${index + 1} del vehículo`"
                 @click="removeVehicleMedia(item.id)"
               />
             </div>
@@ -847,13 +847,13 @@ function assigneeName(orderId: string): string {
               v-model="form.observations"
               class="input"
               type="text"
-              placeholder="Rayon lateral, espejo, estado general..."
+              placeholder="Rayón lateral, espejo, estado general..."
             />
           </label>
         </div>
         <label class="field field--check">
           <input v-model="form.hasDamage" type="checkbox" />
-          <span>Presenta danos visibles</span>
+          <span>Presenta daños visibles</span>
         </label>
       </div>
 
@@ -874,7 +874,7 @@ function assigneeName(orderId: string): string {
           :disabled="!store.live"
           @click="receive"
         >
-          Recibir vehiculo
+          Recibir vehículo
         </UiButton>
         <p class="foot-note">Nombre, celular, placa y firma son obligatorios.</p>
       </template>
@@ -883,8 +883,8 @@ function assigneeName(orderId: string): string {
     <Card
       class="phase phase--recepcion"
       icon="clipboard-check"
-      title="Vehiculos recibidos"
-      hint="Paso 1 · En operacion en tu estacion"
+      title="Vehículos recibidos"
+      hint="Paso 1 · En operación en tu estación"
       flush
     >
       <div class="table-wrap">
@@ -893,7 +893,7 @@ function assigneeName(orderId: string): string {
             <tr>
               <th>Orden</th>
               <th>Cliente</th>
-              <th>Vehiculo</th>
+              <th>Vehículo</th>
               <th>Recibe</th>
               <th>Recibida</th>
             </tr>
@@ -914,8 +914,8 @@ function assigneeName(orderId: string): string {
         class="flush-state"
         compact
         icon="inbox"
-        title="Aun no hay vehiculos recibidos."
-        hint="Registra el vehiculo en el paso 1 y aparece aqui con su placa y hora de ingreso."
+        title="Aún no hay vehículos recibidos."
+        hint="Registra el vehículo en el paso 1 y aparece aquí con su placa y hora de ingreso."
       />
     </Card>
 
@@ -924,11 +924,11 @@ function assigneeName(orderId: string): string {
       class="phase phase--patio"
       icon="warehouse"
       title="Solicitar retiro"
-      hint="Paso 2 · Avisa al patio para que saque el vehiculo"
+      hint="Paso 2 · Avisa al patio para que saque el vehículo"
     >
       <form class="plate-form" novalidate @submit.prevent="manualRequestExit">
         <label class="field" :class="{ 'field--invalid': invalidKeys.includes('manualPlate') }">
-          <span class="field__label">Placa del vehiculo</span>
+          <span class="field__label">Placa del vehículo</span>
           <span class="field__row">
             <input
               v-model="manualPlate"
@@ -948,9 +948,9 @@ function assigneeName(orderId: string): string {
           <thead>
             <tr>
               <th>Orden</th>
-              <th>Vehiculo</th>
+              <th>Vehículo</th>
               <th>Parqueado</th>
-              <th>Accion</th>
+              <th>Acción</th>
             </tr>
           </thead>
           <tbody>
@@ -989,8 +989,8 @@ function assigneeName(orderId: string): string {
         v-if="parkedOps.length === 0"
         compact
         icon="parking"
-        title="No hay vehiculos estacionados."
-        hint="Cuando el patio estacione un vehiculo aparece aqui para solicitar su retiro por placa."
+        title="No hay vehículos estacionados."
+        hint="Cuando el patio estacione un vehículo aparece aquí para solicitar su retiro por placa."
       />
 
       <template #footer>
@@ -1000,7 +1000,7 @@ function assigneeName(orderId: string): string {
         </p>
         <p v-else class="foot-note">
           <Icon name="clock" :size="13" />
-          Ningun retiro avisado al patio.
+          Ningún retiro avisado al patio.
         </p>
       </template>
     </Card>
@@ -1009,7 +1009,7 @@ function assigneeName(orderId: string): string {
       class="phase phase--entrega"
       icon="circle-dollar"
       title="Entregar y cobrar"
-      hint="Paso 3 · Vehiculos listos para entregar al cliente"
+      hint="Paso 3 · Vehículos listos para entregar al cliente"
     >
       <p class="rule-note">
         <Icon name="info" :size="14" />
@@ -1085,7 +1085,7 @@ function assigneeName(orderId: string): string {
         v-else
         icon="circle-check"
         tone="neutral"
-        title="No hay vehiculos listos para entrega."
+        title="No hay vehículos listos para entrega."
         hint="Solicita el retiro en el paso 2: cuando el patio los marque listos vuelven a esta lista con su saldo."
       >
         <a class="jump" href="#fase-patio">Ir a solicitar retiro</a>
@@ -1096,7 +1096,7 @@ function assigneeName(orderId: string): string {
       class="phase phase--novedad"
       icon="warning"
       title="Novedades"
-      hint="Paso 4 · Danos reportados en entregas de tu estacion"
+      hint="Paso 4 · Daños reportados en entregas de tu estación"
     >
       <ul v-if="dataset.damageClaims.filter(opInScope).length" class="claim-list">
         <li v-for="claim in dataset.damageClaims.filter(opInScope)" :key="claim.id" class="claim">
@@ -1140,7 +1140,7 @@ function assigneeName(orderId: string): string {
         icon="shield"
         tone="neutral"
         title="Sin novedades registradas."
-        hint="La novedad se reporta durante el paso 3, al entregar el vehiculo: queda en el historial de esa orden."
+        hint="La novedad se reporta durante el paso 3, al entregar el vehículo: queda en el historial de esa orden."
       />
     </Card>
 

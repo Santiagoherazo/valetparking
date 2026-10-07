@@ -149,10 +149,10 @@ function sizeLabel(bytes: number): string {
 <template>
   <div v-if="showWebGate" class="gate" role="alertdialog" aria-modal="true">
     <div class="gate__card">
-      <p class="gate__eyebrow">Actualizacion disponible</p>
-      <h2 class="gate__title">Nueva version {{ state?.release?.version }}</h2>
+      <p class="gate__eyebrow">Actualización disponible</p>
+      <h2 class="gate__title">Nueva versión {{ state?.release?.version }}</h2>
       <p class="gate__text">
-        Tienes la version {{ state?.current }}. Hay mejoras y correcciones listas.
+        Tienes la versión {{ state?.current }}. Hay mejoras y correcciones listas.
       </p>
       <p v-if="state?.release?.releaseNotes" class="gate__notes">
         {{ state.release.releaseNotes }}
@@ -160,21 +160,21 @@ function sizeLabel(bytes: number): string {
       <div class="gate__actions">
         <button type="button" class="btn btn--primary" @click="reload">Actualizar ahora</button>
         <button v-if="!mandatory" type="button" class="btn" @click="dismissed = true">
-          Mas tarde
+          Más tarde
         </button>
       </div>
       <p v-if="mandatory" class="gate__mandatory">
-        Esta actualizacion es obligatoria para seguir operando.
+        Esta actualización es obligatoria para seguir operando.
       </p>
     </div>
   </div>
 
   <div v-if="showInstall" class="gate" role="dialog" aria-modal="true">
     <div class="gate__card">
-      <p class="gate__eyebrow">App Cars Parking</p>
+      <p class="gate__eyebrow">App ValetParking</p>
       <h2 class="gate__title">Descarga la app</h2>
       <p class="gate__text">
-        Instala la app en tu telefono para operar y capturar evidencia mas rapido. Version
+        Instala la app en tu teléfono para operar y capturar evidencia más rapido. Versión
         {{ apkRelease?.version }} {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}.
       </p>
       <div class="gate__actions">
@@ -189,8 +189,8 @@ function sizeLabel(bytes: number): string {
 
   <div v-if="showApkBanner" class="apk">
     <div class="apk__text">
-      <strong>App Cars Parking {{ apkRelease?.version }}</strong>
-      <span>Descarga la ultima version para Android {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}</span>
+      <strong>App ValetParking {{ apkRelease?.version }}</strong>
+      <span>Descarga la última versión para Android {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}</span>
     </div>
     <div class="apk__actions">
       <button type="button" class="btn btn--tiny btn--primary" @click="downloadApk">Descargar</button>

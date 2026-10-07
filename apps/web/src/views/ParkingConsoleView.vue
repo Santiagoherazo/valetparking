@@ -96,7 +96,7 @@ async function submit(): Promise<void> {
   // antiguo `if (!target) return;` silencioso lo dejaba pasar sin avisar.
   const target = parkableItems.value.find((p) => p.itemId === form.orderItemId);
   if (target === undefined) {
-    reject('Ese item de orden ya no esta disponible.', 'orderItemId');
+    reject('Ese ítem de orden ya no está disponible.', 'orderItemId');
     return;
   }
   const created = await run(
@@ -129,7 +129,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
       :level="1"
       icon="warehouse"
       title="Consola de parqueo"
-      hint="Entrada al patio, permanencia y salida del vehiculo."
+      hint="Entrada al patio, permanencia y salida del vehículo."
     >
       <div class="stats">
         <StatTile
@@ -137,7 +137,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
           :value="parkableItems.length"
           icon="circle-parking"
           :tone="parkableItems.length ? 'warn' : 'neutral'"
-          hint="Items PARKING sin operacion"
+          hint="Items PARKING sin operación"
         />
         <StatTile
           label="En patio"
@@ -281,7 +281,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
             >
               {{ NEXT_LABEL[op.status] }}
             </UiButton>
-            <p v-else class="op__idle">Sin accion pendiente</p>
+            <p v-else class="op__idle">Sin acción pendiente</p>
           </div>
         </li>
       </ul>

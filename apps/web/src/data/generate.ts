@@ -76,29 +76,29 @@ const COLORS = ['Blanco', 'Negro', 'Gris', 'Plata', 'Azul', 'Rojo', 'Verde', 'Be
 const CANCEL_REASONS = [
   'El cliente cancelo antes de estacionar',
   'El vehiculo no ingreso al parqueadero',
-  'Documentacion incompleta del vehiculo',
-  'Problema mecanico del vehiculo',
+  'Documentación incompleta del vehículo',
+  'Problema mecánico del vehículo',
   'Cambio de plan del cliente',
 ];
 
 const DAMAGE_DESCRIPTIONS = [
-  'Rayon en la puerta delantera derecha',
-  'Rayon en el bumper trasero',
+  'Rayón en la puerta delantera derecha',
+  'Rayón en el bumper trasero',
   'Raspado en el rin derecho',
   'Golpe leve en el guardabarros trasero',
   'Esquine en la esquina frontal izquierda',
-  'Mancha o dano en el tapizado del conductor',
+  'Mancha o daño en el tapizado del conductor',
 ];
 
 const RATING_COMMENTS = [
-  'Excelente atencion, el valet muy amable.',
-  'Todo rapido y ordenado.',
+  'Excelente atención, el valet muy amable.',
+  'Todo rápido y ordenado.',
   'El vehiculo se entrego a tiempo.',
-  'Buen servicio, volveria.',
+  'Buen servicio, volvería.',
   'Un poco de demora en la entrega.',
-  'Me senti seguro dejando el carro.',
-  'El proceso fue comodo desde la app.',
-  'Entrega tardio mas de lo esperado.',
+  'Me sentí seguro dejando el carro.',
+  'El proceso fue cómodo desde la app.',
+  'Entrega tardía más de lo esperado.',
   'Nada que recortar, muy profesionales.',
 ];
 
@@ -152,7 +152,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       id: 'b-centro',
       code: 'BGC',
       name: 'Sede Centro',
-      city: 'Bogota',
+      city: 'Bogotá',
       address: 'Carrera 7 # 32-16',
       totalCapacity: SPACES_PER_BRANCH,
       timezone: 'America/Bogota',
@@ -162,7 +162,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       id: 'b-aeropuerto',
       code: 'BGA',
       name: 'Aeropuerto El Dorado',
-      city: 'Bogota',
+      city: 'Bogotá',
       address: 'Terminal 2, muelle de parqueo',
       totalCapacity: SPACES_PER_BRANCH,
       timezone: 'America/Bogota',
@@ -176,7 +176,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       id: 's-hora',
       code: 'PARK_HORA',
       name: 'Parqueo por hora',
-      description: 'Tarifa por hora Vehicle continental. Maximo 10 horas por dia.',
+      description: 'Tarifa por hora Vehicular continental. Máximo 10 horas por día.',
       serviceType: 'PARKING',
       billingUnit: 'HOUR',
       price: 6500,
@@ -186,7 +186,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
     {
       id: 's-dia',
       code: 'PARK_DIA',
-      name: 'Parqueo dia completo',
+      name: 'Parqueo día completo',
       description: 'Tarifa fija por jornada de hasta 12 horas.',
       serviceType: 'PARKING',
       billingUnit: 'DAY',
@@ -209,7 +209,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       id: 's-valet',
       code: 'VALET_PARK',
       name: 'Valet Parking',
-      description: 'Recogida en el acceso y entrega a pie de vehiculo.',
+      description: 'Recogida en el acceso y entrega a pie de vehículo.',
       serviceType: 'VALET',
       billingUnit: 'FIXED',
       price: 35000,
@@ -219,7 +219,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
     {
       id: 's-driver',
       code: 'DRIVER_H',
-      name: 'Choef part-time',
+      name: 'Chofer part-time',
       description: 'Conductor durante la reunion.',
       serviceType: 'DRIVER',
       billingUnit: 'HOUR',
@@ -601,7 +601,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
             fromStatus: 'PENDING',
             toStatus: status === 'CANCELLED' ? 'CANCELLED' : 'IN_PROGRESS',
             changedAt: iso(new Date(createdAt.getTime() + rng.int(2, 25) * 60000)),
-            changedByName: 'Operacion',
+            changedByName: 'Operación',
           });
         }
         if (status === 'COMPLETED' && completedAt) {
@@ -611,7 +611,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
             fromStatus: 'IN_PROGRESS',
             toStatus: 'COMPLETED',
             changedAt: iso(completedAt),
-            changedByName: 'Operacion',
+            changedByName: 'Operación',
           });
         }
 
@@ -966,7 +966,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
   orders.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const shifts: DemoShift[] = [
-    { id: 'shift-t1', code: 'T1', name: 'Turno 1 · dia', startTime: '06:00', endTime: '18:30', isActive: true },
+    { id: 'shift-t1', code: 'T1', name: 'Turno 1 · día', startTime: '06:00', endTime: '18:30', isActive: true },
     { id: 'shift-t2', code: 'T2', name: 'Turno 2 · tarde/noche', startTime: '18:30', endTime: '00:00', isActive: true },
     { id: 'shift-t3', code: 'T3', name: 'Turno 3 · madrugada', startTime: '00:00', endTime: '04:00', isActive: true },
   ];

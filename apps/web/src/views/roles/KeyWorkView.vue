@@ -383,8 +383,8 @@ function elapsed(entryAt: string | null): string {
       </ul>
       <EmptyState
         v-else
-        title="No hay vehiculos pendientes de estacionar."
-        hint="Cuando el valet entregue las llaves de un vehiculo aparece aqui para asignarle espacio."
+        title="No hay vehículos pendientes de estacionar."
+        hint="Cuando el valet entregue las llaves de un vehículo aparece aquí para asignarle espacio."
         icon="inbox"
       />
     </Card>
@@ -425,14 +425,14 @@ function elapsed(entryAt: string | null): string {
             >
               {{ ACTION[op.status] }}
             </UiButton>
-            <p v-else class="job__idle">Sin accion pendiente</p>
+            <p v-else class="job__idle">Sin acción pendiente</p>
           </div>
         </li>
       </ul>
       <EmptyState
         v-else
-        title="Sin vehiculos en el parqueadero."
-        hint="Cuando el valet deje un vehiculo en el patio aparece aqui su ticket de salida."
+        title="Sin vehículos en el parqueadero."
+        hint="Cuando el valet deje un vehículo en el patio aparece aquí su ticket de salida."
         icon="parking"
       />
     </Card>
@@ -440,7 +440,7 @@ function elapsed(entryAt: string | null): string {
     <SignatureModal
       v-if="receiving"
       title="Recibir y estacionar"
-      :subtitle="`${receiving.plate} · firma y evidencia del vehiculo`"
+      :subtitle="`${receiving.plate} · firma y evidencia del vehículo`"
       @confirm="confirmPark"
       @cancel="receiving = null"
     >
@@ -450,7 +450,7 @@ function elapsed(entryAt: string | null): string {
           v-model="notes"
           class="input"
           type="text"
-          placeholder="Estado, rayones, objetos, ubicacion..."
+          placeholder="Estado, rayones, objetos, ubicación..."
         />
       </label>
       <div class="media-row">

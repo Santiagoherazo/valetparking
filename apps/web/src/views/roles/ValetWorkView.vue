@@ -199,7 +199,7 @@ const doneAssignments = computed(() =>
 <template>
   <section class="stack">
     <Card :level="1" icon="car" title="Traslados y entregas"
-      hint="Recibe las llaves y lleva el vehiculo al parqueadero.">
+      hint="Recibe las llaves y lleva el vehículo al parqueadero.">
       <template #title><span class="role-tag">Valet</span></template>
       <div class="grid stats">
         <StatTile
@@ -228,12 +228,12 @@ const doneAssignments = computed(() =>
           :value="doneAssignments.length"
           icon="circle-check"
           tone="good"
-          hint="Historico del turno"
+          hint="Histórico del turno"
         />
       </div>
       <template #footer>
         <p class="foot-note">
-          Ultima actualizacion: {{ dateTime(new Date().toISOString()) }}
+          Última actualización: {{ dateTime(new Date().toISOString()) }}
         </p>
         <UiButton variant="ghost" size="sm" icon="x" @click="clear">
           Limpiar mensajes
@@ -290,8 +290,8 @@ const doneAssignments = computed(() =>
       </ul>
       <EmptyState
         v-else
-        title="No hay vehiculos listos para trasladar."
-        hint="Cuando el BANCO registre el ingreso de un vehiculo aparece aqui para recibir las llaves."
+        title="No hay vehículos listos para trasladar."
+        hint="Cuando el BANCO registre el ingreso de un vehículo aparece aquí para recibir las llaves."
         icon="inbox"
       >
         <UiButton variant="outline" icon="refresh" @click="store.reload()">
@@ -367,7 +367,7 @@ const doneAssignments = computed(() =>
       <EmptyState
         v-else
         title="No tienes traslados asignados."
-        hint="Cuando el BANCO te asigne un traslado aparece aqui para aceptar, iniciar y finalizar."
+        hint="Cuando el BANCO te asigne un traslado aparece aquí para aceptar, iniciar y finalizar."
         icon="inbox"
       >
         <UiButton variant="outline" icon="refresh" @click="store.reload()">
@@ -391,10 +391,10 @@ const doneAssignments = computed(() =>
     </Card>
 
     <div v-if="viewing" class="overlay" @click.self="viewing = null">
-      <div class="sheet" role="dialog" aria-modal="true" aria-label="Estado del vehiculo">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Estado del vehículo">
         <header class="sheet__head">
           <div class="sheet__titles">
-            <h2 class="sheet__title">Estado del vehiculo</h2>
+            <h2 class="sheet__title">Estado del vehículo</h2>
             <p class="sheet__sub">
               {{ viewing.plate }} · orden {{ viewing.orderNumber }} — revisa el video/fotos del
               ingreso
@@ -404,7 +404,7 @@ const doneAssignments = computed(() =>
             class="tap"
             variant="ghost"
             icon="x"
-            aria-label="Cerrar estado del vehiculo"
+            aria-label="Cerrar estado del vehículo"
             @click="viewing = null"
           />
         </header>

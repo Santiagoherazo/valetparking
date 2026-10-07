@@ -173,7 +173,7 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
         v-if="!selectedOccupant"
         compact
         icon="parking"
-        title="Sin vehiculo estacionado"
+        title="Sin vehículo estacionado"
         hint="El espacio esta libre: se puede asignar en la consola de parqueo."
       />
     </Card>
@@ -217,7 +217,7 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 
     <EmptyState
       v-else
-      title="Ningun espacio coincide con el filtro"
+      title="Ningún espacio coincide con el filtro"
       hint="Cambia el tipo de espacio o selecciona otra sede en la barra superior."
       icon="parking"
       tone="warn"

@@ -1,7 +1,7 @@
 /**
  * Dashboards y alertas automaticas.
  *
- * Fuente: "Parking_Modelo_Datos_y_KPIs" v1.0, seccion 7.
+ * Fuente: "Parking_Modelo_Datos_y_KPIs" v1.0, sección 7.
  */
 
 import type { RoleCode } from './enums';
@@ -30,7 +30,7 @@ export const DASHBOARDS = [
     title: 'Ejecutivo',
     audience: 'Gerencia',
     description:
-      'Ingresos netos, crecimiento MoM, ticket promedio, ocupacion promedio, clientes activos, NPS, tasa de cancelacion, costo de siniestralidad.',
+      'Ingresos netos, crecimiento MoM, ticket promedio, ocupación promedio, clientes activos, NPS, tasa de cancelación, costo de siniestralidad.',
     kpiIds: ['F02', 'F07', 'F05', 'P02', 'C02', 'Q02', 'O04', 'I07'],
     route: '/dashboards/executive',
     availableInPhase3: false,
@@ -40,7 +40,7 @@ export const DASHBOARDS = [
     title: 'Operativo en vivo',
     audience: 'Supervisor',
     description:
-      'Ocupacion actual, espacios disponibles, ordenes en curso, distribucion de estados, entregas pendientes, carga por empleado, asignaciones atascadas, overstay.',
+      'Ocupación actual, espacios disponibles, órdenes en curso, distribución de estados, entregas pendientes, carga por empleado, asignaciones atascadas, overstay.',
     kpiIds: ['P01', 'P05', 'O03', 'V07', 'V08', 'S08', 'D08', 'P15'],
     route: '/dashboards/operational',
     availableInPhase3: false,
@@ -48,9 +48,9 @@ export const DASHBOARDS = [
   {
     code: 'financial',
     title: 'Financiero',
-    audience: 'Administracion',
+    audience: 'Administración',
     description:
-      'Ingresos por servicio, metodo de pago, sede; aprobacion y rechazo de pagos, reembolsos, cartera pendiente, descuentos.',
+      'Ingresos por servicio, método de pago, sede; aprobación y rechazo de pagos, reembolsos, cartera pendiente, descuentos.',
     kpiIds: ['F03', 'F11', 'F19', 'F12', 'F13', 'F14', 'F15', 'F09'],
     route: '/dashboards/financial',
     availableInPhase3: false,
@@ -60,7 +60,7 @@ export const DASHBOARDS = [
     title: 'Personal',
     audience: 'Recursos humanos',
     description:
-      'Servicios por empleado, tiempos de respuesta y servicio, aceptacion, productividad, calificacion, ranking.',
+      'Servicios por empleado, tiempos de respuesta y servicio, aceptación, productividad, calificación, ranking.',
     kpiIds: ['S01', 'S02', 'S04', 'S05', 'S07', 'S10', 'S13'],
     route: '/dashboards/staff',
     availableInPhase3: false,
@@ -70,7 +70,7 @@ export const DASHBOARDS = [
     title: 'Clientes',
     audience: 'Marketing',
     description:
-      'Nuevos, recurrentes, retencion, churn, LTV, segmentos, top clientes, canales, efectividad de cupones.',
+      'Nuevos, recurrentes, retención, churn, LTV, segmentos, top clientes, canales, efectividad de cupones.',
     kpiIds: ['C01', 'C03', 'C05', 'C06', 'C07', 'C14', 'C09', 'O12', 'F10'],
     route: '/dashboards/customers',
     availableInPhase3: false,
@@ -78,9 +78,9 @@ export const DASHBOARDS = [
   {
     code: 'quality',
     title: 'Calidad y riesgo',
-    audience: 'Supervision / operacion',
+    audience: 'Supervision / operación',
     description:
-      'Cobertura de inspecciones, fotos completas, danos, reclamos, diferencias de combustible y kilometraje, calidad de datos.',
+      'Cobertura de inspecciones, fotos completas, daños, reclamos, diferencias de combustible y kilometraje, calidad de datos.',
     kpiIds: ['I01', 'I02', 'I04', 'I06', 'I09', 'I10', 'D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08'],
     route: '/dashboards/quality',
     availableInPhase3: false,
@@ -102,7 +102,7 @@ export const DASHBOARD_ROLES: Readonly<Record<DashboardCode, readonly RoleCode[]
 };
 
 /* -------------------------------------------------------------------------- */
-/* Alertas automaticas (seccion 7)                                            */
+/* Alertas automaticas (sección 7)                                            */
 /* -------------------------------------------------------------------------- */
 
 export type AlertMetric =
@@ -135,7 +135,7 @@ export interface AlertRule {
 export const ALERT_RULES = [
   {
     metric: 'occupancy_high',
-    description: 'Ocupacion mayor al 90% por mas de 30 minutos',
+    description: 'Ocupación mayor al 90% por más de 30 minutos',
     thresholdKey: 'occupancy_high_pct',
     kpiIds: ['P01'],
     defaultThreshold: 90,
@@ -143,7 +143,7 @@ export const ALERT_RULES = [
   },
   {
     metric: 'occupancy_low',
-    description: 'Ocupacion menor al 20% por mas de 30 minutos',
+    description: 'Ocupación menor al 20% por más de 30 minutos',
     thresholdKey: 'occupancy_low_pct',
     kpiIds: ['P01'],
     defaultThreshold: 20,
@@ -159,7 +159,7 @@ export const ALERT_RULES = [
   },
   {
     metric: 'simultaneous_exit_requests',
-    description: 'Mas de N solicitudes de salida simultaneas',
+    description: 'Más de N solicitudes de salida simultaneas',
     thresholdKey: 'max_simultaneous_exit_requests',
     kpiIds: ['V08'],
     defaultThreshold: 5,
@@ -167,7 +167,7 @@ export const ALERT_RULES = [
   },
   {
     metric: 'overstay',
-    description: 'Operacion de parqueo sin salida por mas de N horas',
+    description: 'Operación de parqueo sin salida por más de N horas',
     thresholdKey: 'overstay_hours',
     kpiIds: ['P15'],
     defaultThreshold: 72,
@@ -175,7 +175,7 @@ export const ALERT_RULES = [
   },
   {
     metric: 'assignment_not_accepted',
-    description: 'Asignacion sin aceptar por mas de 3 minutos',
+    description: 'Asignación sin aceptar por más de 3 minutos',
     thresholdKey: 'assignment_accept_minutes',
     kpiIds: ['S08'],
     defaultThreshold: 3,
@@ -183,7 +183,7 @@ export const ALERT_RULES = [
   },
   {
     metric: 'assignment_stuck',
-    description: 'Asignacion en IN_PROGRESS por mas de N horas sin finished_at',
+    description: 'Asignación en IN_PROGRESS por más de N horas sin finished_at',
     thresholdKey: 'assignment_stuck_hours',
     kpiIds: ['D08'],
     defaultThreshold: 8,
@@ -223,7 +223,7 @@ export const ALERT_RULES = [
   },
   {
     metric: 'order_completed_without_exit_inspection',
-    description: 'Orden completada sin inspeccion de salida',
+    description: 'Orden completada sin inspección de salida',
     thresholdKey: 'order_completed_without_exit_inspection',
     kpiIds: ['D03'],
     defaultThreshold: 0,

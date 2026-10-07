@@ -87,13 +87,13 @@ function exportCsv(): void {
   <section class="stack">
     <Card
       :level="1"
-      title="Ordenes"
+      title="Órdenes"
       icon="receipt"
       :hint="`${store.rangeLabel} · ${store.activeBranch?.name ?? 'Todas las sedes'}`"
     >
       <div class="stat-tiles">
         <StatTile
-          label="Ordenes filtradas"
+          label="Órdenes filtradas"
           :value="count(orders.length)"
           icon="receipt"
           tone="accent"
@@ -128,7 +128,7 @@ function exportCsv(): void {
       </template>
     </Card>
 
-    <Card :level="2" flush icon="filter" title="Listado" :hint="`${count(orders.length)} ordenes en el filtro`">
+    <Card :level="2" flush icon="filter" title="Listado" :hint="`${count(orders.length)} órdenes en el filtro`">
       <div class="filters">
         <div class="search">
           <span class="search__icon"><Icon name="search" :size="14" /></span>
@@ -137,12 +137,12 @@ function exportCsv(): void {
             v-model="search"
             class="input search__input"
             type="search"
-            placeholder="Buscar por numero, nombre o documento"
-            aria-label="Buscar ordenes"
+            placeholder="Buscar por número, nombre o documento"
+            aria-label="Buscar órdenes"
           />
         </div>
 
-        <div class="segmented" role="group" aria-label="Filtrar ordenes por estado">
+        <div class="segmented" role="group" aria-label="Filtrar órdenes por estado">
           <button
             v-for="s in STATUSES"
             :key="s"
@@ -162,7 +162,7 @@ function exportCsv(): void {
         <table class="orders-table">
           <thead>
             <tr>
-              <th>Numero</th>
+              <th>Número</th>
               <th>Cliente</th>
               <th>Sede</th>
               <th>Estado</th>
@@ -214,7 +214,7 @@ function exportCsv(): void {
       <div v-else class="empty-pad">
         <EmptyState
           title="Ninguna orden coincide con el filtro"
-          hint="Prueba con otro estado, otro rango de fechas o limpia la busqueda."
+          hint="Prueba con otro estado, otro rango de fechas o limpia la búsqueda."
           icon="search"
           tone="warn"
         >
@@ -225,10 +225,10 @@ function exportCsv(): void {
       </div>
     </Card>
 
-    <nav v-if="totalPages > 1" class="pager" aria-label="Paginacion del listado de ordenes">
+    <nav v-if="totalPages > 1" class="pager" aria-label="Paginación del listado de órdenes">
       <span class="pager__range">
         {{ count(currentPage * PAGE_SIZE + 1) }}–{{ count(Math.min(orders.length, (currentPage + 1) * PAGE_SIZE)) }}
-        de {{ count(orders.length) }} ordenes
+        de {{ count(orders.length) }} órdenes
       </span>
       <span class="pager__nav">
         <UiButton
@@ -241,7 +241,7 @@ function exportCsv(): void {
         >
           Anterior
         </UiButton>
-        <span class="pager__label">Pagina {{ currentPage + 1 }} de {{ totalPages }}</span>
+        <span class="pager__label">Página {{ currentPage + 1 }} de {{ totalPages }}</span>
         <UiButton
           variant="outline"
           size="sm"

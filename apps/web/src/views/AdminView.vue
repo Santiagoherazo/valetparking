@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * Consola de administracion (solo ADMIN): cuentas de acceso y estaciones de
  * trabajo con su horario de recepcion.
@@ -63,7 +63,7 @@ const branches = computed(() => dataset.value.branches);
 
 function branchName(id: string | null): string {
   if (!id) return 'Todas las sedes';
-  return branches.value.find((b) => b.id === id)?.name ?? 'â€”';
+  return branches.value.find((b) => b.id === id)?.name ?? '—';
 }
 
 /* --------------------------------- Cuentas -------------------------------- */
@@ -408,7 +408,7 @@ onMounted(async () => {
   <section class="stack">
     <Card
       :level="1"
-      title="Administracion"
+      title="Administración"
       icon="user-cog"
       hint="Cuentas de acceso, catalogo de servicios, estaciones y turnos"
     >
@@ -432,7 +432,7 @@ onMounted(async () => {
           script, y tabindex="-1" dejaria las demas pestanas fuera del recorrido del
           tab. Todos los botones quedan enfocables y `aria-selected` anuncia el estado.
         -->
-        <div class="tabs" role="tablist" aria-label="Secciones de administracion">
+        <div class="tabs" role="tablist" aria-label="Secciones de administración">
           <button
             id="tab-users"
             type="button"
@@ -491,7 +491,7 @@ onMounted(async () => {
 
     <p v-if="!store.live" class="banner banner--warn alert" role="status">
       <Icon name="info" :size="15" />
-      La administracion solo funciona en modo en vivo (Supabase).
+      La administración solo funciona en modo en vivo (Supabase).
     </p>
     <p v-if="error" class="banner banner--error alert" role="alert">
       <Icon name="circle-alert" :size="15" />
@@ -510,7 +510,7 @@ onMounted(async () => {
           :level="2"
           icon="user-cog"
           title="Nueva cuenta"
-          hint="El documento y la contrasena son las credenciales de acceso."
+          hint="El documento y la contraseña son las credenciales de acceso."
         >
           <form novalidate class="form form-grid" @submit.prevent="createAccount">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('document') }">
@@ -530,7 +530,7 @@ onMounted(async () => {
               </select>
             </label>
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
-              <span class="field__label">Contrasena (min. 6)</span>
+              <span class="field__label">Contraseña (min. 6)</span>
               <input v-model="userForm.password" class="input" type="password" required minlength="6" />
             </label>
             <label class="field">
@@ -555,9 +555,9 @@ onMounted(async () => {
               <input v-model="userForm.lastName" class="input" type="text" />
             </label>
             <label class="field">
-              <span class="field__label">Telefono</span>
+              <span class="field__label">Teléfono</span>
               <div class="field__row">
-                <select v-model="userForm.countryCode" class="input input--code" aria-label="Indicativo de pais">
+                <select v-model="userForm.countryCode" class="input input--code" aria-label="Indicativo de país">
                   <option value="+57">+57 Colombia</option>
                   <option value="+58">+58 Venezuela</option>
                   <option value="+56">+56 Chile</option>
@@ -580,19 +580,19 @@ onMounted(async () => {
           </form>
         </Card>
 
-        <Card :level="2" icon="key" title="Restablecer contrasena" hint="Minimo 6 caracteres.">
+        <Card :level="2" icon="key" title="Restablecer contraseña" hint="Minimo 6 caracteres.">
           <form novalidate class="form form-grid" @submit.prevent="changePassword">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Usuario</span>
               <select v-model="pwdForm.userId" class="input" required>
                 <option value="" disabled>Seleccione...</option>
                 <option v-for="u in users" :key="u.id" :value="u.id">
-                  {{ u.email }} Â· {{ u.role }}
+                  {{ u.email }} · {{ u.role }}
                 </option>
               </select>
             </label>
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
-              <span class="field__label">Nueva contrasena</span>
+              <span class="field__label">Nueva contraseña</span>
               <input v-model="pwdForm.password" class="input" type="password" minlength="6" required />
             </label>
             <div class="field field--action">
@@ -648,7 +648,7 @@ onMounted(async () => {
                         </UiButton>
                       </div>
                     </template>
-                    <span v-else class="cell-sub">â€”</span>
+                    <span v-else class="cell-sub">—</span>
                   </td>
                   <td class="act">
                     <UiButton
@@ -698,7 +698,7 @@ onMounted(async () => {
             <table class="services-table">
               <thead>
                 <tr>
-                  <th>Codigo</th>
+                  <th>Código</th>
                   <th>Nombre</th>
                   <th>Tipo</th>
                   <th>Unidad</th>
@@ -773,7 +773,7 @@ onMounted(async () => {
         <Card id="nuevo-servicio" :level="2" icon="plus" title="Nuevo servicio">
           <form novalidate class="form form-grid" @submit.prevent="addService">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
-              <span class="field__label">Codigo</span>
+              <span class="field__label">Código</span>
               <input v-model="serviceForm.code" class="input" type="text" required />
             </label>
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
@@ -817,14 +817,14 @@ onMounted(async () => {
           :level="2"
           flush
           icon="warehouse"
-          title="Horarios de recepcion"
-          hint="Fuera de esta ventana la estacion solo entrega vehiculos."
+          title="Horarios de recepción"
+          hint="Fuera de esta ventana la estación solo entrega vehículos."
         >
           <div v-if="stations.length > 0" class="table-wrap table-inset">
             <table class="stations-table">
               <thead>
                 <tr>
-                  <th>Estacion</th>
+                  <th>Estación</th>
                   <th>Sede</th>
                   <th>Desde</th>
                   <th>Hasta</th>
@@ -891,7 +891,7 @@ onMounted(async () => {
               icon="warehouse"
               tone="warn"
               title="Sin estaciones."
-              hint="Sin estaciones no se pueden asignar usuarios ni recibir vehiculos."
+              hint="Sin estaciones no se pueden asignar usuarios ni recibir vehículos."
             >
               <a class="jump" href="#nueva-estacion">
                 <Icon name="plus" :size="14" />
@@ -901,10 +901,10 @@ onMounted(async () => {
           </div>
         </Card>
 
-        <Card id="nueva-estacion" :level="2" icon="plus" title="Nueva estacion">
+        <Card id="nueva-estacion" :level="2" icon="plus" title="Nueva estación">
           <form novalidate class="form form-grid" @submit.prevent="addStation">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
-              <span class="field__label">Codigo</span>
+              <span class="field__label">Código</span>
               <input v-model="stationForm.code" class="input" type="text" required />
             </label>
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
@@ -928,7 +928,7 @@ onMounted(async () => {
             </label>
             <div class="field field--action">
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
-                Crear estacion
+                Crear estación
               </UiButton>
             </div>
           </form>
@@ -944,14 +944,14 @@ onMounted(async () => {
           flush
           icon="clock"
           title="Turnos operativos"
-          hint="Fuera de turno, quien cierre la operacion se encarga de las solicitudes de retiro pendientes."
+          hint="Fuera de turno, quien cierre la operación se encarga de las solicitudes de retiro pendientes."
         >
           <div class="banner-zone">
             <p v-if="currentShift" class="banner banner--info alert" role="status">
               <Icon name="info" :size="15" />
               <span>
                 Turno actual: <strong>{{ currentShift.name }}</strong>
-                ({{ currentShift.startTime }}â€“{{ currentShift.endTime }})
+                ({{ currentShift.startTime }}–{{ currentShift.endTime }})
               </span>
             </p>
             <p v-else class="banner banner--warn alert" role="status">
@@ -964,7 +964,7 @@ onMounted(async () => {
             <table class="shifts-table">
               <thead>
                 <tr>
-                  <th>Codigo</th>
+                  <th>Código</th>
                   <th>Nombre</th>
                   <th>Desde</th>
                   <th>Hasta</th>
