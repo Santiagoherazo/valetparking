@@ -316,6 +316,7 @@ const doneAssignments = computed(() =>
             <p class="job__money">
               <span class="job__money-label">Saldo</span>
               <span class="job__money-value">{{ money(row.due) }}</span>
+              <span class="job__money-sub">Abonado {{ money(row.paid) }}</span>
             </p>
           </div>
           <p class="job__client">{{ row.client }}</p>
@@ -570,6 +571,13 @@ const doneAssignments = computed(() =>
   font-size: 1rem;
   font-weight: 700;
   color: var(--warn);
+}
+
+.job__money-sub {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--muted);
 }
 
 .job__actions {

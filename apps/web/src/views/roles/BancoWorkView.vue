@@ -1028,6 +1028,7 @@ function assigneeName(orderId: string): string {
             </div>
             <div class="job__money">
               <p class="job__due">{{ money(row.due) }}</p>
+              <p class="job__paid">Abonado {{ money(row.paid) }}</p>
               <StatusBadge
                 :status="row.due === 0 ? 'PAID' : 'PENDING'"
                 :label="row.due === 0 ? 'Sin saldo' : 'Saldo pendiente'"
@@ -1488,6 +1489,12 @@ function assigneeName(orderId: string): string {
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--text);
+}
+
+.job__paid {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--muted);
 }
 
 .job__actions {
