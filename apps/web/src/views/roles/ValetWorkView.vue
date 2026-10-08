@@ -121,17 +121,20 @@ async function confirmTakeKeys(payload: {
   const row = takingKeys.value;
   if (!row) return;
   const ok = await run(async () => {
-    await createParkingOperation({
-      orderItemId: row.itemId,
-      vehicleId: row.vehicleId,
-      ticketCode: row.orderNumber,
-    });
+    // Primero la evidencia y despues la operacion: si la subida falla (formato
+    // no admitido o archivo muy grande) no queda un parqueo registrado sin su
+    // video, y el siguiente intento no choca con la unicidad por item.
     await uploadOrderMedia({
       orderId: row.orderId,
       kind: 'VEHICLE',
       file: payload.file,
       mediaType: payload.mediaType,
-      description: payload.note || 'Foto de placa (valet)',
+      description: payload.note || 'Video de recepcion (valet)',
+    });
+    await createParkingOperation({
+      orderItemId: row.itemId,
+      vehicleId: row.vehicleId,
+      ticketCode: row.orderNumber,
     });
     return true as const;
   }, `Llaves recibidas · ${row.plate}`);

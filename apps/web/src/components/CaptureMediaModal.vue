@@ -4,7 +4,7 @@
  * elegido junto con una nota opcional para subirlo a `order_media`.
  */
 
-import { onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 
 const props = withDefaults(
   defineProps<{
@@ -33,6 +33,16 @@ const preview = ref<string | null>(null);
 const mediaType = ref<'PHOTO' | 'VIDEO'>('PHOTO');
 const note = ref('');
 
+/**
+ * Con video obligatorio no basta con no hacer nada al confirmar: el boton
+ * quedaba muerto sin decir por que. Se avisa y se bloquea la confirmacion.
+ */
+const videoError = computed<string | null>(() => {
+  if (!props.acceptVideo || !file.value) return null;
+  if (mediaType.value === 'VIDEO') return null;
+  return 'Se requiere un video del vehículo. Vuelve a elegir y selecciona un archivo de video.';
+});
+
 function revoke() {
   if (preview.value) URL.revokeObjectURL(preview.value);
   preview.value = null;
@@ -50,14 +60,7 @@ function onFile(event: Event) {
 }
 
 function confirm() {
-  if (!file.value) return;
-  // Si acepta video, priorizar video como obligatorio: si suben foto sola, mantenerla pero guiarlos
-  // En este caso forzamos a que sea VIDEO cuando acceptVideo es true? Pero pedimos 'Graba un video obligatorio'.
-  // Hacemos: si acceptVideo y es foto, aun la aceptamos (subtitulo dice obligatorio) — mejor exigir video.
-  if (props.acceptVideo && mediaType.value !== 'VIDEO') {
-    // permitir foto como complementaria? No. Forzar video obligatorio.
-    return;
-  }
+  if (!file.value || videoError.value) return;
   emit('confirm', { file: file.value, mediaType: mediaType.value, note: note.value.trim() });
 }
 
@@ -74,10 +77,11 @@ onBeforeUnmount(revoke);
         <span>{{ props.acceptVideo ? 'Evidencia del vehículo * (video obligatorio)' : 'Foto' }}</span>
         <input
           type="file"
-          :accept="props.acceptVideo ? 'video/*,image/*' : 'image/*'"
+          :accept="props.acceptVideo ? 'video/*' : 'image/*'"
           @change="onFile"
         />
       </label>
+      <p v-if="videoError" class="field__error" role="alert">{{ videoError }}</p>
 
       <div v-if="preview" class="preview">
         <img v-if="mediaType === 'PHOTO'" :src="preview" alt="Vista previa" />
@@ -91,7 +95,7 @@ onBeforeUnmount(revoke);
 
       <div class="actions">
         <button type="button" class="btn ghost" @click="emit('cancel')">Cancelar</button>
-        <button type="button" class="btn" :disabled="!file" @click="confirm">
+        <button type="button" class="btn" :disabled="!file || !!videoError" @click="confirm">
           {{ props.confirmLabel }}
         </button>
       </div>
@@ -141,6 +145,12 @@ onBeforeUnmount(revoke);
 
 .field input {
   font-size: 0.85rem;
+}
+
+.field__error {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--danger, #b42318);
 }
 
 .preview img,

@@ -54,7 +54,8 @@ const AUTH_MESSAGES: Record<string, string> = {
 /** Mensaje legible para errores de PostgREST / Auth. */
 export function describeError(error: unknown): string {
   if (!error) return 'Error desconocido';
-  if (typeof error === 'string') return error;
+  // Los mensajes de Storage llegan como texto plano y tambien van en ingles.
+  if (typeof error === 'string') return describePostgresError(undefined, error) ?? error;
   const e = error as {
     message?: string;
     details?: string;
@@ -69,5 +70,38 @@ export function describeError(error: unknown): string {
     return 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.';
   }
   if (/invalid login credentials/i.test(message)) return 'Documento o contraseña incorrectos.';
+  // Errores de Postgres/Storage que llegan en ingles: al usuario solo le
+  // importa que puede (o no) hacer a continuacion.
+  const friendly = describePostgresError(e.code, message);
+  if (friendly) return friendly;
   return [message, e.details, e.hint].filter(Boolean).join(' · ') || 'Error desconocido';
+}
+
+/** Codigos de Postgres y mensajes de Storage que se traducen antes de pintarlos. */
+const POSTGRES_MESSAGES: Record<string, string> = {
+  '23505': 'Ese registro ya existe. Recarga la lista e inténtalo de nuevo.',
+  '23503': 'La referencia ya no existe: otro usuario la cambió. Recarga la lista.',
+  '23514': 'Los datos no cumplen las reglas de negocio.',
+  '42501': 'No tienes permiso para realizar esta acción.',
+  '53300': 'El servidor está saturado. Espera unos segundos y vuelve a intentarlo.',
+  '57014': 'La operación tardó demasiado. Vuelve a intentarlo.',
+  '53400': 'La operación tardó demasiado. Vuelve a intentarlo.',
+};
+
+function describePostgresError(code: string | undefined, message: string): string | null {
+  if (code && POSTGRES_MESSAGES[code]) return POSTGRES_MESSAGES[code];
+  const mime = /mime type ([^\s]+) is not supported/i.exec(message)?.[1];
+  if (mime) {
+    return `Formato no admitido (${mime}). Usa MP4, MOV o WEBM para video y JPG o PNG para foto.`;
+  }
+  if (/exceeded the maximum allowed size/i.test(message)) {
+    return 'El archivo supera el tamaño máximo de 60 MB. Graba un video más corto.';
+  }
+  if (/row-level security/i.test(message)) {
+    return 'No tienes permiso para realizar esta acción.';
+  }
+  if (/statement timeout|canceling statement/i.test(message)) {
+    return 'La operación tardó demasiado. Vuelve a intentarlo.';
+  }
+  return null;
 }

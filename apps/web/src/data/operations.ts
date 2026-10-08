@@ -658,7 +658,16 @@ export async function createParkingOperation(input: CreateParkingOperationInput)
     })
     .select('id')
     .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo registrar el parqueo').id;
+  if (result.error) {
+    // Unicidad por item: ya existe una operacion (un valet llego primero o un
+    // intento anterior quedo a medias). El mensaje generico de Postgres no le
+    // dice nada al usuario.
+    if (result.error.code === '23505') {
+      throw new Error('Este vehículo ya fue recibido por otro usuario. Recarga la lista.');
+    }
+    throw new Error(describeError(result.error));
+  }
+  return (result.data as { id: string }).id;
 }
 
 export async function setParkingOperationStatus(
@@ -833,6 +842,47 @@ function detectMediaType(file: File): MediaType {
   return ['mp4', 'mov', 'webm', 'avi', 'mkv'].includes(ext) ? 'VIDEO' : 'PHOTO';
 }
 
+/** Content-Type conocidos por extension, para cuando el navegador no informa. */
+const MIME_BY_EXT: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  '3gp': 'video/3gpp',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+};
+
+/**
+ * Content-Type de la subida.
+ *
+ * En el movil el archivo elegido a veces llega vacio o como
+ * `application/octet-stream` (Descargas o el selector de documentos): Storage
+ * lo rechaza aunque la extension sea valida. Se decide por la extension
+ * cuando el navegador no informa un tipo util.
+ */
+function mediaContentType(file: File, ext: string, mediaType: MediaType): string {
+  const declared = file.type.trim();
+  if (/^(image|video)\//.test(declared)) return declared;
+  return MIME_BY_EXT[ext] ?? (mediaType === 'VIDEO' ? 'video/mp4' : 'image/jpeg');
+}
+
+/**
+ * Devuelve el archivo con el tipo corregido.
+ *
+ * Pasa el tipo por la propia referencia (y no por la opcion `contentType` de
+ * la subida): el navegador arma el multipart con el tipo del Blob, asi que
+ * `contentType` solo no evita el rechazo de Storage.
+ */
+function withContentType(file: File, type: string): File {
+  if (file.type === type) return file;
+  return new File([file], file.name, { type, lastModified: file.lastModified });
+}
+
 export interface UploadOrderMediaInput {
   orderId: string;
   file: File;
@@ -861,15 +911,18 @@ export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<st
   const ext = file.name.split('.').pop()?.toLowerCase() || fallbackExt;
   const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `${input.orderId}/${input.kind.toLowerCase()}/${token}.${ext}`;
+  const contentType = mediaContentType(file, ext, mediaType);
 
-  const upload = await client.storage.from(MEDIA_BUCKET).upload(path, file, {
-    // Las rutas llevan timestamp y token: el contenido de una URL nunca cambia,
-    // asi que se puede cachear para siempre en lugar de una hora.
-    cacheControl: '31536000, immutable',
-    upsert: false,
-    contentType: file.type || undefined,
-  });
-  if (upload.error) throw new Error(upload.error.message);
+  const upload = await client.storage
+    .from(MEDIA_BUCKET)
+    .upload(path, withContentType(file, contentType), {
+      // Las rutas llevan timestamp y token: el contenido de una URL nunca cambia,
+      // asi que se puede cachear para siempre en lugar de una hora.
+      cacheControl: '31536000, immutable',
+      upsert: false,
+      contentType,
+    });
+  if (upload.error) throw new Error(describeError(upload.error.message));
 
   const url = client.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
   const { error } = await client.from('order_media').insert({
