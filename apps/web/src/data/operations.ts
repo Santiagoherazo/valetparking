@@ -568,6 +568,19 @@ export async function setOrderDeliveryAssignment(
   if (error) throw new Error(describeError(error));
 }
 
+/** Registra el destino del vehiculo (restaurante/sector) cuando se pide el retiro. */
+export async function setOrderDestination(
+  orderId: string,
+  destinationStationId: string | null,
+  sectorId: string | null,
+): Promise<void> {
+  const { error } = await requireSupabase()
+    .from('orders')
+    .update({ destination_station_id: destinationStationId, sector_id: sectorId })
+    .eq('id', orderId);
+  if (error) throw new Error(describeError(error));
+}
+
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   const { error } = await requireSupabase().from('order_items').update({ status }).eq('id', itemId);
   if (error) throw new Error(describeError(error));

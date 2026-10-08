@@ -6,6 +6,7 @@
  * datos del cliente, la placa, el servicio, los objetos de valor (foto/video),
  * la evidencia visual del vehiculo (video obligatorio + foto opcional) y la
  * firma del cliente. Al confirmar, la orden nace recibida (IN_PROGRESS) con su recibo.
+ * El destino (restaurante/sector) y el conductor se piden luego, al solicitar el retiro.
  *
  * La estacion la asigna el administrador; aqui solo se muestra. No se piden
  * documento, tipo de vehiculo, kilometraje ni nivel de combustible.
@@ -39,6 +40,7 @@ import {
   listStations,
   saveSignature,
   setOrderDeliveryAssignment,
+  setOrderDestination,
   setOrderReceivedBy,
   setOrderStatus,
   setParkingOperationStatus,
@@ -83,13 +85,16 @@ const form = reactive({
   model: '',
   color: '',
   serviceId: '',
-  destinationStationId: '',
-  sectorId: '',
   hasDamage: false,
   observations: '',
 });
 
-
+/** Destino (restaurante/sector) y conductor: se piden al solicitar el retiro, no al recibir. */
+const retiro = reactive({
+  destinationStationId: '',
+  sectorId: '',
+  conductorId: '',
+});
 
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
@@ -98,11 +103,8 @@ const restaurants = computed(() =>
   stations.value.filter((s) => s.type === 'RESTAURANT' && s.isActive),
 );
 
-/** Nombre de una opcion de combo por su id ('' si no esta). */
-function optionName(list: { id: string; name: string }[], id: string): string {
-  if (!id) return '';
-  return list.find((item) => item.id === id)?.name ?? '';
-}
+/** Conductores disponibles: los valets de la sede traen el vehiculo de vuelta. */
+const conductorOptions = computed(() => staff.value.filter((s) => s.role === 'VALET'));
 
 /* ------------------------------ Objetos de valor --------------------------- */
 
@@ -196,9 +198,9 @@ onMounted(async () => {
     // El sector viene puesto por el banco (su estacion trae uno por defecto);
     // el restaurante no: es el que el cliente esta visitando. Solo se
     // preselecciona si no hay mas remedio (un unico restaurante en la sede).
-    form.sectorId = assignedStation.value?.defaultSectorId ?? '';
+    retiro.sectorId = assignedStation.value?.defaultSectorId ?? '';
     const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
-    form.destinationStationId = single?.id ?? '';
+    retiro.destinationStationId = single?.id ?? '';
 
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
@@ -222,8 +224,6 @@ function resetForm(): void {
   form.brand = '';
   form.model = '';
   form.color = '';
-  form.destinationStationId = '';
-  form.sectorId = '';
   form.hasDamage = false;
   form.observations = '';
   hasValuables.value = false;
@@ -260,8 +260,6 @@ interface Receipt {
   service: string;
   total: number;
   station: string;
-  restaurant: string;
-  sector: string;
   receiver: string;
   receivedAt: string;
   signed: boolean;
@@ -281,14 +279,6 @@ async function receive(): Promise<void> {
       required('phone', 'Celular', form.phone),
       required('plate', 'Placa', form.plate),
       required('serviceId', 'Servicio', form.serviceId),
-      // Solo se exige si la sede tiene de donde escoger: sin restaurantes ni
-      // sectores cargados el formulario no podria completarse.
-      ...(restaurants.value.length > 0
-        ? [required('destinationStationId', 'Restaurante', form.destinationStationId)]
-        : []),
-      ...(sectors.value.length > 0
-        ? [required('sectorId', 'Sector', form.sectorId)]
-        : []),
     ])
   ) {
     return;
@@ -351,8 +341,10 @@ async function receive(): Promise<void> {
       userId: customer.id,
       vehicleId: vehicle.id,
       stationId: assignedStationId.value,
-      destinationStationId: form.destinationStationId || null,
-      sectorId: form.sectorId || null,
+      // El destino (restaurante/sector) se registra mas adelante, al solicitar
+      // el retiro del vehiculo.
+      destinationStationId: null,
+      sectorId: null,
       source: 'WALK_IN',
       items: [{ serviceId: service.id, quantity: 1, unitPrice: service.price }],
     });
@@ -403,8 +395,6 @@ async function receive(): Promise<void> {
       service: service.name,
       total: service.price,
       station: assignedStation.value?.name ?? branchName.value,
-      restaurant: optionName(restaurants.value, form.destinationStationId),
-      sector: optionName(sectors.value, form.sectorId),
       receiver: receiverName(receiver),
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
@@ -493,11 +483,55 @@ const waitingExit = computed(() =>
   dataset.value.parkingOperations.filter((op) => op.status === 'EXIT_REQUESTED' && opInScope(op)),
 );
 
+/**
+ * Reglas del destino y del conductor al solicitar el retiro. Solo se exigen si
+ * la sede tiene de donde escoger: sin restaurantes, sectores ni valets
+ * cargados, no habria forma de completar el formulario.
+ */
+function validRetiro(): boolean {
+  return validate([
+    ...(restaurants.value.length > 0
+      ? [required('retiroRestaurant', 'Restaurante', retiro.destinationStationId)]
+      : []),
+    ...(sectors.value.length > 0
+      ? [required('retiroSector', 'Sector', retiro.sectorId)]
+      : []),
+    ...(conductorOptions.value.length > 0
+      ? [required('retiroConductor', 'Conductor', retiro.conductorId)]
+      : []),
+  ]);
+}
+
 async function requestExit(row: ExitRow): Promise<void> {
-  await run(
-    () => setParkingOperationStatus(row.opId, 'EXIT_REQUESTED'),
-    `Retiro solicitado · ${row.plate}`,
-  );
+  // El destino (restaurante/sector) y el conductor que trae el vehiculo se
+  // piden aqui, cuando el cliente solicita su carro, no al recibirlo.
+  if (!validRetiro()) return;
+
+  const conductorId = retiro.conductorId || null;
+
+  const ok = await run(async () => {
+    if (restaurants.value.length > 0 || sectors.value.length > 0) {
+      await setOrderDestination(
+        row.orderId,
+        retiro.destinationStationId || null,
+        retiro.sectorId || null,
+      );
+    }
+    if (conductorId) {
+      await setOrderDeliveryAssignment(row.orderId, conductorId);
+    }
+    await setParkingOperationStatus(row.opId, 'EXIT_REQUESTED');
+    if (conductorId) {
+      void notifyPush({
+        userIds: [conductorId],
+        title: 'Retiro asignado',
+        body: `Te asignaron traer el vehículo ${row.plate} (orden ${row.orderNumber}) de vuelta a la recepción.`,
+        url: '/',
+      });
+    }
+  }, `Retiro solicitado · ${row.plate}`);
+
+  return ok;
 }
 
 /** Solicitud manual de retiro escribiendo la placa (cuando el cliente la pide). */
@@ -642,8 +676,6 @@ function assigneeName(orderId: string): string {
         <div><dt>Servicio</dt><dd>{{ receipt.service }}</dd></div>
         <div><dt>Total</dt><dd class="mono">{{ money(receipt.total) }}</dd></div>
         <div><dt>Estación</dt><dd>{{ receipt.station }}</dd></div>
-        <div v-if="receipt.restaurant"><dt>Restaurante</dt><dd>{{ receipt.restaurant }}</dd></div>
-        <div v-if="receipt.sector"><dt>Sector</dt><dd>{{ receipt.sector }}</dd></div>
         <div><dt>Recibe</dt><dd>{{ receipt.receiver }}</dd></div>
         <div><dt>Recibido</dt><dd>{{ dateTime(receipt.receivedAt) }}</dd></div>
         <div>
@@ -769,36 +801,6 @@ function assigneeName(orderId: string): string {
             <select v-model="form.serviceId" class="input">
               <option v-for="s in services" :key="s.id" :value="s.id">
                 {{ s.name }} · {{ money(s.price) }}
-              </option>
-            </select>
-          </label>
-        </div>
-      </div>
-
-      <div v-if="restaurants.length > 0 || sectors.length > 0" class="block">
-        <h3 class="subhead"><Icon name="pin" :size="14" /> Destino</h3>
-        <div class="form-grid">
-          <label
-            v-if="restaurants.length > 0"
-            class="field"
-            :class="{ 'field--invalid': invalidKeys.includes('destinationStationId') }"
-          >
-            <span class="field__label">Restaurante *</span>
-            <select v-model="form.destinationStationId" class="input">
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
-            </select>
-          </label>
-          <label
-            v-if="sectors.length > 0"
-            class="field"
-            :class="{ 'field--invalid': invalidKeys.includes('sectorId') }"
-          >
-            <span class="field__label">Sector *</span>
-            <select v-model="form.sectorId" class="input">
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="sec in sectors" :key="sec.id" :value="sec.id">
-                {{ sec.name }}
               </option>
             </select>
           </label>
@@ -1002,8 +1004,53 @@ function assigneeName(orderId: string): string {
       class="phase phase--patio"
       icon="warehouse"
       title="Solicitar retiro"
-      hint="Paso 2 · Avisa al patio para que saque el vehículo"
+      hint="Paso 2 · Destino, conductor y aviso al patio"
     >
+      <div
+        v-if="restaurants.length > 0 || sectors.length > 0 || conductorOptions.length > 0"
+        class="block"
+      >
+        <h3 class="subhead"><Icon name="pin" :size="14" /> Destino y conductor</h3>
+        <div class="form-grid">
+          <label
+            v-if="restaurants.length > 0"
+            class="field"
+            :class="{ 'field--invalid': invalidKeys.includes('retiroRestaurant') }"
+          >
+            <span class="field__label">Restaurante *</span>
+            <select v-model="retiro.destinationStationId" class="input">
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
+            </select>
+          </label>
+          <label
+            v-if="sectors.length > 0"
+            class="field"
+            :class="{ 'field--invalid': invalidKeys.includes('retiroSector') }"
+          >
+            <span class="field__label">Sector *</span>
+            <select v-model="retiro.sectorId" class="input">
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="sec in sectors" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
+            </select>
+          </label>
+          <label
+            v-if="conductorOptions.length > 0"
+            class="field"
+            :class="{ 'field--invalid': invalidKeys.includes('retiroConductor') }"
+          >
+            <span class="field__label">Conductor *</span>
+            <select v-model="retiro.conductorId" class="input">
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="c in conductorOptions" :key="c.id" :value="c.id">
+                {{ `${c.name} ${c.lastName ?? ''}`.trim() }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">Se pregunta cuando el cliente pide su vehículo: el conductor lo trae de vuelta.</p>
+      </div>
+
       <form class="plate-form" novalidate @submit.prevent="manualRequestExit">
         <label class="field" :class="{ 'field--invalid': invalidKeys.includes('manualPlate') }">
           <span class="field__label">Placa del vehículo</span>

@@ -2,8 +2,10 @@
 /**
  * Estacion de trabajo del KEY: parqueadero.
  *
- * Administra las llaves y los tickets de salida: recibe el vehiculo del valet,
- * lo estaciona, organiza su salida y lo marca listo para entrega.
+ * Administra las llaves y los tickets: recibe el vehiculo del valet (captura la
+ * foto de la placa y quien lo ingresa), lo estaciona y lo marca listo cuando el
+ * banco solicita el retiro. La salida la pide el banco, no el parqueadero: aqui
+ * no se pide firma.
  */
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
@@ -14,7 +16,6 @@ import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import StatTile from '@/components/ui/StatTile.vue';
-import SignatureModal from '@/components/SignatureModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
@@ -23,13 +24,13 @@ import {
   createAssignment,
   createParkingOperation,
   listAssignableValets,
-  saveSignature,
   setOrderItemStatus,
   setParkingOperationSpace,
   setParkingOperationStatus,
   uploadOrderMedia,
   type AssignableValet,
 } from '@/core/operations';
+import { required, validate, type Check } from '@/lib/validation';
 import { duration, time } from '@/lib/format';
 
 const auth = useAuthStore();
@@ -54,19 +55,15 @@ function inBranch(orderBranchId: string): boolean {
 }
 
 const NEXT: Partial<Record<ParkingOperationStatus, ParkingOperationStatus>> = {
-  PARKED: 'EXIT_REQUESTED',
   EXIT_REQUESTED: 'READY_FOR_DELIVERY',
   DELIVERED: 'COMPLETED',
 };
 const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
-  PARKED: 'Solicitar salida',
   EXIT_REQUESTED: 'Marcar listo',
   DELIVERED: 'Completar',
 };
 
 const spaceFor = reactive<Record<string, string>>({});
-/** Valet elegido por el key para cada item, indexado por `orderItemId`. */
-const valetFor = reactive<Record<string, string>>({});
 const valets = ref<AssignableValet[]>([]);
 
 /**
@@ -112,15 +109,12 @@ interface ParkRow {
   plate: string;
 }
 
-interface MediaDraft {
-  file: File | null;
-  previewUrl: string | null;
-  mediaType: 'PHOTO' | 'VIDEO';
-}
-
 const receiving = ref<ParkRow | null>(null);
-const evidence = reactive<MediaDraft>({ file: null, previewUrl: null, mediaType: 'PHOTO' });
-const notes = ref('');
+const valetId = ref('');
+const platePhoto = ref<File | null>(null);
+const platePreview = ref<string | null>(null);
+const modalError = ref<string | null>(null);
+const modalErrors = ref<string[]>([]);
 
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
 const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
@@ -176,39 +170,58 @@ const activeOperations = computed(() =>
 );
 
 function openReceive(row: ParkRow): void {
-  resetEvidence();
-  notes.value = '';
-  // Si el item ya tiene valet, se deja elegido para no perder la asignacion al
-  // volver a tocar el selector.
-  const current = liveValetOf(row.itemId);
-  valetFor[row.itemId] = current ?? '';
+  resetPhoto();
+  modalError.value = null;
+  modalErrors.value = [];
+  // Si el item ya tiene valet, se deja elegido para no perder la asignacion.
+  valetId.value = liveValetOf(row.itemId) ?? '';
   receiving.value = row;
 }
 
-function onEvidence(event: Event): void {
+function onPlatePhoto(event: Event): void {
   const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-  if (evidence.previewUrl) URL.revokeObjectURL(evidence.previewUrl);
-  evidence.file = file;
-  evidence.previewUrl = file ? URL.createObjectURL(file) : null;
-  evidence.mediaType = file && file.type.startsWith('video/') ? 'VIDEO' : 'PHOTO';
+  if (platePreview.value) URL.revokeObjectURL(platePreview.value);
+  platePhoto.value = file;
+  platePreview.value = file ? URL.createObjectURL(file) : null;
 }
 
-function resetEvidence(): void {
-  if (evidence.previewUrl) URL.revokeObjectURL(evidence.previewUrl);
-  evidence.file = null;
-  evidence.previewUrl = null;
-  evidence.mediaType = 'PHOTO';
+function resetPhoto(): void {
+  if (platePreview.value) URL.revokeObjectURL(platePreview.value);
+  platePhoto.value = null;
+  platePreview.value = null;
 }
 
-onBeforeUnmount(resetEvidence);
+onBeforeUnmount(resetPhoto);
 
-async function confirmPark(payload: { signature: string | null; receivedBy: string | null }): Promise<void> {
+function closeReceive(): void {
+  receiving.value = null;
+  valetId.value = '';
+  resetPhoto();
+  modalError.value = null;
+  modalErrors.value = [];
+}
+
+/** Validacion del modal: quien ingresa (si hay valets) y foto de la placa. */
+function confirmReceipt(): void {
+  const checks: Check[] = [];
+  if (valets.value.length > 0) checks.push(required('valetId', 'Quién ingresa el vehículo', valetId.value));
+  checks.push(required('platePhoto', 'Foto de la placa', platePhoto.value));
+  const result = validate(checks);
+  if (!result.ok) {
+    modalErrors.value = result.keys;
+    modalError.value = result.message;
+    return;
+  }
+  modalErrors.value = [];
+  modalError.value = null;
+  void confirmPark({ valetId: valetId.value, platePhoto: platePhoto.value });
+}
+
+async function confirmPark(payload: { valetId: string; platePhoto: File | null }): Promise<void> {
   const row = receiving.value;
   if (!row) return;
   const spaceId = spaceFor[row.itemId] || null;
-  const file = evidence.file;
-  const mediaType = evidence.mediaType;
-  const description = notes.value || null;
+  const file = payload.platePhoto;
 
   const opId = await run(async () => {
     if (row.operationId) {
@@ -224,25 +237,24 @@ async function confirmPark(payload: { signature: string | null; receivedBy: stri
   }, 'Vehiculo recibido en parqueadero');
   if (!opId) return;
 
-  await run(async () => {
-    if (payload.signature) await saveSignature(row.orderId, payload.signature);
-    if (file) {
-      await uploadOrderMedia({
+  await run(
+    () =>
+      uploadOrderMedia({
         orderId: row.orderId,
         kind: 'VEHICLE',
-        file,
-        mediaType,
-        description,
-      });
-    }
-  }, 'Evidencia de recepcion guardada');
+        file: file as File,
+        mediaType: 'PHOTO',
+        description: 'Foto de la placa',
+      }),
+    'Foto de la placa guardada',
+  );
 
   await run(() => setParkingOperationStatus(opId, 'PARKED'), 'Vehiculo estacionado');
 
   // La asignacion va despues del parqueo: si el item ya tiene valet, el key solo
   // confirma, y si elige a otro se crea una asignacion nueva (el trigger valida
   // que el rol del empleado case con el del servicio).
-  const staffId = valetFor[row.itemId] || null;
+  const staffId = payload.valetId || null;
   if (staffId && staffId !== liveValetOf(row.itemId)) {
     await run(
       () =>
@@ -255,9 +267,7 @@ async function confirmPark(payload: { signature: string | null; receivedBy: stri
     );
   }
 
-  receiving.value = null;
-  resetEvidence();
-  notes.value = '';
+  closeReceive();
 }
 
 async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
@@ -347,18 +357,6 @@ function elapsed(entryAt: string | null): string {
             />
           </div>
           <label class="field">
-            <span class="field__label">Valet responsable</span>
-            <select v-model="valetFor[row.itemId]" class="input">
-              <option value="">Sin asignar</option>
-              <option v-for="v in valets" :key="v.id" :value="v.id">
-                {{ v.name }} {{ v.lastName }}
-              </option>
-            </select>
-            <span v-if="liveValetOf(row.itemId)" class="hint-note">
-              Ya asignado a {{ valetName(liveValetOf(row.itemId)) }}
-            </span>
-          </label>
-          <label class="field">
             <span class="field__label">Espacio</span>
             <select v-model="spaceFor[row.itemId]" class="input">
               <option value="">Sin asignar</option>
@@ -437,40 +435,53 @@ function elapsed(entryAt: string | null): string {
       />
     </Card>
 
-    <SignatureModal
-      v-if="receiving"
-      title="Recibir y estacionar"
-      :subtitle="`${receiving.plate} · firma y evidencia del vehículo`"
-      @confirm="confirmPark"
-      @cancel="receiving = null"
-    >
-      <label class="field">
-        <span class="field__label">Comentarios / observaciones</span>
-        <input
-          v-model="notes"
-          class="input"
-          type="text"
-          placeholder="Estado, rayones, objetos, ubicación..."
-        />
-      </label>
-      <div class="media-row">
-        <input type="file" accept="image/*,video/*" capture="environment" @change="onEvidence" />
-        <a
-          v-if="evidence.previewUrl && evidence.mediaType === 'VIDEO'"
-          :href="evidence.previewUrl"
-          target="_blank"
-          class="link"
-        >
-          Ver video
-        </a>
-        <img
-          v-else-if="evidence.previewUrl"
-          :src="evidence.previewUrl"
-          class="thumb"
-          alt="Evidencia"
-        />
+    <div v-if="receiving" class="modal" @click.self="closeReceive">
+      <div class="modal__box">
+        <header class="modal__head">
+          <div>
+            <h3>Recibir y estacionar</h3>
+            <p class="modal__sub">{{ receiving.plate }} · quien ingresa el vehículo y foto de la placa</p>
+          </div>
+          <button type="button" class="modal__x" @click="closeReceive">×</button>
+        </header>
+
+        <label class="field" :class="{ 'field--invalid': modalErrors.includes('valetId') }">
+          <span class="field__label">Quién ingresa el vehículo *</span>
+          <select
+            v-if="valets.length > 0"
+            v-model="valetId"
+            class="input"
+          >
+            <option value="" disabled>Seleccione...</option>
+            <option v-for="v in valets" :key="v.id" :value="v.id">
+              {{ v.name }} {{ v.lastName }}
+            </option>
+          </select>
+          <span v-else class="hint-note">Sin valets disponibles en la sede.</span>
+          <span v-if="liveValetOf(receiving.itemId)" class="hint-note">
+            Ya asignado a {{ valetName(liveValetOf(receiving.itemId)) }}
+          </span>
+        </label>
+
+        <label class="field" :class="{ 'field--invalid': modalErrors.includes('platePhoto') }">
+          <span class="field__label">Foto de la placa *</span>
+          <span class="field__row">
+            <input class="input" type="file" accept="image/*" capture="environment" @change="onPlatePhoto" />
+          </span>
+          <img v-if="platePreview" :src="platePreview" class="thumb thumb--plate" alt="Foto de la placa" />
+          <span class="hint-note">Toma una foto en la que se lea la placa del vehículo.</span>
+        </label>
+
+        <p v-if="modalError" class="banner banner--error" role="alert">{{ modalError }}</p>
+
+        <footer class="modal__foot">
+          <UiButton variant="secondary" @click="closeReceive">Cancelar</UiButton>
+          <UiButton variant="primary" icon="parking" :loading="busy" @click="confirmReceipt">
+            Recibir vehículo
+          </UiButton>
+        </footer>
       </div>
-    </SignatureModal>
+    </div>
   </section>
 </template>
 
@@ -616,13 +627,6 @@ function elapsed(entryAt: string | null): string {
   }
 }
 
-.media-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
 .thumb {
   width: 56px;
   height: 56px;
@@ -631,9 +635,64 @@ function elapsed(entryAt: string | null): string {
   border: 1px solid var(--border);
 }
 
-.link {
-  color: var(--accent);
-  font-size: 0.78rem;
-  text-decoration: underline;
+.thumb--plate {
+  width: 104px;
+  height: 72px;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 60;
+}
+
+.modal__box {
+  width: min(460px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+}
+
+.modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.modal__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.modal__sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.modal__x {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.modal__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
 }
 </style>
