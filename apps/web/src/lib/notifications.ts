@@ -142,6 +142,31 @@ async function nativePermission(): Promise<PushPermission> {
   }
 }
 
+const REGISTER_ATTEMPTS = 3;
+const REGISTER_RETRY_DELAY_MS = 1500;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function awaitNativeToken(push: PushPlugin): Promise<string | null> {
+  nativeError = null;
+  const token = new Promise<string | null>((resolve) => {
+    pendingResolve = resolve;
+    pendingTimer = setTimeout(() => settle(null), 8000);
+  });
+  await push.register();
+  return token;
+}
+
+function nativeRegistrationMessage(raw: string | null): string {
+  const reason = (raw ?? '').toLowerCase();
+  if (reason) {
+    return `No se pudo registrar este teléfono para notificaciones. ${raw} Revisa que el teléfono tenga Google Play Services y conexión a internet, y vuelve a intentarlo.`;
+  }
+  return 'No se pudo registrar este teléfono para notificaciones. Revisa la conexión e inténtalo de nuevo.';
+}
+
 async function enableNative(userId: string): Promise<string | null> {
   const push = await nativePlugin();
   let status = await push.checkPermissions();
@@ -151,19 +176,17 @@ async function enableNative(userId: string): Promise<string | null> {
   if (status.receive !== 'granted') return null;
 
   await ensureListeners(userId);
-  nativeError = null;
-  const token = new Promise<string | null>((resolve) => {
-    pendingResolve = resolve;
-    pendingTimer = setTimeout(() => settle(null), 8000);
-  });
-  await push.register();
-  const value = await token;
-  if (value) return value;
-  throw new Error(
-    nativeError
-      ? `No se pudo registrar el dispositivo para notificaciones: ${nativeError}`
-      : 'No se pudo registrar el dispositivo para notificaciones. Revisa la conexión e inténtalo de nuevo.',
-  );
+  // El registro de FCM puede fallar de forma transitoria (red, Google
+  // momentaneamente inalcanzable): un solo intento dejaba el push "roto" hasta
+  // que el usuario pulsara de nuevo. Se reintenta antes de rendirse.
+  let lastError: string | null = null;
+  for (let attempt = 0; attempt < REGISTER_ATTEMPTS; attempt++) {
+    const token = await awaitNativeToken(push);
+    if (token) return token;
+    lastError = nativeError;
+    if (attempt < REGISTER_ATTEMPTS - 1) await sleep(REGISTER_RETRY_DELAY_MS);
+  }
+  throw new Error(nativeRegistrationMessage(lastError));
 }
 
 async function releaseNative(): Promise<string | null> {

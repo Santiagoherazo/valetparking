@@ -52,14 +52,41 @@ const showBanner = computed(() => {
 let registrando = false;
 
 /**
- * Lee el permiso del navegador y, si ya esta concedido, registra el
- * dispositivo. `userId` puede faltar al montar porque la sesion y el perfil
- * se restauran de forma asincrona.
+ * Sincroniza el push con la sesion: si ya se concedio el permiso, registra el
+ * dispositivo. En la app nativa el alta se dispara sola al entrar (permiso del
+ * sistema + registro de FCM) para que los avisos lleguen sin depender de un
+ * banner. `userId` puede faltar al montar porque la sesion y el perfil se
+ * restauran de forma asincrona.
  */
 async function sincronizar(userId?: string): Promise<void> {
-  if (!eligible.value) return;
+  if (!eligible.value || registrando) return;
   permission.value = await pushPermission();
-  if (permission.value !== 'granted' || !userId || registrando) return;
+  if (!userId) return;
+
+  // Nativo: se activa solo al abrir la sesion. Pendiente (nunca se pidio) pide
+  // el permiso del telefono; concedido registra directo. Bloqueado/sin soporte
+  // no se puede hacer nada aqui: el banner avisa como destrabarlo.
+  if (isNative()) {
+    if (permission.value === 'denied' || permission.value === 'unsupported') return;
+    registrando = true;
+    busy.value = true;
+    error.value = null;
+    try {
+      await enablePushNotifications(userId);
+      registrado.value = Boolean(storedPushToken());
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : null;
+    } finally {
+      registrando = false;
+      busy.value = false;
+      permission.value = await pushPermission();
+    }
+    return;
+  }
+
+  // Web: solo si el permiso ya estaba concedido. Sin gesto del usuario el
+  // navegador no muestra el aviso de permisos, asi que aqui manda el boton.
+  if (permission.value !== 'granted') return;
   registrando = true;
   try {
     await enablePushNotifications(userId);
@@ -161,7 +188,7 @@ function dismiss(): void {
     </div>
     <div class="push__actions">
       <button type="button" class="btn btn--tiny btn--primary" :disabled="busy" @click="enable">
-        {{ busy ? 'Activando...' : 'Activar' }}
+        {{ busy ? 'Activando...' : error ? 'Reintentar' : 'Activar' }}
       </button>
       <button type="button" class="btn btn--tiny" @click="dismiss">Ahora no</button>
     </div>

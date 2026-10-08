@@ -242,7 +242,11 @@ function logout(): Promise<unknown> {
         </button>
       </div>
 
-      <nav class="nav" aria-label="Navegacion principal">
+      <nav
+        class="nav"
+        aria-label="Navegacion principal"
+        @click="mobileNavOpen = false"
+      >
         <template v-for="group in nav" :key="group.section">
           <p v-if="!collapsed" class="nav__section">{{ group.section }}</p>
           <hr v-else class="nav__rule" />
