@@ -181,6 +181,11 @@ function regenerate(): void {
   store.regenerate(seed.value);
 }
 
+/** Reintenta la carga de datos sin recargar la pagina entera. */
+function retryLoad(): void {
+  void store.reload();
+}
+
 const loggingOut = ref(false);
 
 /**
@@ -354,9 +359,15 @@ function logout(): Promise<unknown> {
           <p v-if="store.isRefreshing" class="main__refreshing" role="status">
             Actualizando datos...
           </p>
-          <!-- Si ya habia datos, un fallo se avisa sin tirar lo que hay en pantalla. -->
-          <p v-if="store.loadError" class="banner banner--error">
-            No se pudieron actualizar los datos: {{ store.loadError }}
+          <!--
+            Si la carga fallo, la pantalla se queda sin datos: sin este boton el
+            unico remedio era recargar la pagina a mano.
+          -->
+          <p v-if="store.loadError" class="banner banner--error main__error" role="alert">
+            <span>No se pudieron actualizar los datos: {{ store.loadError }}</span>
+            <UiButton size="xs" variant="outline" icon="refresh" @click="retryLoad">
+              Reintentar
+            </UiButton>
           </p>
           <!-- El estado vacio lo pone cada vista, no el shell. -->
           <RouterView v-slot="{ Component }">
@@ -762,6 +773,14 @@ function logout(): Promise<unknown> {
   color: var(--muted);
   text-align: right;
   margin-bottom: 0.35rem;
+}
+
+/* Fallo de carga: el mensaje y la salida de emergencia van juntos. */
+.main__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 @media (max-width: 900px) {

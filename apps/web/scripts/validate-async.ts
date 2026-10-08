@@ -92,17 +92,26 @@ async function settle(orders: string[][], n = 1): Promise<void> {
   }
 }
 
+/** Espera a que el store vuelva a pedir una carga (reintento, agrupado, ...). */
+async function waitForRequest(timeoutMs = 5000): Promise<void> {
+  for (let waited = 0; waited < timeoutMs; waited += 50) {
+    if (pending.length > 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('el store no pidio ninguna carga');
+}
+
 /**
  * Espera a que venza la ventana de agrupado y a que la carga agrupada llegue a
  * pedirse. El store agrupa con un temporizador real, asi que aqui no se puede
  * avanzar el reloj con `nextTick`.
  */
 async function waitForCoalesceWindow(): Promise<void> {
-  for (let waited = 0; waited < 4000; waited += 50) {
-    if (pending.length > 0) return;
-    await new Promise((r) => setTimeout(r, 50));
+  try {
+    await waitForRequest(4000);
+  } catch {
+    throw new Error('la carga agrupada nunca se pidio');
   }
-  throw new Error('la carga agrupada nunca se pidio');
 }
 
 /* ------------------------------ arranque ------------------------------ */
@@ -251,6 +260,29 @@ check(
   lateLoads === 2,
   `cargas=${lateLoads}`,
 );
+
+console.log('\n9. La carga inicial se reintenta tras un fallo');
+// Arranque en frio: con decenas de dispositivos entrando a la vez, las ultimas
+// cargas de la cola expiran por `statement_timeout`. Sin datos en pantalla, el
+// store debe volver a pedirla en vez de dejar el error en pantalla.
+store.reset();
+const beforeRetry = calls;
+const cold = store.reload();
+check('la carga inicial sale enseguida', calls === beforeRetry + 1, `calls=${calls - beforeRetry}`);
+check('con esqueleto mientras no hay datos', store.isLoading, `isLoading=${store.isLoading}`);
+const failedAt = Date.now();
+await fail('canceling statement due to statement timeout');
+// La espera aleatoria del reintento llega hasta 16 s: hay que darle ese margen.
+await waitForRequest(20_000);
+const elapsed = Date.now() - failedAt;
+check('vuelve a pedir la carga tras el fallo', calls === beforeRetry + 2, `calls=${calls - beforeRetry}`);
+check('el reintento espera de verdad', elapsed >= 900, `${elapsed} ms`);
+check('solo hay una carga en vuelo', maxConcurrent === 1, `max=${maxConcurrent}`);
+await settle([['o9', 'o10']]);
+await cold;
+check('el reintento trajo datos', ordersOf() === 2, `ordenes=${ordersOf()}`);
+check('el error dejo de verse', store.loadError === null, store.loadError ?? '');
+check('el esqueleto se apago', !store.isLoading, `isLoading=${store.isLoading}`);
 
 console.log(`\ncargas totales: ${calls}, maximo simultaneas: ${maxConcurrent}`);
 if (failures > 0) {

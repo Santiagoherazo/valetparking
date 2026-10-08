@@ -32,14 +32,17 @@ void (async () => {
   const auth = useAuthStore();
   const data = useDataStore();
   await auth.init();
-  // El refresco se acopla al ciclo de sesion por dentro: arrancar aqui y que el
-  // decide cuando hay sesion o cuando se cierra. Antes de recargar las 17
-  // tablas, `checkForChanges()` consulta una huella barata del estado de la
-  // base; solo si cambio se dispara `reload()`.
+  // El refresco se acopla al ciclo de sesion por dentro: arrancar aqui y que
+  // el decide cuando hay sesion y cuando se cierra. Un evento de Realtime
+  // recarga al momento; el sondeo de fondo solo recarga si la huella cambio.
   startAutoRefresh(
     () => data.checkForChanges(),
+    () => void data.reload({ freshAfter: true }),
     () => void data.reload(),
   );
-  void data.init();
+  // Sin sesion esta misma llamada se hace con token anonimo y muere en RLS:
+  // la carga arranca al entrar con sesion (la dispara `sync` al cambiar de
+  // estado), no antes de saber quien entra.
+  if (auth.isAuthenticated) void data.init();
 })();
 

@@ -263,6 +263,22 @@ export const useDataStore = defineStore('data', () => {
   }
 
   /**
+   * Ventana en la que el eco por Realtime de una escritura propia se ignora.
+   *
+   * La escritura ya recargo el dataset (`freshAfter`); sin este tope, su propio
+   * evento dispararia una segunda recarga completa de 17 tablas justo detras.
+   * Los cambios ajenos, que llegan con la misma via, no suelen caer en esa
+   * ventana y se recargan al momento.
+   */
+  const OWN_CHANGE_GUARD_MS = 1_500;
+  let lastFreshReloadAt = 0;
+
+  /** Dice si el dataset acaba de recargarse por una escritura propia. */
+  function ownChangeCovered(): boolean {
+    return Date.now() - lastFreshReloadAt < OWN_CHANGE_GUARD_MS;
+  }
+
+  /**
    * Recarga asegurando que el propio cambio del que viene la llamada ya se ve.
    *
    * Las lecturas se enganchan a la carga en vuelo; las escrituras (`fresh`)
@@ -322,6 +338,23 @@ export const useDataStore = defineStore('data', () => {
   }
 
   /**
+   * Ventanas de espera entre intentos de la carga inicial.
+   *
+   * No es un backoff exponencial clasico: lo que hay que cortar es que 30
+   * dispositivos fallen a la vez y se reintenten a la vez, otra vez pegados. Por
+   * eso cada ventana es amplia y aleatoria: los reintentos se reparten en el
+   * tiempo y la base los va atendiendo de uno en uno. Medido contra la instancia
+   * real, con ventanas cortas (~2 s) solo 12 de 30 cargas llegaban.
+   */
+  const LOAD_RETRY_WINDOWS_MS = [15_000, 30_000, 60_000];
+  /** Suelo de cada espera: ni reintentos inmediatos ni esperas nulas. */
+  const LOAD_RETRY_MIN_MS = 1_000;
+
+  function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /**
    * Recarga el dataset segun el origen activo (Supabase o semilla demo).
    *
    * `freshAfter` espera a la carga en vuelo y encadena otra detras. Lo necesitan
@@ -351,11 +384,34 @@ export const useDataStore = defineStore('data', () => {
     else isRefreshing.value = true;
     loadError.value = null;
 
+    if (options.freshAfter) lastFreshReloadAt = Date.now();
     inFlight = (async () => {
       try {
-        const next = await container.dataset.load();
-        dataset.value = next;
-        index.value = buildIndex(next);
+        /**
+         * Reintento del arranque en frio.
+         *
+         * Si 30 dispositivos entran a la vez, las ultimas cargas de la cola
+         * expiran por `statement_timeout` aunque el trabajo sea poco. Se vuelve a
+         * pedir dentro de una ventana amplia y aleatoria para que los30 no se
+         * reintenten pegados, y el usuario no se quede con el error. Solo cuando
+         * no hay nada en pantalla: un refresco en segundo plano se repite solo con
+         * el siguiente sondeo o evento de Realtime. El primer intento sale tal
+         * cual, sin esperas de mas.
+         */
+        let attempt = 0;
+        for (;;) {
+          attempt += 1;
+          try {
+            const next = await container.dataset.load();
+            dataset.value = next;
+            index.value = buildIndex(next);
+            break;
+          } catch (error) {
+            const window = LOAD_RETRY_WINDOWS_MS[attempt - 1];
+            if (!blocking || window === undefined) throw error;
+            await delay(LOAD_RETRY_MIN_MS + Math.floor(Math.random() * window));
+          }
+        }
       } catch (error) {
         loadError.value = describeError(error);
       } finally {
@@ -436,6 +492,7 @@ export const useDataStore = defineStore('data', () => {
     reload,
     reloadCoalesced,
     checkForChanges,
+    ownChangeCovered,
     init,
     reset,
   };
