@@ -414,6 +414,27 @@ async function main() {
   );
   log(`estaciones: ${Object.keys(stations).length}`);
 
+  // Sectores del patio, dos por sede: son los que trae el form del banco.
+  const sectors = await upsertByCode(
+    'sectors',
+    Object.keys(branches).flatMap((branchCode) => [
+      { code: `${branchCode}-A`, name: 'Sector A', branch_id: branches[branchCode] },
+      { code: `${branchCode}-B`, name: 'Sector B', branch_id: branches[branchCode] },
+    ]),
+  );
+  log(`sectores: ${Object.keys(sectors).length}`);
+
+  // Cada banco arranca con el primer sector de su sede ya preseleccionado.
+  for (const w of STATIONS.filter((station) => station.type === 'BANK')) {
+    const sectorId = sectors[`${w.branch}-A`];
+    if (!sectorId) continue;
+    const { error } = await supabase
+      .from('stations')
+      .update({ default_sector_id: sectorId })
+      .eq('code', w.code);
+    if (error) throw new Error(`sector por defecto de ${w.code}: ${error.message}`);
+  }
+
   const services = await upsertByCode('services', SERVICES);
   log(`servicios: ${Object.keys(services).length}`);
 
