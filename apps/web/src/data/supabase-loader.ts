@@ -52,8 +52,6 @@ import type {
   Rating,
 } from '@/data/types';
 
-const PAGE_SIZE = 1000;
-
 function num(value: unknown): number {
   if (value === null || value === undefined) return 0;
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -80,41 +78,6 @@ function utcOffsetHours(timezone: string): number {
   } catch {
     return -5;
   }
-}
-
-type QueryBuilder = {
-  range: (from: number, to: number) => QueryBuilder;
-  order: (column: string, opts?: { ascending?: boolean }) => QueryBuilder;
-};
-
-/** Trae todas las filas paginando (PostgREST limita a ~1000 por respuesta). */
-async function selectAll<R>(
-  table: string,
-  select = '*',
-  refine?: (query: QueryBuilder) => QueryBuilder,
-): Promise<R[]> {
-  const client = requireSupabase();
-  const rows: R[] = [];
-  let from = 0;
-  for (;;) {
-    let query = client.from(table).select(select) as unknown as QueryBuilder;
-    // Orden estable obligatorio: sin `order`, PostgREST no garantiza el mismo
-    // orden entre paginas y una tabla mayor a PAGE_SIZE (1000) puede duplicar
-    // o perder filas entre rangos.
-    query = query.order('id', { ascending: true });
-    if (refine) query = refine(query);
-    query = query.range(from, from + PAGE_SIZE - 1);
-    const { data, error } = await (query as unknown as Promise<{
-      data: unknown[] | null;
-      error: unknown;
-    }>);
-    if (error) throw error;
-    const page = (data ?? []) as R[];
-    rows.push(...page);
-    if (page.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
-  }
-  return rows;
 }
 
 /* ------------------------------- Filas crudas ------------------------------ */
@@ -363,83 +326,57 @@ function mapOrderItem(row: RawOrderItem): DemoOrderItem {
   };
 }
 
+interface DatasetLoadPayload {
+  roles?: RawRole[];
+  branches?: RawBranch[];
+  users?: RawUser[];
+  vehicles?: RawVehicle[];
+  services?: RawService[];
+  serviceRates?: RawServiceRate[];
+  coupons?: RawCoupon[];
+  spaces?: RawSpace[];
+  orders?: RawOrder[];
+  history?: RawHistory[];
+  payments?: RawPayment[];
+  operations?: RawOperation[];
+  assignments?: RawAssignment[];
+  inspections?: RawInspection[];
+  damageClaims?: RawDamageClaim[];
+  ratings?: RawRating[];
+  shifts?: RawShift[];
+}
+
+/**
+ * Carga el dataset completo con una sola RPC (`dataset_load`).
+ *
+ * Antes eran 17 peticiones en paralelo (una por tabla). Con varios dispositivos
+ * a la vez esas 17 se multiplicaban y saturaban el pool de conexiones, y la
+ * carga escalaba de forma lineal. La RPC arma el dataset en el servidor y lo
+ * devuelve como un unico jsonb: una peticion por recarga, ya no 17.
+ */
 export async function loadSupabaseDataset(): Promise<DemoDataset> {
-  const [
-    roles,
-    branches,
-    users,
-    vehicles,
-    services,
-    serviceRates,
-    coupons,
-    spaces,
-    orders,
-    history,
-    payments,
-    operations,
-    assignments,
-    inspections,
-    damageClaims,
-    ratings,
-    shifts,
-  ] = await Promise.all([
-    selectAll<RawRole>('roles', 'id, code, name'),
-    selectAll<RawBranch>('branches', 'id, code, name, city, address, total_capacity, timezone'),
-    selectAll<RawUser>(
-      'users',
-      'id, role_id, branch_id, name, last_name, document_type, document_number, email, phone, status, created_at, last_login_at, roles!users_role_id_fkey(code)',
-    ),
-    selectAll<RawVehicle>(
-      'vehicles',
-      'id, user_id, plate, brand, model, year, color, vehicle_type, status',
-    ),
-    selectAll<RawService>(
-      'services',
-      'id, code, name, description, service_type, billing_unit, price, tax_rate, is_active',
-    ),
-    selectAll<RawServiceRate>(
-      'service_rates',
-      'id, service_id, branch_id, vehicle_type, price, valid_from, valid_to',
-    ),
-    selectAll<RawCoupon>(
-      'coupons',
-      'id, code, type, value, valid_from, valid_to, max_uses, is_active',
-    ),
-    selectAll<RawSpace>(
-      'parking_spaces',
-      'id, branch_id, code, zone, floor, space_type, status',
-    ),
-    selectAll<RawOrder>(
-      'orders',
-      'id, order_number, branch_id, user_id, vehicle_id, station_id, received_by, delivered_by, delivery_assigned_to, coupon_id, status, source, subtotal, discount, tax, total, cancel_reason, requested_at, completed_at, cancelled_at, created_at, order_items(id, order_id, service_id, quantity, unit_price, discount, subtotal, status)',
-    ),
-    selectAll<RawHistory>(
-      'order_status_history',
-      'id, order_id, from_status, to_status, changed_at, users(name, last_name)',
-    ),
-    selectAll<RawPayment>(
-      'payments',
-      'id, order_id, amount, tip, method, status, reference, refunded_amount, paid_at, refunded_at, created_at',
-    ),
-    selectAll<RawOperation>(
-      'parking_operations',
-      'id, order_item_id, parking_space_id, vehicle_id, ticket_code, entry_at, parked_at, exit_requested_at, ready_at, exit_at, billed_minutes, status, order_items(order_id)',
-    ),
-    selectAll<RawAssignment>(
-      'service_assignments',
-      'id, order_item_id, staff_id, assignment_role, status, assigned_at, accepted_at, started_at, finished_at, reject_reason, order_items(order_id)',
-    ),
-    selectAll<RawInspection>(
-      'vehicle_inspections',
-      'id, order_id, vehicle_id, inspected_by, inspection_type, mileage, fuel_level, has_damage, customer_signed, observations, created_at, vehicle_inspection_photos(id, inspection_id, photo_type, photo_url)',
-    ),
-    selectAll<RawDamageClaim>(
-      'damage_claims',
-      'id, order_id, description, estimated_cost, paid_cost, status, opened_at, resolved_at',
-    ),
-    selectAll<RawRating>('ratings', 'id, order_id, user_id, staff_id, score, nps, comment, created_at'),
-    selectAll<RawShift>('shift_schedules', 'id, code, name, start_time, end_time, is_active'),
-  ]);
+  const { data, error } = await requireSupabase().rpc('dataset_load');
+  if (error) throw new Error(error.message);
+
+  const payload = (data ?? {}) as DatasetLoadPayload;
+
+  const roles = payload.roles ?? [];
+  const branches = payload.branches ?? [];
+  const users = payload.users ?? [];
+  const vehicles = payload.vehicles ?? [];
+  const services = payload.services ?? [];
+  const serviceRates = payload.serviceRates ?? [];
+  const coupons = payload.coupons ?? [];
+  const spaces = payload.spaces ?? [];
+  const orders = payload.orders ?? [];
+  const history = payload.history ?? [];
+  const payments = payload.payments ?? [];
+  const operations = payload.operations ?? [];
+  const assignments = payload.assignments ?? [];
+  const inspections = payload.inspections ?? [];
+  const damageClaims = payload.damageClaims ?? [];
+  const ratings = payload.ratings ?? [];
+  const shifts = payload.shifts ?? [];
 
   const mappedRoles: DemoRole[] = roles.map((r) => ({ id: r.id, code: r.code, name: r.name }));
 
