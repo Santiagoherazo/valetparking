@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * Invita a activar las notificaciones push dentro de la app nativa.
+ * Invita a activar las notificaciones push del personal autenticado.
  *
- * Solo aparece en la app (Capacitor) para personal autenticado. En el navegador
- * no hay push, de modo que `notificationsSupported()` es false y no se muestra.
- * Si el permiso ya estaba concedido, registra el dispositivo en segundo plano.
+ * Aparece cuando el navegador o la app nativa soportan push y el permiso
+ * todavía no se concedió (`default`). Si el permiso ya estaba concedido, el
+ * dispositivo se registra solo, en segundo plano, sin mostrar el banner.
  */
 
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import {
   enablePushNotifications,
@@ -36,23 +36,45 @@ const showBanner = computed(
   () => eligible.value && permission.value === 'default' && !dismissed.value,
 );
 
-onMounted(async () => {
+let registrando = false;
+
+/**
+ * Lee el permiso del navegador y, si ya esta concedido, registra el
+ * dispositivo. `userId` puede faltar al montar porque la sesion y el perfil
+ * se restauran de forma asincrona.
+ */
+async function sincronizar(userId?: string): Promise<void> {
+  if (!eligible.value) return;
+  permission.value = await pushPermission();
+  if (permission.value !== 'granted' || !userId || registrando) return;
+  registrando = true;
+  try {
+    await enablePushNotifications(userId);
+  } catch {
+    /* una falla de red no debe interrumpir */
+  } finally {
+    registrando = false;
+  }
+}
+
+onMounted(() => {
   try {
     dismissed.value = localStorage.getItem(DISMISS_KEY) === '1';
   } catch {
     /* almacenamiento no disponible */
   }
-  if (!eligible.value) return;
-  permission.value = await pushPermission();
-  const userId = auth.profile?.id;
-  if (permission.value === 'granted' && userId) {
-    try {
-      await enablePushNotifications(userId);
-    } catch {
-      /* una falla de red no debe interrumpir */
-    }
-  }
+  void sincronizar(auth.profile?.id);
 });
+
+// Sin este watch el registro automatico solo corria en el montaje, cuando el
+// perfil todavia no llego: con el permiso ya concedido (caso de quien activo
+// las notificaciones antes) el dispositivo nunca se registraba.
+watch(
+  () => auth.profile?.id,
+  (userId) => {
+    if (userId) void sincronizar(userId);
+  },
+);
 
 async function enable(): Promise<void> {
   const userId = auth.profile?.id;
