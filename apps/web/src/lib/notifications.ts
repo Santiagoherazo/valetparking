@@ -100,6 +100,7 @@ async function nativePlugin(): Promise<PushPlugin> {
 let listenersReady = false;
 let pendingResolve: ((token: string | null) => void) | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+let nativeError: string | null = null;
 
 function settle(token: string | null): void {
   if (pendingTimer) {
@@ -122,6 +123,7 @@ async function ensureListeners(userId: string): Promise<void> {
   });
   await push.addListener('registrationError', (error) => {
     console.warn('[push] error de registro', error);
+    nativeError = error?.error ? `Firebase rechazo el registro: ${error.error}` : null;
     settle(null);
   });
 }
@@ -149,12 +151,17 @@ async function enableNative(userId: string): Promise<string | null> {
   if (status.receive !== 'granted') return null;
 
   await ensureListeners(userId);
+  nativeError = null;
   const token = new Promise<string | null>((resolve) => {
     pendingResolve = resolve;
     pendingTimer = setTimeout(() => settle(null), 8000);
   });
   await push.register();
-  return token;
+  const value = await token;
+  if (value) return value;
+  throw new Error(
+    nativeError ?? 'Firebase no entrego un token de registro para este dispositivo.',
+  );
 }
 
 async function releaseNative(): Promise<string | null> {

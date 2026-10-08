@@ -11,9 +11,11 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import {
   enablePushNotifications,
+  isNative,
   isPushConfigured,
   notificationsSupported,
   pushPermission,
+  storedPushToken,
   type PushPermission,
 } from '@/lib/notifications';
 
@@ -24,6 +26,7 @@ const permission = ref<PushPermission>('unsupported');
 const dismissed = ref(false);
 const busy = ref(false);
 const error = ref<string | null>(null);
+const registrado = ref(Boolean(storedPushToken()));
 
 const eligible = computed(
   () =>
@@ -32,12 +35,19 @@ const eligible = computed(
     isPushConfigured() &&
     notificationsSupported(),
 );
-const showBanner = computed(
-  () =>
-    eligible.value &&
-    !dismissed.value &&
-    (permission.value === 'default' || error.value !== null),
-);
+/**
+ * En el navegador el banner solo tiene sentido con el permiso sin decidir.
+ * En la app nativa se muestra hasta que el dispositivo quede registrado y con
+ * las notificaciones del sistema concedidas: si el telefono las tiene
+ * bloqueadas, hay que avisarlo (el registro de FCM funciona igual y seria un
+ * falso "ya quedo").
+ */
+const showBanner = computed(() => {
+  if (!eligible.value || dismissed.value) return false;
+  if (error.value !== null) return true;
+  if (isNative()) return !(registrado.value && permission.value === 'granted');
+  return permission.value === 'default';
+});
 
 let registrando = false;
 
@@ -53,6 +63,7 @@ async function sincronizar(userId?: string): Promise<void> {
   registrando = true;
   try {
     await enablePushNotifications(userId);
+    registrado.value = Boolean(storedPushToken());
   } catch {
     /* una falla de red no debe interrumpir */
   } finally {
@@ -105,13 +116,19 @@ async function enable(): Promise<void> {
       ),
     ]);
     permission.value = await pushPermission();
-    if (permission.value === 'granted' && token) {
-      dismiss();
-    } else if (permission.value === 'granted') {
-      error.value = 'Se concedio el permiso pero no se pudo registrar el dispositivo.';
+    if (permission.value === 'granted') {
+      if (token) {
+        registrado.value = true;
+        dismiss();
+      } else {
+        error.value = 'Se concedio el permiso pero no se pudo registrar el dispositivo.';
+      }
     } else if (permission.value === 'denied') {
-      error.value =
-        'Permiso bloqueado: activalo en el candado de la barra de direcciones y vuelve a intentarlo.';
+      error.value = isNative()
+        ? 'Notificaciones bloqueadas: activalas en los ajustes del telefono para esta app.'
+        : 'Permiso bloqueado: activalo en el candado de la barra de direcciones y vuelve a intentarlo.';
+    } else if (permission.value === 'unsupported') {
+      error.value = 'Esta version de la app no soporta notificaciones.';
     } else {
       error.value = 'No se concedio el permiso de notificaciones.';
     }
