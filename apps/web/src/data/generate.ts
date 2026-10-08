@@ -213,7 +213,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       serviceType: 'VALET',
       billingUnit: 'FIXED',
       price: 35000,
-      taxRate: 0.19,
+      taxRate: 0,
       isActive: true,
     },
     {
@@ -224,7 +224,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       serviceType: 'DRIVER',
       billingUnit: 'HOUR',
       price: 26000,
-      taxRate: 0.19,
+      taxRate: 0,
       isActive: true,
     },
   ];

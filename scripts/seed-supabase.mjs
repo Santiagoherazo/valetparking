@@ -90,11 +90,11 @@ const BRANCHES = [
 ];
 
 const SERVICES = [
-  { code: 'PARK_HORA', name: 'Parqueadero por hora', service_type: 'PARKING', billing_unit: 'HOUR', price: 6500, tax_rate: 0.19 },
-  { code: 'PARK_DIA', name: 'Parqueadero dia completo', service_type: 'PARKING', billing_unit: 'DAY', price: 42000, tax_rate: 0.19 },
-  { code: 'PARK_VIP', name: 'Parqueadero VIP por hora', service_type: 'PARKING', billing_unit: 'HOUR', price: 12500, tax_rate: 0.19 },
-  { code: 'VALET_PARK', name: 'Valet parking', service_type: 'VALET', billing_unit: 'FIXED', price: 35000, tax_rate: 0.19 },
-  { code: 'DRIVER_H', name: 'Conductor por hora', service_type: 'DRIVER', billing_unit: 'HOUR', price: 26000, tax_rate: 0.19 },
+  { code: 'PARK_HORA', name: 'Parqueadero por hora', service_type: 'PARKING', billing_unit: 'HOUR', price: 6500, tax_rate: 0 },
+  { code: 'PARK_DIA', name: 'Parqueadero dia completo', service_type: 'PARKING', billing_unit: 'DAY', price: 42000, tax_rate: 0 },
+  { code: 'PARK_VIP', name: 'Parqueadero VIP por hora', service_type: 'PARKING', billing_unit: 'HOUR', price: 12500, tax_rate: 0 },
+  { code: 'VALET_PARK', name: 'Valet parking', service_type: 'VALET', billing_unit: 'FIXED', price: 35000, tax_rate: 0 },
+  { code: 'DRIVER_H', name: 'Conductor por hora', service_type: 'DRIVER', billing_unit: 'HOUR', price: 26000, tax_rate: 0 },
 ];
 
 const COUPONS = [
