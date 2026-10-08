@@ -2,6 +2,9 @@
 /**
  * Modal de captura de evidencia (foto de placa / video). Devuelve el archivo
  * elegido junto con una nota opcional para subirlo a `order_media`.
+ *
+ * Con `required: false` (el valet recibe con video opcional) se puede confirmar
+ * sin archivo: en ese caso el evento llega con `file: null`.
  */
 
 import { computed, onBeforeUnmount, ref } from 'vue';
@@ -12,6 +15,7 @@ const props = withDefaults(
     subtitle?: string;
     hint?: string;
     acceptVideo?: boolean;
+    required?: boolean;
     confirmLabel?: string;
   }>(),
   {
@@ -19,12 +23,13 @@ const props = withDefaults(
     subtitle: '',
     hint: '',
     acceptVideo: false,
+    required: true,
     confirmLabel: 'Guardar',
   },
 );
 
 const emit = defineEmits<{
-  (e: 'confirm', payload: { file: File; mediaType: 'PHOTO' | 'VIDEO'; note: string }): void;
+  (e: 'confirm', payload: { file: File | null; mediaType: 'PHOTO' | 'VIDEO'; note: string }): void;
   (e: 'cancel'): void;
 }>();
 
@@ -41,6 +46,13 @@ const videoError = computed<string | null>(() => {
   if (!props.acceptVideo || !file.value) return null;
   if (mediaType.value === 'VIDEO') return null;
   return 'Se requiere un video del vehículo. Vuelve a elegir y selecciona un archivo de video.';
+});
+
+const label = computed(() => {
+  if (!props.acceptVideo) return 'Foto';
+  return props.required
+    ? 'Evidencia del vehículo * (video obligatorio)'
+    : 'Evidencia del vehículo (video opcional)';
 });
 
 function revoke() {
@@ -60,7 +72,8 @@ function onFile(event: Event) {
 }
 
 function confirm() {
-  if (!file.value || videoError.value) return;
+  if (props.required && !file.value) return;
+  if (videoError.value) return;
   emit('confirm', { file: file.value, mediaType: mediaType.value, note: note.value.trim() });
 }
 
@@ -74,7 +87,7 @@ onBeforeUnmount(revoke);
       <p v-if="props.subtitle" class="sub">{{ props.subtitle }}</p>
 
       <label class="field">
-        <span>{{ props.acceptVideo ? 'Evidencia del vehículo * (video obligatorio)' : 'Foto' }}</span>
+        <span>{{ label }}</span>
         <input
           type="file"
           :accept="props.acceptVideo ? 'video/*' : 'image/*'"
@@ -95,7 +108,12 @@ onBeforeUnmount(revoke);
 
       <div class="actions">
         <button type="button" class="btn ghost" @click="emit('cancel')">Cancelar</button>
-        <button type="button" class="btn" :disabled="!file || !!videoError" @click="confirm">
+        <button
+          type="button"
+          class="btn"
+          :disabled="(props.required && !file) || !!videoError"
+          @click="confirm"
+        >
           {{ props.confirmLabel }}
         </button>
       </div>

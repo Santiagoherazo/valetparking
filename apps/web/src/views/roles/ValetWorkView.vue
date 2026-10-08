@@ -114,23 +114,26 @@ async function takeKeys(row: PickupRow): Promise<void> {
 }
 
 async function confirmTakeKeys(payload: {
-  file: File;
+  file: File | null;
   mediaType: 'PHOTO' | 'VIDEO';
   note: string;
 }): Promise<void> {
   const row = takingKeys.value;
   if (!row) return;
   const ok = await run(async () => {
-    // Primero la evidencia y despues la operacion: si la subida falla (formato
-    // no admitido o archivo muy grande) no queda un parqueo registrado sin su
-    // video, y el siguiente intento no choca con la unicidad por item.
-    await uploadOrderMedia({
-      orderId: row.orderId,
-      kind: 'VEHICLE',
-      file: payload.file,
-      mediaType: payload.mediaType,
-      description: payload.note || 'Video de recepcion (valet)',
-    });
+    // La evidencia es opcional para el valet, pero cuando la hay se sube antes
+    // de registrar el parqueo: si la subida falla (formato no admitido o
+    // archivo muy grande) no queda un parqueo sin su video, y el siguiente
+    // intento no choca con la unicidad por item.
+    if (payload.file) {
+      await uploadOrderMedia({
+        orderId: row.orderId,
+        kind: 'VEHICLE',
+        file: payload.file,
+        mediaType: payload.mediaType,
+        description: payload.note || 'Video de recepcion (valet)',
+      });
+    }
     await createParkingOperation({
       orderItemId: row.itemId,
       vehicleId: row.vehicleId,
@@ -421,10 +424,11 @@ const doneAssignments = computed(() =>
     <CaptureMediaModal
       v-if="takingKeys"
       title="Recibir llaves"
-      subtitle="Video obligatorio del vehículo al recibir. Foto opcional para detalle."
-      hint="Graba un video de la carrocería completa (obligatorio). Puedes agregar una foto para enfocar un detalle si deseas."
+      subtitle="Video opcional del vehículo al recibir, para dejar constancia de su estado."
+      hint="Si grabas, enfoca la carrocería completa. También puedes confirmar sin video."
       confirm-label="Confirmar recepción"
       :accept-video="true"
+      :required="false"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
     />

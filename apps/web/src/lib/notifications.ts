@@ -123,7 +123,7 @@ async function ensureListeners(userId: string): Promise<void> {
   });
   await push.addListener('registrationError', (error) => {
     console.warn('[push] error de registro', error);
-    nativeError = error?.error ? `Firebase rechazo el registro: ${error.error}` : null;
+    nativeError = error?.error ?? null;
     settle(null);
   });
 }
@@ -160,7 +160,9 @@ async function enableNative(userId: string): Promise<string | null> {
   const value = await token;
   if (value) return value;
   throw new Error(
-    nativeError ?? 'Firebase no entrego un token de registro para este dispositivo.',
+    nativeError
+      ? `No se pudo registrar el dispositivo para notificaciones: ${nativeError}`
+      : 'No se pudo registrar el dispositivo para notificaciones. Revisa la conexión e inténtalo de nuevo.',
   );
 }
 

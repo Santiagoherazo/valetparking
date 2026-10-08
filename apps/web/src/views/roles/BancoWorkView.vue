@@ -4,8 +4,8 @@
  *
  * Flujo unico: se recibe el vehiculo en un solo formulario. Se registran los
  * datos del cliente, la placa, el servicio, los objetos de valor (foto/video),
- * la evidencia visual del vehiculo (video directo + foto opcional) y la firma
- * del cliente. Al confirmar, la orden nace recibida (IN_PROGRESS) con su recibo.
+ * la evidencia visual del vehiculo (video obligatorio + foto opcional) y la
+ * firma del cliente. Al confirmar, la orden nace recibida (IN_PROGRESS) con su recibo.
  *
  * La estacion la asigna el administrador; aqui solo se muestra. No se piden
  * documento, tipo de vehiculo, kilometraje ni nivel de combustible.
@@ -308,8 +308,15 @@ async function receive(): Promise<void> {
     return;
   }
 
-  const valuableItems = hasValuables.value ? valuables.value.filter((v) => v.file) : [];
+  // El video es la prueba del estado con el que entra el carro: es lo unico que
+  // permite responder despues por rayones o golpes. La foto solo complementa.
   const vehicleItems = vehicleMedia.value.filter((v) => v.file);
+  if (!vehicleItems.some((item) => item.mediaType === 'VIDEO')) {
+    reject('El video del vehículo es obligatorio.', 'vehicleMedia');
+    return;
+  }
+
+  const valuableItems = hasValuables.value ? valuables.value.filter((v) => v.file) : [];
   const receiver = auth.profile?.id ?? null;
 
   const ok = await run(async () => {
@@ -851,7 +858,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block">
+      <div class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
         <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehículo</h3>
         <div class="capture-row">
           <label class="pick pick--primary">
@@ -874,7 +881,7 @@ function assigneeName(orderId: string): string {
               @change="captureVehicleMedia($event, 'PHOTO')"
             />
           </label>
-          <span class="hint">El video abre la cámara directo; la foto es para enfocar algo puntual.</span>
+          <span class="hint">El video del vehículo es obligatorio; la foto es para enfocar algo puntual.</span>
         </div>
         <div v-if="vehicleMedia.length" class="media-list">
           <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
@@ -947,7 +954,7 @@ function assigneeName(orderId: string): string {
         >
           Recibir vehículo
         </UiButton>
-        <p class="foot-note">Nombre, celular, placa y firma son obligatorios.</p>
+        <p class="foot-note">Nombre, celular, placa, video y firma son obligatorios.</p>
       </template>
     </Card>
 

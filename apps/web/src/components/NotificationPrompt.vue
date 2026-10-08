@@ -93,7 +93,7 @@ watch(
 async function enable(): Promise<void> {
   const userId = auth.profile?.id;
   if (!userId) {
-    error.value = 'No se pudo identificar el usuario. Sal de la sesion y vuelve a entrar.';
+    error.value = 'No se pudo identificar el usuario. Sal de la sesión y vuelve a entrar.';
     return;
   }
   busy.value = true;
@@ -108,7 +108,9 @@ async function enable(): Promise<void> {
           () =>
             rechazar(
               new Error(
-                'El navegador no respondio. Revisa si mostro un aviso de permisos junto a la barra de direcciones.',
+                isNative()
+                  ? 'La app tardó demasiado en responder. Ciérrala y vuelve a intentarlo.'
+                  : 'El navegador no respondió. Revisa si mostró un aviso de permisos junto a la barra de direcciones.',
               ),
             ),
           20000,
@@ -121,16 +123,16 @@ async function enable(): Promise<void> {
         registrado.value = true;
         dismiss();
       } else {
-        error.value = 'Se concedio el permiso pero no se pudo registrar el dispositivo.';
+        error.value = 'Se concedió el permiso pero no se pudo registrar el dispositivo.';
       }
     } else if (permission.value === 'denied') {
       error.value = isNative()
-        ? 'Notificaciones bloqueadas: activalas en los ajustes del telefono para esta app.'
-        : 'Permiso bloqueado: activalo en el candado de la barra de direcciones y vuelve a intentarlo.';
+        ? 'Notificaciones bloqueadas: actívalas en los ajustes del teléfono para esta app.'
+        : 'Permiso bloqueado: actívalo en el candado de la barra de direcciones y vuelve a intentarlo.';
     } else if (permission.value === 'unsupported') {
-      error.value = 'Esta version de la app no soporta notificaciones.';
+      error.value = 'Esta versión de la app no soporta notificaciones.';
     } else {
-      error.value = 'No se concedio el permiso de notificaciones.';
+      error.value = 'No se concedió el permiso de notificaciones.';
     }
   } catch (cause) {
     error.value =
