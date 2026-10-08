@@ -33,7 +33,10 @@ const eligible = computed(
     notificationsSupported(),
 );
 const showBanner = computed(
-  () => eligible.value && permission.value === 'default' && !dismissed.value,
+  () =>
+    eligible.value &&
+    !dismissed.value &&
+    (permission.value === 'default' || error.value !== null),
 );
 
 let registrando = false;
@@ -78,14 +81,40 @@ watch(
 
 async function enable(): Promise<void> {
   const userId = auth.profile?.id;
-  if (!userId) return;
+  if (!userId) {
+    error.value = 'No se pudo identificar el usuario. Sal de la sesion y vuelve a entrar.';
+    return;
+  }
   busy.value = true;
   error.value = null;
   try {
-    await enablePushNotifications(userId);
+    // Si el navegador tarda en mostrar su aviso de permisos (o no lo muestra),
+    // el boton no se queda girando sin mas: se corta y se explica.
+    const token = await Promise.race([
+      enablePushNotifications(userId),
+      new Promise<null>((_, rechazar) =>
+        setTimeout(
+          () =>
+            rechazar(
+              new Error(
+                'El navegador no respondio. Revisa si mostro un aviso de permisos junto a la barra de direcciones.',
+              ),
+            ),
+          20000,
+        ),
+      ),
+    ]);
     permission.value = await pushPermission();
-    if (permission.value === 'granted') dismiss();
-    else error.value = 'No se concedio el permiso de notificaciones.';
+    if (permission.value === 'granted' && token) {
+      dismiss();
+    } else if (permission.value === 'granted') {
+      error.value = 'Se concedio el permiso pero no se pudo registrar el dispositivo.';
+    } else if (permission.value === 'denied') {
+      error.value =
+        'Permiso bloqueado: activalo en el candado de la barra de direcciones y vuelve a intentarlo.';
+    } else {
+      error.value = 'No se concedio el permiso de notificaciones.';
+    }
   } catch (cause) {
     error.value =
       cause instanceof Error ? cause.message : 'No se pudieron activar las notificaciones.';
