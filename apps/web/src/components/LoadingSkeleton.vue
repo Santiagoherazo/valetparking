@@ -6,20 +6,40 @@
  * paralelo la primera carga tarda varios segundos y un texto suelto deja la
  * pantalla en blanco sin pistas de que esta pasando algo.
  *
+ * Dibuja la MISMA estructura de las vistas de trabajo (tarjeta principal con
+ * los indicadores y tarjetas con listas) para que la pantalla no se vea vacia
+ * mientras la data llega: el usuario reconoce la pagina y ya sabe donde va a
+ * estar cada cosa antes de que cargue.
+ *
  * Es puramente decorativo y no depende del store: el shell decide cuando
  * mostrarlo.
  */
 
-withDefaults(defineProps<{ rows?: number }>(), { rows: 5 });
+const TILES = 4;
+const CARDS = 2;
+const ROWS = 3;
 </script>
 
 <template>
   <div class="skeleton" aria-hidden="true">
-    <div v-for="row in rows" :key="row" class="skeleton__row" :style="{ '--row': row }">
-      <span class="skeleton__cell skeleton__cell--title" />
-      <span class="skeleton__cell" />
-      <span class="skeleton__cell" />
-      <span class="skeleton__cell skeleton__cell--short" />
+    <div class="skeleton__hero">
+      <span class="skeleton__hero-title" />
+      <div class="skeleton__tiles">
+        <div v-for="n in TILES" :key="n" class="skeleton__tile" :style="{ '--tile': n }">
+          <span class="skeleton__tile-icon" />
+          <span class="skeleton__tile-line" />
+          <span class="skeleton__tile-line skeleton__tile-line--short" />
+        </div>
+      </div>
+    </div>
+
+    <div v-for="card in CARDS" :key="card" class="skeleton__card">
+      <span class="skeleton__card-title" />
+      <div v-for="row in ROWS" :key="row" class="skeleton__row" :style="{ '--row': row }">
+        <span class="skeleton__cell skeleton__cell--title" />
+        <span class="skeleton__cell" />
+        <span class="skeleton__cell skeleton__cell--short" />
+      </div>
     </div>
   </div>
 </template>
@@ -28,13 +48,87 @@ withDefaults(defineProps<{ rows?: number }>(), { rows: 5 });
 .skeleton {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.85rem;
   padding: 1rem 0;
+}
+
+.skeleton__hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 1.1rem 1.25rem;
+}
+
+.skeleton__hero-title {
+  width: 40%;
+  height: 1.15rem;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.skeleton__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+}
+
+.skeleton__tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.7rem;
+  background: var(--surface-2);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--tile) * 70ms);
+}
+
+.skeleton__tile-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+}
+
+.skeleton__tile-line,
+.skeleton__cell,
+.skeleton__card-title,
+.skeleton__hero-title {
+  background: var(--surface-3);
+}
+
+.skeleton__tile-line {
+  height: 0.7rem;
+  border-radius: 4px;
+}
+
+.skeleton__tile-line--short {
+  width: 55%;
+}
+
+.skeleton__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.95rem 1rem;
+  background: var(--surface);
+}
+
+.skeleton__card-title {
+  width: 34%;
+  height: 0.95rem;
+  margin-bottom: 0.2rem;
+  border-radius: 4px;
 }
 
 .skeleton__row {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 0.6fr;
+  grid-template-columns: 1.4fr 1fr 0.7fr 24px;
   gap: 0.75rem;
   align-items: center;
   /* Retardo escalonado: la carga se lee como progreso, no como parpadeo. */
@@ -45,7 +139,6 @@ withDefaults(defineProps<{ rows?: number }>(), { rows: 5 });
 .skeleton__cell {
   height: 0.85rem;
   border-radius: 4px;
-  background: var(--surface-2);
 }
 
 .skeleton__cell--title {
@@ -68,6 +161,7 @@ withDefaults(defineProps<{ rows?: number }>(), { rows: 5 });
 
 /* Sin animacion donde no aporta y si molesta. */
 @media (prefers-reduced-motion: reduce) {
+  .skeleton__tile,
   .skeleton__row {
     animation: none;
   }

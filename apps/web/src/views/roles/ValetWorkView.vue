@@ -189,6 +189,20 @@ const delegated = computed<DeliveryTarget[]>(() =>
     .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
 );
 
+/**
+ * Retiros asignados a este valet por el BANCO: la salida fue solicitada con un
+ * conductor (el valet que va a buscar el vehiculo al parqueadero). Aparece en
+ * EXIT_REQUESTED, antes de que el KEY la marque lista; al marcarla, el mismo
+ * vehiculo pasa a `delegated` como entrega a cobrar.
+ */
+const retiros = computed<DeliveryTarget[]>(() =>
+  dataset.value.parkingOperations
+    .filter((op) => op.status === 'EXIT_REQUESTED')
+    .filter((op) => orderOf(op.orderId)?.deliveryAssignedTo === auth.profile?.id)
+    .map((op) => buildTarget(op))
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
+);
+
 async function advanceAssignment(id: string, current: AssignmentStatus): Promise<void> {
   const next = NEXT[current];
   if (!next) return;
@@ -221,6 +235,13 @@ const doneAssignments = computed(() =>
           icon="send"
           :tone="delegated.length ? 'warn' : 'neutral'"
           hint="Listas para entregar y cobrar"
+        />
+        <StatTile
+          label="Retiros por recoger"
+          :value="retiros.length"
+          icon="car"
+          :tone="retiros.length ? 'accent' : 'neutral'"
+          hint="Salidas asignadas: ve al parqueadero"
         />
         <StatTile
           label="Traslados activos"
@@ -304,6 +325,35 @@ const doneAssignments = computed(() =>
           Actualizar
         </UiButton>
       </EmptyState>
+    </Card>
+
+    <Card
+      v-if="retiros.length"
+      icon="car"
+      title="Retiros por recoger"
+      hint="El BANCO te asignó estas salidas"
+    >
+      <ul class="job-list">
+        <li v-for="row in retiros" :key="row.opId" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <p class="job__plate">{{ row.plate }}</p>
+              <p class="job__order">Orden {{ row.orderNumber }}</p>
+            </div>
+            <StatusBadge status="EXIT_REQUESTED" />
+          </div>
+          <p class="job__client">{{ row.client }}</p>
+          <p class="job__line">
+            <Icon name="key" :size="14" />
+            <span class="job__value">Recoge las llaves en el parqueadero. Cuando lo marquen listo podrás entregarlo y cobrar.</span>
+          </p>
+          <div class="job__actions">
+            <UiButton variant="outline" icon="refresh" :disabled="busy" @click="store.reload()">
+              Actualizar
+            </UiButton>
+          </div>
+        </li>
+      </ul>
     </Card>
 
     <Card

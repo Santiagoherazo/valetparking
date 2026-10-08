@@ -398,6 +398,10 @@ function elapsed(entryAt: string | null): string {
             <StatusBadge :status="op.status" />
           </div>
           <dl class="facts">
+            <div v-if="orderOf(op.orderId)?.deliveryAssignedTo" class="facts__item">
+              <dt class="facts__label"><Icon name="user" :size="13" /> Retiro · valet</dt>
+              <dd class="facts__value">{{ valetName(orderOf(op.orderId)?.deliveryAssignedTo) }}</dd>
+            </div>
             <div class="facts__item">
               <dt class="facts__label"><Icon name="pin" :size="13" /> Espacio</dt>
               <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</dd>
