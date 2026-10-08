@@ -35,6 +35,7 @@ import {
   listServiceOptions,
   listStaffOptions,
   listUserStations,
+  listSectors,
   listStations,
   saveSignature,
   setOrderDeliveryAssignment,
@@ -43,6 +44,7 @@ import {
   setParkingOperationStatus,
   uploadOrderMedia,
   type MediaType,
+  type SectorOption,
   type ServiceOption,
   type StaffOption,
   type StationOption,
@@ -60,6 +62,7 @@ const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOp
 const services = ref<ServiceOption[]>([]);
 const staff = ref<StaffOption[]>([]);
 const stations = ref<StationOption[]>([]);
+const sectors = ref<SectorOption[]>([]);
 const assignedStation = ref<StationOption | null>(null);
 const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
@@ -80,6 +83,8 @@ const form = reactive({
   model: '',
   color: '',
   serviceId: '',
+  destinationStationId: '',
+  sectorId: '',
   hasDamage: false,
   observations: '',
 });
@@ -88,6 +93,16 @@ const form = reactive({
 
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
+/** Destino: los restaurantes de la sede, que es a donde va el cliente. */
+const restaurants = computed(() =>
+  stations.value.filter((s) => s.type === 'RESTAURANT' && s.isActive),
+);
+
+/** Nombre de una opcion de combo por su id ('' si no esta). */
+function optionName(list: { id: string; name: string }[], id: string): string {
+  if (!id) return '';
+  return list.find((item) => item.id === id)?.name ?? '';
+}
 
 /* ------------------------------ Objetos de valor --------------------------- */
 
@@ -166,9 +181,10 @@ function removeVehicleMedia(id: number): void {
 
 onMounted(async () => {
   try {
-    [services.value, stations.value, staff.value] = await Promise.all([
+    [services.value, stations.value, sectors.value, staff.value] = await Promise.all([
       listServiceOptions(),
       listStations(branchId.value),
+      listSectors(branchId.value),
       listStaffOptions(auth.profile?.branchId ?? null),
     ]);
     const links = await listUserStations();
@@ -177,6 +193,13 @@ onMounted(async () => {
       ? stations.value.find((w) => w.id === mine.stationId) ?? null
       : null;
     
+    // El sector viene puesto por el banco (su estacion trae uno por defecto);
+    // el restaurante no: es el que el cliente esta visitando. Solo se
+    // preselecciona si no hay mas remedio (un unico restaurante en la sede).
+    form.sectorId = assignedStation.value?.defaultSectorId ?? '';
+    const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
+    form.destinationStationId = single?.id ?? '';
+
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
   } catch (cause) {
@@ -199,6 +222,8 @@ function resetForm(): void {
   form.brand = '';
   form.model = '';
   form.color = '';
+  form.destinationStationId = '';
+  form.sectorId = '';
   form.hasDamage = false;
   form.observations = '';
   hasValuables.value = false;
@@ -235,6 +260,8 @@ interface Receipt {
   service: string;
   total: number;
   station: string;
+  restaurant: string;
+  sector: string;
   receiver: string;
   receivedAt: string;
   signed: boolean;
@@ -254,6 +281,14 @@ async function receive(): Promise<void> {
       required('phone', 'Celular', form.phone),
       required('plate', 'Placa', form.plate),
       required('serviceId', 'Servicio', form.serviceId),
+      // Solo se exige si la sede tiene de donde escoger: sin restaurantes ni
+      // sectores cargados el formulario no podria completarse.
+      ...(restaurants.value.length > 0
+        ? [required('destinationStationId', 'Restaurante', form.destinationStationId)]
+        : []),
+      ...(sectors.value.length > 0
+        ? [required('sectorId', 'Sector', form.sectorId)]
+        : []),
     ])
   ) {
     return;
@@ -309,6 +344,8 @@ async function receive(): Promise<void> {
       userId: customer.id,
       vehicleId: vehicle.id,
       stationId: assignedStationId.value,
+      destinationStationId: form.destinationStationId || null,
+      sectorId: form.sectorId || null,
       source: 'WALK_IN',
       items: [{ serviceId: service.id, quantity: 1, unitPrice: service.price }],
     });
@@ -359,6 +396,8 @@ async function receive(): Promise<void> {
       service: service.name,
       total: service.price,
       station: assignedStation.value?.name ?? branchName.value,
+      restaurant: optionName(restaurants.value, form.destinationStationId),
+      sector: optionName(sectors.value, form.sectorId),
       receiver: receiverName(receiver),
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
@@ -596,6 +635,8 @@ function assigneeName(orderId: string): string {
         <div><dt>Servicio</dt><dd>{{ receipt.service }}</dd></div>
         <div><dt>Total</dt><dd class="mono">{{ money(receipt.total) }}</dd></div>
         <div><dt>Estación</dt><dd>{{ receipt.station }}</dd></div>
+        <div v-if="receipt.restaurant"><dt>Restaurante</dt><dd>{{ receipt.restaurant }}</dd></div>
+        <div v-if="receipt.sector"><dt>Sector</dt><dd>{{ receipt.sector }}</dd></div>
         <div><dt>Recibe</dt><dd>{{ receipt.receiver }}</dd></div>
         <div><dt>Recibido</dt><dd>{{ dateTime(receipt.receivedAt) }}</dd></div>
         <div>
@@ -721,6 +762,36 @@ function assigneeName(orderId: string): string {
             <select v-model="form.serviceId" class="input">
               <option v-for="s in services" :key="s.id" :value="s.id">
                 {{ s.name }} · {{ money(s.price) }}
+              </option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div v-if="restaurants.length > 0 || sectors.length > 0" class="block">
+        <h3 class="subhead"><Icon name="pin" :size="14" /> Destino</h3>
+        <div class="form-grid">
+          <label
+            v-if="restaurants.length > 0"
+            class="field"
+            :class="{ 'field--invalid': invalidKeys.includes('destinationStationId') }"
+          >
+            <span class="field__label">Restaurante *</span>
+            <select v-model="form.destinationStationId" class="input">
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
+            </select>
+          </label>
+          <label
+            v-if="sectors.length > 0"
+            class="field"
+            :class="{ 'field--invalid': invalidKeys.includes('sectorId') }"
+          >
+            <span class="field__label">Sector *</span>
+            <select v-model="form.sectorId" class="input">
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="sec in sectors" :key="sec.id" :value="sec.id">
+                {{ sec.name }}
               </option>
             </select>
           </label>

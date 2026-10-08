@@ -24,6 +24,7 @@ import {
   adminUsers,
   createService,
   createStation,
+  listSectors,
   listServices,
   listUserStations,
   listStations,
@@ -32,6 +33,7 @@ import {
   updateService,
   updateShift,
   updateStation,
+  type SectorOption,
   type ServiceRecord,
   type ShiftRecord,
   type StationOption,
@@ -41,6 +43,18 @@ import { activeShift } from '@/lib/shifts';
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, invalidKeys, validate, run } = useOpsAction();
+
+const STATION_TYPES = [
+  { value: 'BANK', label: 'Banco' },
+  { value: 'RESTAURANT', label: 'Restaurante' },
+  { value: 'HOTEL', label: 'Hotel' },
+] as const;
+
+/** El sector de la fila puede quedar vacio, por eso se normaliza en el handler. */
+function onSectorChange(p: StationOption, event: Event): void {
+  const value = (event.target as HTMLSelectElement).value;
+  p.defaultSectorId = value || null;
+}
 
 /** Clave de fila para los editores inline (`svc.<id>.name`). */
 function rowInvalid(prefix: string, id: string, field: string): boolean {
@@ -175,11 +189,21 @@ async function saveAssignments(userId: string): Promise<void> {
 /* ------------------------------ Estaciones --------------------------------- */
 
 const stations = ref<StationOption[]>([]);
+const sectors = ref<SectorOption[]>([]);
 const stationBusy = ref(false);
+
+/** Sectores visibles en un combo: los de la sede indicada. */
+function sectorsOf(branchId: string | null): SectorOption[] {
+  if (!branchId) return [];
+  return sectors.value.filter((sector) => sector.branchId === branchId);
+}
+
 const stationForm = reactive({
   code: '',
   name: '',
   branchId: '',
+  type: 'BANK',
+  defaultSectorId: '',
   receiveStart: '06:00',
   receiveEnd: '22:00',
 });
@@ -187,7 +211,7 @@ const stationForm = reactive({
 async function loadStations(): Promise<void> {
   stationBusy.value = true;
   try {
-    stations.value = await listStations();
+    [stations.value, sectors.value] = await Promise.all([listStations(), listSectors()]);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -211,11 +235,13 @@ async function saveStation(p: StationOption): Promise<void> {
   await run(
     () =>
       updateStation(p.id, {
+        type: p.type,
+        defaultSectorId: p.defaultSectorId,
         receiveStart: p.receiveStart,
         receiveEnd: p.receiveEnd,
         isActive: p.isActive,
       }),
-    'Horario guardado',
+    'Estacion guardada',
   );
   await loadStations();
 }
@@ -226,6 +252,7 @@ async function addStation(): Promise<void> {
       required('code', 'Codigo', stationForm.code),
       required('name', 'Nombre', stationForm.name),
       required('branchId', 'Sede', stationForm.branchId),
+      required('type', 'Tipo', stationForm.type),
       rule(
         'receiveEnd',
         'Hasta',
@@ -241,7 +268,9 @@ async function addStation(): Promise<void> {
       createStation({
         code: stationForm.code.trim(),
         name: stationForm.name.trim(),
+        type: stationForm.type,
         branchId: stationForm.branchId,
+        defaultSectorId: stationForm.defaultSectorId || null,
         receiveStart: stationForm.receiveStart,
         receiveEnd: stationForm.receiveEnd,
       }),
@@ -250,6 +279,7 @@ async function addStation(): Promise<void> {
   if (ok !== undefined) {
     stationForm.code = '';
     stationForm.name = '';
+    stationForm.defaultSectorId = '';
     await loadStations();
   }
 }
@@ -826,6 +856,7 @@ onMounted(async () => {
                 <tr>
                   <th>Estación</th>
                   <th>Sede</th>
+                  <th>Sector</th>
                   <th>Desde</th>
                   <th>Hasta</th>
                   <th>Activo</th>
@@ -837,9 +868,22 @@ onMounted(async () => {
                 <tr v-for="p in stations" :key="p.id">
                   <td>
                     <span class="cell-strong">{{ p.name }}</span>
-                    <span class="cell-sub mono">{{ p.code }}</span>
+                    <span class="cell-sub mono">{{ p.code }} · {{ p.type ?? 'SIN TIPO' }}</span>
                   </td>
                   <td>{{ branchName(p.branchId) }}</td>
+                  <td>
+                    <select
+                      class="input"
+                      :value="p.defaultSectorId ?? ''"
+                      :aria-label="`Sector por defecto de ${p.name}`"
+                      @change="onSectorChange(p, $event)"
+                    >
+                      <option value="">Sin sector</option>
+                      <option v-for="sec in sectorsOf(p.branchId)" :key="sec.id" :value="sec.id">
+                        {{ sec.name }}
+                      </option>
+                    </select>
+                  </td>
                   <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'receiveStart') }">
                     <input
                       v-model="p.receiveStart"
@@ -913,9 +957,35 @@ onMounted(async () => {
             </label>
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchId') }">
               <span class="field__label">Sede</span>
-              <select v-model="stationForm.branchId" class="input" required>
+              <select
+                v-model="stationForm.branchId"
+                class="input"
+                required
+                @change="stationForm.defaultSectorId = ''"
+              >
                 <option value="" disabled>Seleccione...</option>
                 <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </select>
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('type') }">
+              <span class="field__label">Tipo</span>
+              <select v-model="stationForm.type" class="input" required>
+                <option v-for="t in STATION_TYPES" :key="t.value" :value="t.value">
+                  {{ t.label }}
+                </option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Sector por defecto</span>
+              <select
+                v-model="stationForm.defaultSectorId"
+                class="input"
+                :disabled="!stationForm.branchId"
+              >
+                <option value="">Sin sector</option>
+                <option v-for="sec in sectorsOf(stationForm.branchId)" :key="sec.id" :value="sec.id">
+                  {{ sec.name }}
+                </option>
               </select>
             </label>
             <label class="field">

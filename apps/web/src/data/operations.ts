@@ -244,10 +244,37 @@ export interface StationOption {
   name: string;
   type: string | null;
   branchId: string | null;
+  defaultSectorId: string | null;
   isActive: boolean;
   receiveStart: string;
   receiveEnd: string;
   acceptsIntake: boolean;
+}
+
+export interface SectorOption {
+  id: string;
+  code: string;
+  name: string;
+  branchId: string | null;
+  isActive: boolean;
+}
+
+/** Sectores de una sede (o de todas si no se pasa sede). */
+export async function listSectors(branchId?: string | null): Promise<SectorOption[]> {
+  let query = requireSupabase()
+    .from('sectors')
+    .select('id, code, name, branch_id, is_active')
+    .order('name', { ascending: true });
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    code: row.code as string,
+    name: row.name as string,
+    branchId: (row.branch_id as string | null) ?? null,
+    isActive: Boolean(row.is_active),
+  }));
 }
 
 /** `HH:MM` de `now` en la zona de operacion (America/Bogota). */
@@ -278,7 +305,9 @@ const ENFORCE_INTAKE_WINDOW = false;
 export async function listStations(branchId?: string | null): Promise<StationOption[]> {
   let query = requireSupabase()
     .from('stations')
-    .select('id, code, name, type, branch_id, is_active, receive_start, receive_end')
+    .select(
+      'id, code, name, type, branch_id, default_sector_id, is_active, receive_start, receive_end',
+    )
     .order('name', { ascending: true });
   if (branchId) query = query.eq('branch_id', branchId);
   const { data, error } = await query;
@@ -293,6 +322,7 @@ export async function listStations(branchId?: string | null): Promise<StationOpt
       name: w.name as string,
       type: (w.type as string | null) ?? null,
       branchId: (w.branch_id as string | null) ?? null,
+      defaultSectorId: (w.default_sector_id as string | null) ?? null,
       isActive: Boolean(w.is_active),
       receiveStart,
       receiveEnd,
@@ -308,6 +338,7 @@ export interface StationInput {
   name: string;
   type?: string | null;
   branchId: string;
+  defaultSectorId?: string | null;
   receiveStart: string;
   receiveEnd: string;
   isActive?: boolean;
@@ -317,6 +348,7 @@ export interface StationPatch {
   name?: string;
   type?: string | null;
   branchId?: string;
+  defaultSectorId?: string | null;
   receiveStart?: string;
   receiveEnd?: string;
   isActive?: boolean;
@@ -330,6 +362,7 @@ export async function createStation(input: StationInput): Promise<string> {
       name: input.name.trim(),
       type: input.type ?? null,
       branch_id: input.branchId,
+      default_sector_id: input.defaultSectorId ?? null,
       receive_start: input.receiveStart,
       receive_end: input.receiveEnd,
       is_active: input.isActive ?? true,
@@ -344,6 +377,7 @@ export async function updateStation(id: string, patch: StationPatch): Promise<vo
   if (patch.name !== undefined) row.name = patch.name.trim();
   if (patch.type !== undefined) row.type = patch.type;
   if (patch.branchId !== undefined) row.branch_id = patch.branchId;
+  if (patch.defaultSectorId !== undefined) row.default_sector_id = patch.defaultSectorId;
   if (patch.receiveStart !== undefined) row.receive_start = patch.receiveStart;
   if (patch.receiveEnd !== undefined) row.receive_end = patch.receiveEnd;
   if (patch.isActive !== undefined) row.is_active = patch.isActive;
@@ -429,6 +463,8 @@ export interface CreateOrderInput {
   userId: string;
   vehicleId: string;
   stationId?: string | null;
+  destinationStationId?: string | null;
+  sectorId?: string | null;
   receivedBy?: string | null;
   couponId?: string | null;
   source?: OrderSource;
@@ -452,6 +488,8 @@ export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder
       user_id: input.userId,
       vehicle_id: input.vehicleId,
       station_id: input.stationId ?? null,
+      destination_station_id: input.destinationStationId ?? null,
+      sector_id: input.sectorId ?? null,
       received_by: input.receivedBy ?? null,
       coupon_id: input.couponId ?? null,
       status: 'PENDING',
