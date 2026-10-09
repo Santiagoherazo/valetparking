@@ -611,9 +611,16 @@ export interface CreateVehicleInput {
 }
 
 export async function createVehicle(input: CreateVehicleInput): Promise<string> {
+  const plate = input.plate.toUpperCase().trim();
+  // El esquema exige ^[A-Z0-9]{3,10}$ (schema.sql). Validar aca en vez de dejar
+  // que el error llegue como "check constraint violation" (o que una placa
+  // invalida quede bloqueada en la cola offline al sincronizar).
+  if (!/^[A-Z0-9]{3,10}$/.test(plate)) {
+    throw new Error('Placa inválida: usa solo letras y números, entre 3 y 10 caracteres.');
+  }
   const payload: Record<string, unknown> = {
     user_id: input.userId,
-    plate: input.plate.toUpperCase().trim(),
+    plate,
     brand: input.brand ?? null,
     model: input.model ?? null,
     year: input.year ?? null,
@@ -1679,8 +1686,10 @@ export interface PushTokenRecord {
 
 /**
  * Registra (o reemplaza) el token FCM del dispositivo para el usuario actual.
- * Se borra primero por token para evitar conflictos de unicidad entre cuentas
- * distintas que compartan el mismo navegador.
+ *
+ * El reemplazo lo hace la base (RPC `register_push_token`, security definer):
+ * el delete-then-insert del cliente quedaba bloqueado por RLS cuando el token
+ * aun pertenecia a otra cuenta (mismo navegador) y chocaba con el unique.
  */
 export async function registerPushToken(
   userId: string,
@@ -1688,13 +1697,13 @@ export async function registerPushToken(
   platform = 'web',
   userAgent: string | null = null,
 ): Promise<void> {
-  const client = requireSupabase();
-  const removed = await client.from('push_tokens').delete().eq('token', token);
-  if (removed.error) throw new Error(describeError(removed.error));
-  const inserted = await client
-    .from('push_tokens')
-    .insert({ user_id: userId, token, platform, user_agent: userAgent });
-  if (inserted.error) throw new Error(describeError(inserted.error));
+  const { error } = await requireSupabase().rpc('register_push_token', {
+    p_user_id: userId,
+    p_token: token,
+    p_platform: platform,
+    p_user_agent: userAgent,
+  });
+  if (error) throw new Error(describeError(error));
 }
 
 export async function removePushToken(token: string): Promise<void> {

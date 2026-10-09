@@ -406,6 +406,9 @@ async function receive(): Promise<void> {
         vehicleId: vehicle.id,
         inspectionType: 'ENTRY',
         hasDamage: form.hasDamage,
+        // La firma es obligatoria (validada arriba) y se sube como media: la
+        // inspeccion debe reflejarlo para que el KPI "firmadas" no mienta.
+        customerSigned: signature ? true : false,
         observations: form.observations || null,
         inspectedBy: auth.profile?.id ?? null,
       });
@@ -620,12 +623,24 @@ function waMessage(row: ExitRow): string {
 const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
   useDeliveryCheckout(run);
 
-const deliverable = computed<DeliveryTarget[]>(() =>
-  dataset.value.parkingOperations
-    .filter((op) => op.status === 'READY_FOR_DELIVERY' && opInScope(op))
-    .map((op) => buildTarget(op))
-    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
-);
+const deliverable = computed<DeliveryTarget[]>(() => {
+  const rows: DeliveryTarget[] = [];
+  const seen = new Set<string>();
+  for (const op of dataset.value.parkingOperations) {
+    if (!opInScope(op) || seen.has(op.id)) continue;
+    seen.add(op.id);
+    if (op.status === 'READY_FOR_DELIVERY') {
+      rows.push(buildTarget(op));
+      continue;
+    }
+    // Con pago parcial el auto ya salio (DELIVERED) pero la orden sigue
+    // debiendo: queda en la lista para cobrar el resto sin re-entregar.
+    if (op.status === 'DELIVERED' && buildTarget(op).due > 0) {
+      rows.push(buildTarget(op));
+    }
+  }
+  return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
+});
 
 const delegatee = reactive<Record<string, string>>({});
 

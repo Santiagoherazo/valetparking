@@ -187,6 +187,8 @@ interface RawOrder {
   user_id: string;
   vehicle_id: string;
   station_id: string | null;
+  destination_station_id: string | null;
+  sector_id: string | null;
   received_by: string | null;
   delivered_by: string | null;
   delivery_assigned_to: string | null;
@@ -468,6 +470,8 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     userId: o.user_id,
     vehicleId: o.vehicle_id,
     stationId: o.station_id,
+    destinationStationId: o.destination_station_id,
+    sectorId: o.sector_id,
     receivedBy: o.received_by,
     deliveredBy: o.delivered_by,
     deliveryAssignedTo: o.delivery_assigned_to,
@@ -576,7 +580,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     userId: r.user_id,
     staffId: r.staff_id,
     score: r.score,
-    nps: r.nps ?? r.score,
+    nps: r.nps,
     comment: r.comment,
     createdAt: r.created_at,
   }));

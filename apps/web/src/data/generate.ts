@@ -719,16 +719,19 @@ export function generateDataset(seed = 20260101): DemoDataset {
           // Operaciones vivas: unas pocas quedan atascadas (KPI P15 overstay).
           const isOverstay = exitAt === null && isToday && rng.bool(0.07);
 
-          // Solo se ofrecen espacios libres y fuera de mantenimiento.
+          // Solo se ofrecen espacios libres y fuera de mantenimiento. Si la sede
+          // esta llena (capacidad superada en momentos pico) la operacion queda
+          // SIN espacio (parking_space_id null), en lugar de robar uno de otra
+          // sede o en mantenimiento: eso romperia el unique parcial de uso de
+          // espacios al sincronizar y dejaria datos imposibles.
           const taken = liveOccupancy.get(branch.id) ?? new Set<string>();
           const availableSpaces = spaces.filter(
             (s) => s.branchId === branch.id && s.status !== 'MAINTENANCE' && !taken.has(s.id),
           );
-          const space = (
+          const space =
             availableSpaces.length > 0
-              ? rng.pick(availableSpaces)
-              : spaces[rng.int(0, spaces.length - 1)]
-          ) as DemoSpace | undefined;
+              ? (rng.pick(availableSpaces) as DemoSpace)
+              : (null as DemoSpace | null);
 
           let opStatus: DemoParkingOperation['status'] = 'COMPLETED';
           let entryAt = new Date(createdAt.getTime() - 120000);

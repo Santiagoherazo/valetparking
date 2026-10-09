@@ -23,8 +23,11 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | `20260101002400` | `sectors_and_destination.sql`                               | Aplicada (remoto)   |
 | `20260101002500` | `tax_rate_zero.sql`                                         | Aplicada (remoto)   |
 | `20260101002600` | `media_allowed_mime_types.sql`                              | Aplicada (remoto)   |
-| `20260101002700` | `media_bigger_files.sql`                                    | **PENDIENTE**       |
-| `20260101002900` | `reserve_order_numbers.sql`                                 | **PENDIENTE**       |
+| `20260101002700` | `media_bigger_files.sql`                              | Aplicada (remoto)   |
+| `20260101002900` | `reserve_order_numbers.sql`                                 | Aplicada (remoto)   |
+| `20260101003000` | `storage_policies_hardening.sql`                             | **PENDIENTE**       |
+| `20260101003100` | `push_token_upsert.sql`                                     | **PENDIENTE**       |
+| `20260101003300` | `dataset_load_destination.sql`                              | **PENDIENTE**       |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
 atómica + índice parcial para el patio) nació con el prefijo
@@ -40,21 +43,30 @@ añade `dataset_change_marker()`, la huella por tabla que el polling compara par
 no recargar cuando nada cambió. `002000` añade las tablas del dataset a la
 publicación `supabase_realtime` para el refresco en vivo. `002100`–`002600`
 (alimentación del dataset, planes de consulta, sectores/destino, tipos de media)
-ya están en remoto: **quedan pendientes solo las indicadas en la tabla** — ahora
-`20260101002700_media_bigger_files.sql`, que sube el bucket `media` de 60 MB a
-200 MB y deja los tipos admitidos al día (el video del vehículo es obligatorio
-al recibir y los celulares modernos superan 60 MB con facilidad).
+ya están en remoto: `20260101002700_media_bigger_files.sql` (bucket `media` a
+200 MB y tipos admitidos al día) y `20260101002900_reserve_order_numbers.sql`
+se aplicaron con `supabase db push --db-url` (pooler de `us-east-2`, usuario
+`postgres.<ref>`). La reserva se verificó en remoto: `reserve_order_numbers(1)`
+devuelve `ORD-YYYYMMDD-NNNNNN` y `authenticated` tiene EXECUTE.
 
 `20260101002900_reserve_order_numbers.sql` añade `reserve_order_numbers(batch)`,
 la función que entrega bloques de números del día para el **cork offline**: cada
 dispositivo reserva 20 números al conectar y los consume localmente durante un
 corte de minutos, sin colisiones con el camino de un número a la vez.
 
+Del pase de auditoría salen tres más, **pendientes de aplicar**:
+- `003000` endurece Storage (quita `update`/`delete` a `authenticated` en `media`
+  e `inspection-photos`; la app solo sube objetos).
+- `003100` añade `register_push_token(uuid, text, text, text)`, `security
+  definer`, que realinea tokens de un usuario a otro con un upsert atómico
+  (el delete-then-insert del cliente chocaba con RLS y el unique).
+- `003300` recrea `dataset_load()` para incluir `destination_station_id` y
+  `sector_id` en `orders` (se escribían pero nunca se cargaban).
+
 Antes de empujar, conviene confirmar el estado remoto una vez:
 
 ```sh
-supabase migration list   # 001400-002600 deben aparecer como Local | Remote
-supabase db push          # aplica la 002700 y la 002900 (la 002800 no existe: se saltó)
+supabase migration list   # todo Local | Remote al día (incluye 002700 y 002900)
 ```
 
 ## Cómo aplicarlas
@@ -64,8 +76,9 @@ token de Personal Access Token, se puede empujar directamente contra el pooler
 (IPv4) sin `login` ni `link`:
 
 ```sh
+# Este proyecto está en us-east-2: el pooler IPv4 correcto es aws-0-us-east-2.
 supabase db push \
-  --db-url "postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
+  --db-url "postgresql://postgres.<project-ref>:<password>@aws-0-us-east-2.pooler.supabase.com:5432/postgres"
 ```
 
 Con sesión de CLI (una sola vez, en el navegador):

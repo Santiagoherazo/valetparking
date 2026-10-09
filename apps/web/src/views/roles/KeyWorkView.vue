@@ -223,51 +223,48 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
   const spaceId = spaceFor[row.itemId] || null;
   const file = payload.platePhoto;
 
-  const opId = await run(async () => {
-    if (row.operationId) {
-      await setParkingOperationSpace(row.operationId, spaceId);
-      return row.operationId;
-    }
-    return createParkingOperation({
-      orderItemId: row.itemId,
-      vehicleId: row.vehicleId,
-      parkingSpaceId: spaceId,
-      ticketCode: row.orderNumber,
-    });
-  }, 'Vehiculo recibido en parqueadero');
-  if (!opId) return;
+  // Un solo run(): todas las etapas se encadenan y el modal solo se cierra (y
+  // la fila se da por atendida) si la cadena completa terminó bien. Antes
+  // cada etapa corría con run() sin revisar el resultado y el modal se
+  // cerraba aunque el parqueo hubiera fallado.
+  const ok = await run(async () => {
+    const existingId = row.operationId;
+    const opId = existingId
+      ? await setParkingOperationSpace(existingId, spaceId).then(() => existingId)
+      : await createParkingOperation({
+          orderItemId: row.itemId,
+          vehicleId: row.vehicleId,
+          parkingSpaceId: spaceId,
+          ticketCode: row.orderNumber,
+        });
 
-  await run(
-    () =>
-      uploadOrderMedia({
+    if (file) {
+      await uploadOrderMedia({
         orderId: row.orderId,
         kind: 'VEHICLE',
-        file: file as File,
+        file,
         mediaType: 'PHOTO',
         description: 'Foto de la placa',
-      }),
-    'Foto de la placa guardada',
-  );
+      });
+    }
 
-  await run(() => setParkingOperationStatus(opId, 'PARKED'), 'Vehiculo estacionado');
+    await setParkingOperationStatus(opId, 'PARKED');
 
-  // La asignacion va despues del parqueo: si el item ya tiene valet, el key solo
-  // confirma, y si elige a otro se crea una asignacion nueva (el trigger valida
-  // que el rol del empleado case con el del servicio).
-  const staffId = payload.valetId || null;
-  if (staffId && staffId !== liveValetOf(row.itemId)) {
-    await run(
-      () =>
-        createAssignment({
-          orderItemId: row.itemId,
-          staffId,
-          assignmentRole: 'VALET',
-        }),
-      'Valet asignado',
-    );
-  }
+    // La asignacion va despues del parqueo: si el item ya tiene valet, el key
+    // solo confirma, y si elige a otro se crea una asignacion nueva (el
+    // trigger valida que el rol del empleado case con el del servicio).
+    const staffId = payload.valetId || null;
+    if (staffId && staffId !== liveValetOf(row.itemId)) {
+      await createAssignment({
+        orderItemId: row.itemId,
+        staffId,
+        assignmentRole: 'VALET',
+      });
+    }
+    return true;
+  }, 'Vehiculo recibido en parqueadero');
 
-  closeReceive();
+  if (ok) closeReceive();
 }
 
 async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {

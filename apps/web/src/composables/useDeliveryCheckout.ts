@@ -141,11 +141,16 @@ export function useDeliveryCheckout(run: Run) {
       const badFile = captured.map(mediaProblem).find(Boolean);
       if (badFile) throw new Error(badFile);
 
+      // Un cobro pendiente (entrega parcial) abre el modal de nuevo: el
+      // vehiculo ya salio, asi que no se re-crea la entrega, solo el pago.
+      const op = dataset.value.parkingOperations.find((o) => o.id === target.opId);
+      const alreadyDelivered = op?.status === 'DELIVERED' || op?.status === 'COMPLETED';
+
       const hasExit = dataset.value.inspections.some(
         (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
       );
       let inspectionId: string | null = null;
-      if (!hasExit) {
+      if (!alreadyDelivered && !hasExit) {
         inspectionId = await createInspection({
           orderId: target.orderId,
           vehicleId: target.vehicleId,
@@ -201,8 +206,13 @@ export function useDeliveryCheckout(run: Run) {
       }
 
       await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
-      await setParkingOperationStatus(target.opId, 'DELIVERED');
-      await setOrderItemStatus(target.itemId, 'COMPLETED');
+      // En un nuevo cobro de una entrega parcial el vehiculo ya salio: no
+      // re-disparar transiciones que ya se hicieron (y marcarian la operacion
+      // e item de nuevo con datos "nuevos").
+      if (!alreadyDelivered) {
+        await setParkingOperationStatus(target.opId, 'DELIVERED');
+        await setOrderItemStatus(target.itemId, 'COMPLETED');
+      }
       return true;
     }, `Vehiculo entregado · ${target.plate}`);
 

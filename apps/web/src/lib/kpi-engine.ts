@@ -28,7 +28,7 @@ import {
   sum,
   type KpiContext,
 } from './kpi-context';
-import { ACTIVE_OPERATION_STATUSES, type DemoPayment } from '@/data/types';
+import { ACTIVE_OPERATION_STATUSES, type DemoDataset, type DemoPayment } from '@/data/types';
 
 export type KpiUnit = 'CURRENCY' | 'PERCENT' | 'COUNT' | 'MINUTES' | 'HOURS' | 'RATIO' | 'SCORE';
 
@@ -121,7 +121,10 @@ export const COMPUTE: Record<string, KpiFn> = {
   // F07: (Ingreso mes - ingreso mes anterior) / ingreso mes anterior
   F07: (ctx) => {
     const current = sum(settledPayments(ctx), (p) => p.amount);
-    const previous = sum(ctx.previousPayments.filter((p) => p.status === 'APPROVED'), (p) => p.amount);
+    const previous = sum(
+      ctx.previousPayments.filter((p) => p.status === 'APPROVED' || p.status === 'REFUNDED'),
+      (p) => p.amount,
+    );
     return percent(pct(current - previous, previous));
   },
   // F08: SUM(orders.discount)
@@ -215,7 +218,10 @@ export const COMPUTE: Record<string, KpiFn> = {
       .map((o) => (new Date(o.completedAt as string).getTime() - new Date(o.createdAt).getTime()) / 60000);
     return minutes(avg(durations));
   },
-  // O07: AVG(tiempo hasta pasar a IN_PROGRESS) desde order_status_history
+  // O07: AVG(created_at -> primera vez en IN_PROGRESS)
+  //
+  // El registro solo guarda transiciones (el insert de la orden no emite un
+  // evento PENDING), asi que el "inicio" es orders.created_at y no un evento.
   O07: (ctx) => {
     const byOrder = new Map<string, typeof ctx.dataset.orderStatusHistory>();
     for (const event of ctx.dataset.orderStatusHistory) {
@@ -225,12 +231,10 @@ export const COMPUTE: Record<string, KpiFn> = {
       else byOrder.set(event.orderId, [event]);
     }
     const waits: number[] = [];
-    for (const events of byOrder.values()) {
-      const created = events.find((e) => e.toStatus === 'PENDING');
-      const started = events.find((e) => e.toStatus === 'IN_PROGRESS');
-      if (created && started) {
-        waits.push((new Date(started.changedAt).getTime() - new Date(created.changedAt).getTime()) / 60000);
-      }
+    for (const order of ctx.orders) {
+      const started = (byOrder.get(order.id) ?? []).find((e) => e.toStatus === 'IN_PROGRESS');
+      if (!started) continue;
+      waits.push((new Date(started.changedAt).getTime() - new Date(order.createdAt).getTime()) / 60000);
     }
     return minutes(avg(waits));
   },
@@ -377,30 +381,30 @@ export const COMPUTE: Record<string, KpiFn> = {
   /* ---------------------------- E. Personal (13) -------------------------- */
   // S01: COUNT(assignments COMPLETED) GROUP BY staff_id
   S01: (ctx) => {
-    const completed = ctx.dataset.assignments.filter((a) => a.status === 'COMPLETED');
+    const completed = ctx.assignments.filter((a) => a.status === 'COMPLETED');
     return count(new Set(completed.map((a) => a.staffId)).size);
   },
   // S02: AVG(accepted_at - assigned_at)
-  S02: (ctx) => minutes(avg(ctx.dataset.assignments.filter((a) => a.acceptedAt).map((a) => minutesDiff(a.assignedAt, a.acceptedAt)))),
+  S02: (ctx) => minutes(avg(ctx.assignments.filter((a) => a.acceptedAt).map((a) => minutesDiff(a.assignedAt, a.acceptedAt)))),
   // S03: AVG(started_at - accepted_at)
-  S03: (ctx) => minutes(avg(ctx.dataset.assignments.filter((a) => a.startedAt).map((a) => minutesDiff(a.acceptedAt, a.startedAt)))),
+  S03: (ctx) => minutes(avg(ctx.assignments.filter((a) => a.startedAt).map((a) => minutesDiff(a.acceptedAt, a.startedAt)))),
   // S04: AVG(finished_at - started_at)
-  S04: (ctx) => minutes(avg(ctx.dataset.assignments.filter((a) => a.finishedAt).map((a) => minutesDiff(a.startedAt, a.finishedAt)))),
+  S04: (ctx) => minutes(avg(ctx.assignments.filter((a) => a.finishedAt).map((a) => minutesDiff(a.startedAt, a.finishedAt)))),
   // S05: ACCEPTED / ASSIGNED (%)
   S05: (ctx) => {
-    const reachedAssigned = ctx.dataset.assignments.filter((a) => a.acceptedAt !== null || a.rejectReason !== null);
+    const reachedAssigned = ctx.assignments.filter((a) => a.acceptedAt !== null || a.rejectReason !== null);
     return percent(pct(countWhere(reachedAssigned, (a) => a.acceptedAt !== null), reachedAssigned.length));
   },
   // S06: CANCELLED / ASSIGNED (%)
-  S06: (ctx) => percent(pct(countWhere(ctx.dataset.assignments, (a) => a.status === 'CANCELLED'), ctx.dataset.assignments.length)),
+  S06: (ctx) => percent(pct(countWhere(ctx.assignments, (a) => a.status === 'CANCELLED'), ctx.assignments.length)),
   // S07: Servicios completados / horas trabajadas
   S07: (ctx) => {
-    const completed = ctx.dataset.assignments.filter((a) => a.status === 'COMPLETED' && a.finishedAt && a.startedAt);
+    const completed = ctx.assignments.filter((a) => a.status === 'COMPLETED' && a.finishedAt && a.startedAt);
     const workedHours = sum(completed, (a) => (minutesDiff(a.startedAt, a.finishedAt) ?? 0) / 60);
     return ratio(round2(safeDiv(completed.length, workedHours) ?? 0));
   },
   // S08: COUNT(ASSIGNED, ACCEPTED, IN_PROGRESS) por empleado
-  S08: (ctx) => count(countWhere(ctx.dataset.assignments, (a) => a.status === 'ASSIGNED' || a.status === 'ACCEPTED' || a.status === 'IN_PROGRESS')),
+  S08: (ctx) => count(countWhere(ctx.assignments, (a) => a.status === 'ASSIGNED' || a.status === 'ACCEPTED' || a.status === 'IN_PROGRESS')),
   // S09: SUM(order_items.subtotal) de sus asignaciones
   S09: (ctx) =>
     currency(
@@ -415,16 +419,16 @@ export const COMPUTE: Record<string, KpiFn> = {
       ),
     ),
   // S10: AVG(ratings.score) GROUP BY staff_id
-  S10: (ctx) => score(avg(ctx.dataset.ratings.map((r) => r.score))),
+  S10: (ctx) => score(avg(ratingsOf(ctx).map((r) => r.score))),
   // S11: Reclamos asociados / servicios completados
   S11: (ctx) => {
-    const completedAssignments = countWhere(ctx.dataset.assignments, (a) => a.status === 'COMPLETED');
-    return percent(pct(ctx.dataset.damageClaims.length, completedAssignments));
+    const completedAssignments = countWhere(ctx.assignments, (a) => a.status === 'COMPLETED');
+    return percent(pct(claimsOf(ctx).length, completedAssignments));
   },
   // S12: AVG(assigned_at - order_items.created_at)
   S12: (ctx) => {
     const gaps: number[] = [];
-    for (const assignment of ctx.dataset.assignments) {
+    for (const assignment of ctx.assignments) {
       if (!assignment.assignedAt) continue;
       const order = ctx.index.orderById.get(assignment.orderId);
       if (!order) continue;
@@ -434,7 +438,7 @@ export const COMPUTE: Record<string, KpiFn> = {
   },
   // S13: Score compuesto: velocidad, calificacion, volumen
   S13: (ctx) => {
-    const ratings = ctx.dataset.ratings;
+    const ratings = ratingsOf(ctx);
     if (ratings.length === 0) return score(null);
     const meanScore = avg(ratings.map((r) => r.score)) ?? 0;
     const topScore = Math.max(...ratings.map((r) => r.score), 5);
@@ -621,12 +625,12 @@ export const COMPUTE: Record<string, KpiFn> = {
   },
   // I06: COUNT(damage_claims) / ordenes * 1000
   I06: (ctx) =>
-    ratio(round2((safeDiv(ctx.dataset.damageClaims.length, ctx.orders.length) ?? 0) * 1000)),
+    ratio(round2((safeDiv(claimsOf(ctx).length, ctx.orders.length) ?? 0) * 1000)),
   // I07: SUM(damage_claims.paid_cost)
-  I07: (ctx) => currency(round2(sum(ctx.dataset.damageClaims, (c) => c.paidCost ?? 0))),
+  I07: (ctx) => currency(round2(sum(claimsOf(ctx), (c) => c.paidCost ?? 0))),
   // I08: AVG(resolved_at - opened_at)
   I08: (ctx) => {
-    const gaps = ctx.dataset.damageClaims
+    const gaps = claimsOf(ctx)
       .filter((c) => c.resolvedAt)
       .map((c) => (new Date(c.resolvedAt as string).getTime() - new Date(c.openedAt).getTime()) / 86400000);
     return hours(round2((avg(gaps) ?? 0) * 24));
@@ -669,13 +673,14 @@ export const COMPUTE: Record<string, KpiFn> = {
 
   /* -------------------------- H. Satisfaccion (5) ------------------------- */
   // Q01: AVG(score) o % de calificaciones 4 y 5
-  Q01: (ctx) => score(avg(ctx.dataset.ratings.map((r) => r.score))),
-  // Q02: % promotores (9-10) - % detractores (0-6)
+  Q01: (ctx) => score(avg(ratingsOf(ctx).map((r) => r.score))),
+  // Q02: NPS sobre la escala de 1-5 que recoge la app (el 0-10 no se captura):
+  //      promotores (4-5) menos detractores (1-2), calificaciones del periodo.
   Q02: (ctx) => {
-    const inRange = ctx.dataset.ratings.filter((r) => ctx.orders.some((o) => o.id === r.orderId));
+    const inRange = ratingsOf(ctx);
     if (inRange.length === 0) return percent(null);
-    const promoters = countWhere(inRange, (r) => r.nps >= 9);
-    const detractors = countWhere(inRange, (r) => r.nps <= 6);
+    const promoters = countWhere(inRange, (r) => r.score >= 4);
+    const detractors = countWhere(inRange, (r) => r.score <= 2);
     return percent(round1(((promoters - detractors) / inRange.length) * 100));
   },
   // Q03: Ordenes con calificacion / ordenes completadas (%)
@@ -776,6 +781,16 @@ export const COMPUTE: Record<string, KpiFn> = {
 
 function inOrderScope(ctx: KpiContext, branchId: string): boolean {
   return !ctx.branchId || branchId === ctx.branchId;
+}
+
+/** Calificaciones ligadas a las ordenes del rango/sede seleccionados. */
+function ratingsOf(ctx: KpiContext): DemoDataset['ratings'] {
+  return ctx.dataset.ratings.filter((r) => ctx.orders.some((o) => o.id === r.orderId));
+}
+
+/** Reclamos ligados a las ordenes del rango/sede seleccionados. */
+function claimsOf(ctx: KpiContext): DemoDataset['damageClaims'] {
+  return ctx.dataset.damageClaims.filter((c) => ctx.orders.some((o) => o.id === c.orderId));
 }
 
 function minutesDiff(fromIso: string | null, toIso: string | null): number | null {
@@ -880,6 +895,7 @@ const PREVIOUS_COMPARABLE = new Set([
 ]);
 
 export function computeKpis(ctx: KpiContext): Record<string, ComputedKpi> {
+  const prevOrderIds = new Set(ctx.previousOrders.map((o) => o.id));
   const previousCtx: KpiContext = {
     ...ctx,
     orders: ctx.previousOrders,
@@ -888,6 +904,10 @@ export function computeKpis(ctx: KpiContext): Record<string, ComputedKpi> {
     previousPayments: ctx.payments,
     range: ctx.previousRange,
     previousRange: ctx.range,
+    // P09/S04 y las series S comparan operaciones/asignaciones del periodo
+    // anterior: se reencuadran a las ordenes previas, no se reusan las actuales.
+    operations: ctx.dataset.parkingOperations.filter((op) => prevOrderIds.has(op.orderId)),
+    assignments: ctx.dataset.assignments.filter((a) => prevOrderIds.has(a.orderId)),
   };
 
   const out: Record<string, ComputedKpi> = {};

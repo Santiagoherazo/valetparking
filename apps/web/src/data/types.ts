@@ -126,6 +126,8 @@ export interface DemoOrder {
   userId: string;
   vehicleId: string;
   stationId?: string | null;
+  destinationStationId?: string | null;
+  sectorId?: string | null;
   receivedBy?: string | null;
   deliveredBy?: string | null;
   deliveryAssignedTo?: string | null;
@@ -236,7 +238,7 @@ export interface Rating {
   userId: string;
   staffId: string | null;
   score: number;
-  nps: number;
+  nps: number | null;
   comment: string | null;
   createdAt: string;
 }

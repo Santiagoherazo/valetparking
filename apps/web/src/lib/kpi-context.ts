@@ -89,6 +89,8 @@ export interface KpiContext {
   previousPayments: DemoDataset['payments'];
   /** Operaciones de parqueo ligadas a las ordenes del rango actual. */
   operations: DemoParkingOperation[];
+  /** Asignaciones ligadas a las ordenes del rango actual. */
+  assignments: DemoDataset['assignments'];
   /** Espacios de la sede seleccionada (o todos si branchId es null). */
   spaces: DemoDataset['spaces'];
   /** true si la sede esta seleccionada: algunos KPIs solo tienen sentido por sede. */
@@ -128,6 +130,7 @@ export function createContext(
   const orderIds = new Set(orders.map((o) => o.id));
 
   const operations = dataset.parkingOperations.filter((op) => orderIds.has(op.orderId));
+  const assignments = dataset.assignments.filter((a) => orderIds.has(a.orderId));
 
   const filterPayments = (r: DateRange): DemoDataset['payments'] => {
     const out: DemoDataset['payments'] = [];
@@ -154,6 +157,7 @@ export function createContext(
     payments: filterPayments(range),
     previousPayments: filterPayments(previousRange),
     operations,
+    assignments,
     spaces,
     scoped: branchId !== null,
   };
