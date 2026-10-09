@@ -12,7 +12,6 @@ export interface DeliveryPayload {
   amount: number;
   tip: number;
   collectedBy: string | null;
-  vehicleMedia: DeliveryMediaDraft[];
   transferMedia: DeliveryMediaDraft[];
   incidentHas: boolean;
   incidentNote: string;
@@ -22,19 +21,23 @@ export interface DeliveryPayload {
 
 <script setup lang="ts">
 /**
- * Modal de entrega del vehiculo por el BANCO.
+ * Modal de entrega del vehiculo.
  *
- * Cobra el saldo en efectivo o transferencia (o lo delega en otra persona),
- * guarda la evidencia visual y permite reportar una novedad/dano con su
- * evidencia. No pide firma. Emite el resultado para que la vista ejecute las
- * operaciones.
+ * Cobra el saldo en efectivo o transferencia, permite delegar el cobro en otro
+ * colaborador (tipicamente un valet), revisa la evidencia registrada al ingreso
+ * (vehiculo, pertenencias de valor y firma) y permite reportar una novedad/dano.
+ *
+ * La propina se calcula sola: es lo que el cliente entrega por encima del saldo
+ * del servicio (si el servicio son 35.000 y entrega 50.000, la propina es
+ * 15.000). No se piden fotos de la entrega: la evidencia valida es la del
+ * ingreso, ya firmada por el cliente.
  */
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { money } from '@/lib/format';
 import { rule, validate } from '@/lib/validation';
 import { listOrderMedia, type OrderMediaItem } from '@/core/operations';
-import MediaGallery from './MediaGallery.vue';
+import EvidenceSections from './EvidenceSections.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -50,7 +53,7 @@ const props = withDefaults(
   }>(),
   {
     title: 'Entregar vehículo',
-    subtitle: 'Cobra el saldo y deja la evidencia de la entrega.',
+    subtitle: 'Cobra el saldo, delega si hace falta y revisa la evidencia registrada.',
     orderId: null,
     meId: null,
     meLabel: 'Yo',
@@ -69,15 +72,13 @@ onMounted(async () => {
   }
 });
 
-
 const emit = defineEmits<{
   (event: 'confirm', payload: DeliveryPayload): void;
   (event: 'cancel'): void;
 }>();
 
 const method = ref<PaymentMethod>('CASH');
-const amount = ref(props.due);
-const tip = ref(0);
+const received = ref(props.due);
 const collectedBy = ref('');
 const hasIncident = ref(false);
 
@@ -87,11 +88,9 @@ interface Draft {
   mediaType: 'PHOTO' | 'VIDEO';
   file: File;
   previewUrl: string;
-  capture: 'PHOTO' | 'VIDEO';
 }
 
 let seq = 1;
-const vehicleMedia = ref<Draft[]>([]);
 const incidentMedia = ref<Draft[]>([]);
 const incidentNote = ref('');
 const transferMedia = ref<Draft[]>([]);
@@ -101,9 +100,13 @@ function toAmount(value: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
-const charged = computed(() => Math.min(toAmount(amount.value), props.due));
+/**
+ * El servicio se cubre primero con lo entregado; lo que sobre es propina.
+ * Ej.: servicio 35.000 y el cliente entrega 50.000 -> propina 15.000.
+ */
+const charged = computed(() => Math.min(toAmount(received.value), Math.max(0, props.due)));
+const tipValue = computed(() => Math.max(0, toAmount(received.value) - Math.max(0, props.due)));
 const remaining = computed(() => Math.max(0, props.due - charged.value));
-const tipValue = computed(() => toAmount(tip.value));
 
 function capture(list: Draft[], event: Event, kind: 'PHOTO' | 'VIDEO'): void {
   const input = event.target as HTMLInputElement;
@@ -116,7 +119,6 @@ function capture(list: Draft[], event: Event, kind: 'PHOTO' | 'VIDEO'): void {
     mediaType: kind,
     file,
     previewUrl: URL.createObjectURL(file),
-    capture: kind,
   });
 }
 
@@ -129,7 +131,7 @@ function remove(list: Draft[], id: number): void {
 }
 
 onBeforeUnmount(() => {
-  for (const item of [...vehicleMedia.value, ...incidentMedia.value, ...transferMedia.value]) {
+  for (const item of [...incidentMedia.value, ...transferMedia.value]) {
     URL.revokeObjectURL(item.previewUrl);
   }
 });
@@ -150,16 +152,15 @@ function confirm(): void {
   const result = validate([
     rule(
       'amount',
-      'Recibido ahora',
-      props.due <= 0 ||
-        (Number.isFinite(Number(amount.value)) && Number(amount.value) >= 0),
-      'Indica cuanto recibes ahora (numero mayor o igual a 0).',
+      'Valor entregado',
+      Number.isFinite(Number(received.value)) && Number(received.value) >= 0,
+      'Indica cuánto entrega el cliente (número mayor o igual a 0).',
     ),
     rule(
       'incidentNote',
-      'Descripcion de la novedad',
+      'Descripción de la novedad',
       !hasIncident.value || incidentNote.value.trim().length > 0,
-      'Describe la novedad o desmarca "Reportar novedad / dano".',
+      'Describe la novedad o desmarca "Reportar novedad / daño".',
     ),
     rule(
       'transfer',
@@ -181,7 +182,6 @@ function confirm(): void {
     amount: charged.value,
     tip: tipValue.value,
     collectedBy: collectedBy.value || props.meId,
-    vehicleMedia: toPayload(vehicleMedia.value),
     transferMedia: toPayload(transferMedia.value),
     incidentHas: hasIncident.value,
     incidentNote: incidentNote.value,
@@ -208,7 +208,7 @@ function confirm(): void {
       </dl>
 
       <template v-if="due > 0">
-        <h4 class="subhead">Cobro</h4>
+        <h4 class="subhead">Cobro y delegación</h4>
         <div class="grid">
           <label class="field">
             <span>Forma de pago</span>
@@ -218,24 +218,20 @@ function confirm(): void {
             </select>
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('amount') }">
-            <span>Recibido ahora</span>
-            <input v-model.number="amount" class="input" type="number" min="0" step="1000" />
+            <span>Valor entregado</span>
+            <input v-model.number="received" class="input" type="number" min="0" step="1000" />
           </label>
           <label class="field">
-            <span>Propina (opcional)</span>
-            <input
-              v-model.number="tip"
-              class="input"
-              type="number"
-              min="0"
-              step="1000"
-              placeholder="0"
-            />
+            <span>Delegar a (opcional)</span>
+            <select v-model="collectedBy" class="input">
+              <option value="">Yo ({{ meLabel }})</option>
+              <option v-for="s in staff" :key="s.id" :value="s.id">{{ s.label }}</option>
+            </select>
           </label>
         </div>
         <p class="hint">
-          Servicio {{ money(charged) }} · queda debiendo {{ money(remaining) }} · propina
-          {{ money(tipValue) }}
+          Servicio {{ money(charged) }} · Propina {{ money(tipValue) }} · queda debiendo
+          {{ money(remaining) }}
         </p>
       </template>
 
@@ -259,63 +255,25 @@ function confirm(): void {
         <ul v-if="transferMedia.length" class="media-list">
           <li v-for="item in transferMedia" :key="item.id" class="media-row">
             <span class="media-row__type">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
-            <input v-model="item.description" class="input input--sm" placeholder="Descripcion (opcional)" />
+            <input v-model="item.description" class="input input--sm" placeholder="Descripción (opcional)" />
             <button type="button" class="btn btn--tiny btn--ghost" @click="remove(transferMedia, item.id)">Quitar</button>
           </li>
         </ul>
         <p v-else class="hint">Debes adjuntar el comprobante de la transferencia para continuar.</p>
       </template>
 
-      <template v-if="registeredMedia.length">
-        <h4 class="subhead">Evidencia registrada del vehículo</h4>
-        <p class="hint">Revisa fotos y videos del ingreso antes de entregar.</p>
-        <MediaGallery :items="registeredMedia" />
+      <template v-if="orderId">
+        <h4 class="subhead">Evidencia registrada al ingreso</h4>
+        <EvidenceSections :items="registeredMedia" />
       </template>
-
-      <h4 class="subhead">Evidencia de la entrega</h4>
-      <div class="capture-row">
-        <label class="btn btn--tiny btn--primary">
-          Grabar video
-          <input
-            type="file"
-            accept="video/*"
-            capture="environment"
-            class="hidden-input"
-            @change="capture(vehicleMedia, $event, 'VIDEO')"
-          />
-        </label>
-        <label class="btn btn--tiny">
-          Subir foto
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            class="hidden-input"
-            @change="capture(vehicleMedia, $event, 'PHOTO')"
-          />
-        </label>
-      </div>
-      <div v-if="vehicleMedia.length" class="media-list">
-        <div v-for="item in vehicleMedia" :key="item.id" class="media-row">
-          <div class="media-row__head">
-            <span class="media-row__tag">{{ item.mediaType === 'VIDEO' ? 'Video' : 'Foto' }}</span>
-            <button type="button" class="btn btn--tiny btn--danger" @click="remove(vehicleMedia, item.id)">
-              Quitar
-            </button>
-          </div>
-          <input v-model="item.description" class="input" type="text" placeholder="Comentario (opcional)" />
-          <a v-if="item.mediaType === 'VIDEO'" :href="item.previewUrl" target="_blank" class="link">Ver video</a>
-          <img v-else :src="item.previewUrl" class="thumb" alt="Evidencia" />
-        </div>
-      </div>
 
       <label class="field field--check">
         <input v-model="hasIncident" type="checkbox" />
-        <span>Reportar novedad / dano</span>
+        <span>Reportar novedad / daño</span>
       </label>
       <template v-if="hasIncident">
         <label class="field field--wide" :class="{ 'field--invalid': invalidKeys.includes('incidentNote') }">
-          <span>Descripcion de la novedad</span>
+          <span>Descripción de la novedad</span>
           <input
             v-model="incidentNote"
             class="input"
@@ -358,7 +316,7 @@ function confirm(): void {
             <img v-else :src="item.previewUrl" class="thumb" alt="Novedad" />
           </div>
         </div>
-        <p class="hint">La novedad queda en el historial del vehículo; el cobro se arregla con el dueno.</p>
+        <p class="hint">La novedad queda en el historial del vehículo; el cobro se arregla con el dueño.</p>
       </template>
 
       <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>

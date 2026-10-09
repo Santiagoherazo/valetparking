@@ -647,7 +647,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
             fuelLevel: entryFuel,
             hasDamage: entryDamage,
             customerSigned: rng.bool(0.9),
-            observations: entryDamage ? 'Se registra dano previo visible. Firmado por el cliente.' : null,
+            observations: entryDamage ? 'Se registra daño previo visible. Firmado por el cliente.' : null,
             createdAt: iso(new Date(createdAt.getTime() + 60000)),
             photos: entryPhotosArr,
           };
@@ -679,7 +679,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
               fuelLevel: Math.max(0, entryFuel - fuelDrop),
               hasDamage: entryDamage || newDamage,
               customerSigned: rng.bool(0.96),
-              observations: newDamage ? 'Nuevo dano detectado en la entrega.' : null,
+              observations: newDamage ? 'Nuevo daño detectado en la entrega.' : null,
               createdAt: iso(completedAt ?? createdAt),
               photos: exitPhotosArr,
             });

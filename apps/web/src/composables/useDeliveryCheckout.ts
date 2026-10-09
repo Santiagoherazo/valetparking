@@ -16,12 +16,14 @@ import {
   createDamageClaim,
   createInspection,
   createPayment,
+  listAssignableValets,
   listStaffOptions,
   setOrderDeliveredBy,
   setOrderItemStatus,
   setOrderStatus,
   setParkingOperationStatus,
   uploadOrderMedia,
+  type AssignableValet,
   type StaffOption,
 } from '@/core/operations';
 import { uploadParallel } from '@/lib/media';
@@ -48,21 +50,37 @@ export function useDeliveryCheckout(run: Run) {
   const { dataset } = storeToRefs(store);
 
   const staff = ref<StaffOption[]>([]);
+  const valets = ref<AssignableValet[]>([]);
   const delivering = ref<DeliveryTarget | null>(null);
 
   onMounted(async () => {
-    try {
-      staff.value = await listStaffOptions(auth.profile?.branchId ?? null);
-    } catch {
-      staff.value = [];
-    }
+    // Las dos listas pueden fallar por permisos segun el rol: se resuelven por
+    // separado y ninguna arrastra a la otra.
+    const [staffResult, valetResult] = await Promise.allSettled([
+      listStaffOptions(auth.profile?.branchId ?? null),
+      listAssignableValets(),
+    ]);
+    staff.value = staffResult.status === 'fulfilled' ? staffResult.value : [];
+    valets.value = valetResult.status === 'fulfilled' ? valetResult.value : [];
   });
 
-  const collectorOptions = computed(() =>
-    staff.value
+  /**
+   * A quien se le puede delegar el cobro: los valets de la sede (RPC que no
+   * depende de `users.view`) mas los compañeros que el rol si pueda listar. Se
+   * deduplica por id y se excluye al usuario actual.
+   */
+  const collectorOptions = computed(() => {
+    const options = staff.value
       .filter((s) => s.id !== auth.profile?.id)
-      .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.role}` })),
-  );
+      .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.role}` }));
+    const seen = new Set(options.map((o) => o.id));
+    for (const v of valets.value) {
+      if (v.id === auth.profile?.id || seen.has(v.id)) continue;
+      seen.add(v.id);
+      options.push({ id: v.id, label: `${v.name} ${v.lastName} · Valet` });
+    }
+    return options;
+  });
 
   function paidFor(orderId: string): number {
     return dataset.value.payments
@@ -132,19 +150,9 @@ export function useDeliveryCheckout(run: Run) {
         });
       }
 
-      // En paralelo (3 a la vez) en vez de una a una: son archivos distintos y
-      // en datos moviles el serie es lo que hace que la entrega se sienta lenta.
-      await uploadParallel(payload.vehicleMedia, 3, (media) =>
-        uploadOrderMedia({
-          orderId: target.orderId,
-          inspectionId,
-          kind: 'VEHICLE',
-          file: media.file,
-          mediaType: media.mediaType,
-          description: media.description || 'Evidencia de entrega',
-        }),
-      );
-
+      // La entrega ya no captura evidencia propia: la valida es la del ingreso
+      // (fotos/video del vehiculo, pertenencias y firma), que se revisa en el
+      // modal. Solo se sube el comprobante de transferencia y la novedad.
       if (payload.method === 'TRANSFER') {
         await uploadParallel(payload.transferMedia, 3, (media) =>
           uploadOrderMedia({

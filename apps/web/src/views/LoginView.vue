@@ -76,7 +76,7 @@ async function submit(): Promise<void> {
   // pintarse. La validacion es JS para que siempre se vea en el mismo banner.
   const result = validate([
     required('identifier', 'Documento o correo', identifier.value),
-    required('password', 'Contrasena', password.value),
+    required('password', 'Contraseña', password.value),
   ]);
   if (!result.ok) {
     invalidKeys.value = result.keys;

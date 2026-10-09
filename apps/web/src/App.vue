@@ -317,14 +317,17 @@ function logout(): Promise<unknown> {
 
     <div class="main">
       <header class="topbar">
-        <button
-          type="button"
-          class="nav-toggle"
-          aria-label="Abrir menu"
-          @click="mobileNavOpen = !mobileNavOpen"
-        >
-          <Icon name="menu" :size="18" />
-        </button>
+        <div class="topbar__lead">
+          <button
+            type="button"
+            class="nav-toggle"
+            aria-label="Abrir menu"
+            @click="mobileNavOpen = !mobileNavOpen"
+          >
+            <Icon name="menu" :size="18" />
+          </button>
+          <img class="topbar__mark" :src="logo" alt="ValetParking" />
+        </div>
 
         <div class="topbar__clock">
           <Icon name="clock" :size="14" />
@@ -700,6 +703,21 @@ function logout(): Promise<unknown> {
   z-index: 20;
 }
 
+.topbar__lead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* En escritorio el logo ya vive en el sidebar: en el topbar solo en movil. */
+.topbar__mark {
+  display: none;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  object-fit: contain;
+}
+
 .nav-toggle {
   display: none;
   background: var(--surface-2);
@@ -796,6 +814,10 @@ function logout(): Promise<unknown> {
   .nav-toggle {
     display: grid;
     place-items: center;
+  }
+
+  .topbar__mark {
+    display: block;
   }
 
   .side {

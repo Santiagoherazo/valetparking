@@ -114,9 +114,9 @@ async function createAccount(): Promise<void> {
       required('document', 'Documento', userForm.document),
       rule(
         'password',
-        'Contrasena',
+        'Contraseña',
         userForm.password.length >= 6,
-        'La contrasena necesita al menos 6 caracteres.',
+        'La contraseña necesita al menos 6 caracteres.',
       ),
     ])
   ) {
@@ -150,9 +150,9 @@ async function changePassword(): Promise<void> {
       required('userId', 'Usuario', pwdForm.userId),
       rule(
         'password',
-        'Nueva contrasena',
+        'Nueva contraseña',
         pwdForm.password.length >= 6,
-        'La contrasena necesita al menos 6 caracteres.',
+        'La contraseña necesita al menos 6 caracteres.',
       ),
     ])
   ) {
@@ -160,7 +160,7 @@ async function changePassword(): Promise<void> {
   }
   const ok = await run(
     () => adminUsers('update_auth', { user_id: pwdForm.userId, password: pwdForm.password }),
-    'Contrasena actualizada',
+    'Contraseña actualizada',
   );
   if (ok !== undefined) pwdForm.password = '';
 }

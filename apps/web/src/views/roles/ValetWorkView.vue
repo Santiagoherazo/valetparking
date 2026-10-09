@@ -21,7 +21,7 @@ import StatTile from '@/components/ui/StatTile.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
-import MediaGallery from '@/components/MediaGallery.vue';
+import EvidenceSections from '@/components/EvidenceSections.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -150,7 +150,11 @@ const takingKeys = ref<PickupRow | null>(null);
 const viewing = ref<{ orderNumber: string; plate: string; items: OrderMediaItem[] } | null>(null);
 const analyzing = ref(false);
 
-async function viewStatus(row: PickupRow): Promise<void> {
+async function viewStatus(row: {
+  orderId: string;
+  orderNumber: string;
+  plate: string;
+}): Promise<void> {
   analyzing.value = true;
   try {
     const items = await listOrderMedia(row.orderId);
@@ -348,6 +352,9 @@ const doneAssignments = computed(() =>
             <span class="job__value">Recoge las llaves en el parqueadero. Cuando lo marquen listo podrás entregarlo y cobrar.</span>
           </p>
           <div class="job__actions">
+            <UiButton variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
+              Ver evidencia
+            </UiButton>
             <UiButton variant="outline" icon="refresh" :disabled="busy" @click="store.reload()">
               Actualizar
             </UiButton>
@@ -377,6 +384,9 @@ const doneAssignments = computed(() =>
           </div>
           <p class="job__client">{{ row.client }}</p>
           <div class="job__actions">
+            <UiButton variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
+              Ver evidencia
+            </UiButton>
             <UiButton
               class="tap"
               variant="primary"
@@ -452,8 +462,8 @@ const doneAssignments = computed(() =>
           <div class="sheet__titles">
             <h2 class="sheet__title">Estado del vehículo</h2>
             <p class="sheet__sub">
-              {{ viewing.plate }} · orden {{ viewing.orderNumber }} — revisa el video/fotos del
-              ingreso
+              {{ viewing.plate }} · orden {{ viewing.orderNumber }} — revisa el vehículo, las
+              pertenencias de valor y la firma del ingreso
             </p>
           </div>
           <UiButton
@@ -464,10 +474,7 @@ const doneAssignments = computed(() =>
             @click="viewing = null"
           />
         </header>
-        <MediaGallery
-          :items="viewing.items"
-          empty-text="El BANCO no registro evidencia del ingreso."
-        />
+        <EvidenceSections :items="viewing.items" />
       </div>
     </div>
 

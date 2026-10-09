@@ -31,7 +31,7 @@ const HEADLINE = [
   { id: 'C02', higherIsBetter: true, label: 'Clientes activos' },
   { id: 'Q02', higherIsBetter: true, label: 'NPS' },
   { id: 'O04', higherIsBetter: false, label: 'Cancelacion' },
-  { id: 'I07', higherIsBetter: false, label: 'Costo de danos' },
+  { id: 'I07', higherIsBetter: false, label: 'Costo de daños' },
 ];
 
 const store = useDataStore();
