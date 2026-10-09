@@ -55,6 +55,7 @@ import {
 import { dateTime, money } from '@/lib/format';
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
+import { readPlateFromPhoto, readPlateFromVideo } from '@/lib/plate-ocr';
 import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
@@ -89,6 +90,40 @@ const form = reactive({
   hasDamage: false,
   observations: '',
 });
+
+/** OCR de placa: input oculto para capturar/foto/video y estado de la lectura. */
+const plateScanInput = ref<HTMLInputElement | null>(null);
+const plateScanning = ref(false);
+const plateScanError = ref<string | null>(null);
+
+function openPlateScan(): void {
+  if (busy.value || plateScanning.value) return;
+  plateScanError.value = null;
+  plateScanInput.value?.click();
+}
+
+async function handlePlateFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = ''; // permite volver a elegir el mismo archivo
+  if (!file || plateScanning.value) return;
+  plateScanError.value = null;
+  plateScanning.value = true;
+  try {
+    const hit = file.type.startsWith('video/')
+      ? await readPlateFromVideo(file)
+      : await readPlateFromPhoto(file);
+    // Sin guion, igual que se escribe a mano: evita duplicados de placa
+    // (vehiculos guardados como ABC123 vs el formato canonico ABC-123).
+    form.plate = hit ? hit.plate.replace('-', '') : '';
+    if (!hit) plateScanError.value = 'No se pudo leer la placa. Acércate más a la placa y vuelve a intentar.';
+  } catch (cause) {
+    plateScanError.value =
+      cause instanceof Error ? cause.message : 'No se pudo leer la placa. Vuelve a intentar.';
+  } finally {
+    plateScanning.value = false;
+  }
+}
 
 /** Destino (restaurante/sector) y conductor: se piden al solicitar el retiro, no al recibir. */
 const retiro = reactive({
@@ -796,15 +831,37 @@ function assigneeName(orderId: string): string {
               </UiButton>
             </div>
           </label>
-          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
-            <span class="field__label">Placa *</span>
-            <input
-              v-model="form.plate"
-              class="input input--plate"
-              type="text"
-              placeholder="ABC123"
-            />
-          </label>
+          <div class="plate-control">
+            <label class="field field--grow" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
+              <span class="field__label">Placa *</span>
+              <input
+                v-model="form.plate"
+                class="input input--plate"
+                type="text"
+                placeholder="ABC123"
+              />
+            </label>
+            <UiButton
+              size="sm"
+              variant="outline"
+              icon="scan"
+              :loading="plateScanning"
+              :disabled="busy || plateScanning"
+              aria-label="Leer placa con foto o video"
+              @click="openPlateScan"
+            >
+              {{ plateScanning ? 'Leyendo…' : 'Leer placa' }}
+            </UiButton>
+          </div>
+          <input
+            ref="plateScanInput"
+            class="input input--hidden"
+            type="file"
+            accept="image/*,video/*"
+            :disabled="busy || plateScanning"
+            @change="handlePlateFile"
+          />
+          <p v-if="plateScanError" class="plate-control__error">{{ plateScanError }}</p>
           <label class="field">
             <span class="field__label">Marca</span>
             <input v-model="form.brand" class="input" type="text" placeholder="Chevrolet" />
@@ -1402,6 +1459,29 @@ function assigneeName(orderId: string): string {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* Leer placa: el input de placa crece y el boton de OCR cierra la fila. */
+.plate-control {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+
+.plate-control .field--grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Selector de archivo del OCR: nunca visible, lo abre el boton. */
+.input--hidden {
+  display: none;
+}
+
+.plate-control__error {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--bad);
 }
 
 .hint {
