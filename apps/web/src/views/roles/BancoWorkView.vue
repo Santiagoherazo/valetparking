@@ -31,6 +31,7 @@ import {
   createInspection,
   createOrder,
   createVehicle,
+  discardPendingOrder,
   findCustomerByPhone,
   findVehicleByPlate,
   listServiceOptions,
@@ -53,7 +54,7 @@ import {
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { required } from '@/lib/validation';
-import { uploadParallel } from '@/lib/media';
+import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
@@ -307,6 +308,18 @@ async function receive(): Promise<void> {
   }
 
   const valuableItems = hasValuables.value ? valuables.value.filter((v) => v.file) : [];
+
+  // Antes de crear la orden (y consumir un numero de orden) se descartan los
+  // archivos que el bucket no acepta: tamano o formato fuera de lo admitido.
+  // Sin esto el fallo llegaba a mitad de la recepcion, con la orden en PENDING.
+  const badFile = [...valuableItems, ...vehicleItems]
+    .map((item) => mediaProblem(item.file as File))
+    .find(Boolean);
+  if (badFile) {
+    reject(badFile, 'vehicleMedia');
+    return;
+  }
+
   const receiver = auth.profile?.id ?? null;
 
   const ok = await run(async () => {
@@ -349,42 +362,50 @@ async function receive(): Promise<void> {
       items: [{ serviceId: service.id, quantity: 1, unitPrice: service.price }],
     });
 
-    const inspectionId = await createInspection({
-      orderId: created.id,
-      vehicleId: vehicle.id,
-      inspectionType: 'ENTRY',
-      hasDamage: form.hasDamage,
-      observations: form.observations || null,
-      inspectedBy: auth.profile?.id ?? null,
-    });
-
-    if (signature) await saveSignature(created.id, signature);
-    await setOrderReceivedBy(created.id, receiver);
-
-    // En paralelo (3 a la vez) en vez de en serie: la entrada con evidencia de
-    // varios angulos se queda colgada si no.
-    await uploadParallel(valuableItems, 3, (item) =>
-      uploadOrderMedia({
+    // Si algo falla despues de crear la orden (firma, subida de evidencia o el
+    // cambio de estado), se cancela la orden PENDING para no dejar basura ni
+    // consumir el numero: el operador reintenta limpio.
+    try {
+      const inspectionId = await createInspection({
         orderId: created.id,
-        inspectionId,
-        kind: 'VALUABLE',
-        file: item.file as File,
-        mediaType: item.mediaType,
-        description: item.description || null,
-      }),
-    );
-    await uploadParallel(vehicleItems, 3, (item) =>
-      uploadOrderMedia({
-        orderId: created.id,
-        inspectionId,
-        kind: 'VEHICLE',
-        file: item.file as File,
-        mediaType: item.mediaType,
-        description: item.description || form.observations || null,
-      }),
-    );
+        vehicleId: vehicle.id,
+        inspectionType: 'ENTRY',
+        hasDamage: form.hasDamage,
+        observations: form.observations || null,
+        inspectedBy: auth.profile?.id ?? null,
+      });
 
-    await setOrderStatus(created.id, 'IN_PROGRESS');
+      if (signature) await saveSignature(created.id, signature);
+      await setOrderReceivedBy(created.id, receiver);
+
+      // En paralelo (3 a la vez) en vez de en serie: la entrada con evidencia de
+      // varios angulos se queda colgada si no.
+      await uploadParallel(valuableItems, 3, (item) =>
+        uploadOrderMedia({
+          orderId: created.id,
+          inspectionId,
+          kind: 'VALUABLE',
+          file: item.file as File,
+          mediaType: item.mediaType,
+          description: item.description || null,
+        }),
+      );
+      await uploadParallel(vehicleItems, 3, (item) =>
+        uploadOrderMedia({
+          orderId: created.id,
+          inspectionId,
+          kind: 'VEHICLE',
+          file: item.file as File,
+          mediaType: item.mediaType,
+          description: item.description || form.observations || null,
+        }),
+      );
+
+      await setOrderStatus(created.id, 'IN_PROGRESS');
+    } catch (cause) {
+      await discardPendingOrder(created.id);
+      throw cause;
+    }
 
     receipt.value = {
       orderNumber: created.orderNumber,

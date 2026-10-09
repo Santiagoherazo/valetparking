@@ -34,6 +34,7 @@ import {
   type OrderMediaItem,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { mediaProblem } from '@/lib/media';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -126,6 +127,8 @@ async function confirmTakeKeys(payload: {
     // archivo muy grande) no queda un parqueo sin su video, y el siguiente
     // intento no choca con la unicidad por item.
     if (payload.file) {
+      const badFile = mediaProblem(payload.file);
+      if (badFile) throw new Error(badFile);
       await uploadOrderMedia({
         orderId: row.orderId,
         kind: 'VEHICLE',

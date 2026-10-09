@@ -24,6 +24,7 @@ export const {
   findVehicleByPlate,
   createOrder,
   setOrderStatus,
+  discardPendingOrder,
   setOrderReceivedBy,
   setOrderDeliveredBy,
   setOrderDeliveryAssignment,

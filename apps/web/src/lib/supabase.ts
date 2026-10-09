@@ -92,10 +92,10 @@ function describePostgresError(code: string | undefined, message: string): strin
   if (code && POSTGRES_MESSAGES[code]) return POSTGRES_MESSAGES[code];
   const mime = /mime type ([^\s]+) is not supported/i.exec(message)?.[1];
   if (mime) {
-    return `Formato no admitido (${mime}). Usa MP4, MOV o WEBM para video y JPG o PNG para foto.`;
+    return `Formato no admitido (${mime}). Usa MP4, MOV, 3GP o WEBM para video y JPG, PNG o HEIC para foto.`;
   }
   if (/exceeded the maximum allowed size/i.test(message)) {
-    return 'El archivo supera el tamaño máximo de 60 MB. Graba un video más corto.';
+    return 'El archivo supera el tamaño máximo permitido. Graba un video más corto o baja la calidad de la cámara.';
   }
   if (/row-level security/i.test(message)) {
     return 'No tienes permiso para realizar esta acción.';

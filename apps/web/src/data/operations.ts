@@ -20,7 +20,7 @@ import type {
   VehicleType,
 } from '@valetparking/shared';
 import { describeError, requireSupabase } from '@/lib/supabase';
-import { compressImage } from '@/lib/media';
+import { compressImage, mediaProblem } from '@/lib/media';
 
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -538,6 +538,29 @@ export async function setOrderStatus(
   if (error) throw new Error(describeError(error));
 }
 
+/**
+ * Cancela una orden PENDING que quedo a medias (fallo la evidencia).
+ *
+ * Al recibir un vehiculo la orden nace antes de subir los archivos; si la
+ * subida falla, esa orden sin operacion quedaba PENDING e invisible para
+ * siempre (y el numero de orden se consumia). Aqui se marca CANCELLED con
+ * motivo, en lugar de borrarla: no necesita permiso de borrado y deja huella
+ * auditable. Si el rol no puede siquiera actualizarla, se ignora en silencio.
+ */
+export async function discardPendingOrder(orderId: string): Promise<void> {
+  try {
+    await requireSupabase()
+      .from('orders')
+      .update({
+        status: 'CANCELLED',
+        cancel_reason: 'Ingreso incompleto: fallo la subida de la evidencia.',
+      })
+      .eq('id', orderId);
+  } catch {
+    // Best effort: el error original que provoco la cancelacion es el importante.
+  }
+}
+
 export async function setOrderReceivedBy(orderId: string, userId: string | null): Promise<void> {
   const { error } = await requireSupabase()
     .from('orders')
@@ -852,7 +875,9 @@ export interface OrderMediaItem {
 function detectMediaType(file: File): MediaType {
   if (file.type.startsWith('video/')) return 'VIDEO';
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  return ['mp4', 'mov', 'webm', 'avi', 'mkv'].includes(ext) ? 'VIDEO' : 'PHOTO';
+  return ['mp4', 'm4v', 'mov', '3gp', '3g2', 'webm', 'avi', 'mkv'].includes(ext)
+    ? 'VIDEO'
+    : 'PHOTO';
 }
 
 /** Content-Type conocidos por extension, para cuando el navegador no informa. */
@@ -862,12 +887,15 @@ const MIME_BY_EXT: Record<string, string> = {
   png: 'image/png',
   webp: 'image/webp',
   heic: 'image/heic',
+  heif: 'image/heif',
   mp4: 'video/mp4',
   m4v: 'video/mp4',
   mov: 'video/quicktime',
   '3gp': 'video/3gpp',
+  '3g2': 'video/3gpp2',
   webm: 'video/webm',
   mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
 };
 
 /**
@@ -911,6 +939,12 @@ export interface UploadOrderMediaInput {
 
 export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<string> {
   const client = requireSupabase();
+
+  // Se valida antes de tocar Storage: tamano y formato fuera de lo admitido se
+  // detectan aca (mensaje claro) y no despues de haber creado media orden a media.
+  const problem = mediaProblem(input.file);
+  if (problem) throw new Error(problem);
+
   const mediaType = input.mediaType ?? detectMediaType(input.file);
   const fallbackExt = mediaType === 'VIDEO' ? 'mp4' : 'jpg';
 
@@ -926,15 +960,24 @@ export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<st
   const path = `${input.orderId}/${input.kind.toLowerCase()}/${token}.${ext}`;
   const contentType = mediaContentType(file, ext, mediaType);
 
-  const upload = await client.storage
-    .from(MEDIA_BUCKET)
-    .upload(path, withContentType(file, contentType), {
-      // Las rutas llevan timestamp y token: el contenido de una URL nunca cambia,
-      // asi que se puede cachear para siempre en lugar de una hora.
-      cacheControl: '31536000, immutable',
-      upsert: false,
-      contentType,
-    });
+  const attempt = (): Promise<{ error: { message: string } | null }> =>
+    client.storage
+      .from(MEDIA_BUCKET)
+      .upload(path, withContentType(file, contentType), {
+        // Las rutas llevan timestamp y token: el contenido de una URL nunca cambia,
+        // asi que se puede cachear para siempre en lugar de una hora.
+        cacheControl: '31536000, immutable',
+        upsert: false,
+        contentType,
+      });
+
+  let upload = await attempt();
+  // Un solo reintento para fallos transitorios de red (timeout, socket): los
+  // errores de tamano/formato/politica ya se descartaron arriba y no se repiten.
+  if (upload.error && /timed? ?out|timeout|network|socket|abort|fetch|ECONN/i.test(upload.error.message)) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    upload = await attempt();
+  }
   if (upload.error) throw new Error(describeError(upload.error.message));
 
   const url = client.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;

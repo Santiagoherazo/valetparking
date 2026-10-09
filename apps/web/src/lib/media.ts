@@ -20,6 +20,40 @@ export interface CompressOptions {
   quality?: number;
 }
 
+/** Limite del bucket `media` en bytes (migracion 0027 lo deja en 200 MB). */
+export const MEDIA_MAX_BYTES = 200 * 1024 * 1024;
+
+const ALLOWED_IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']);
+const ALLOWED_VIDEO_EXT = new Set(['mp4', 'm4v', 'mov', '3gp', 'webm', 'mkv', 'avi']);
+
+/** Coincide solo con los tipos que admite el bucket `media` (migracion 0026/0027). */
+const ALLOWED_IMAGE_TYPE = /^image\/(jpe?g|png|webp|heic|heif)$/;
+const ALLOWED_VIDEO_TYPE = /^video\/(mp4|quicktime|webm|3gpp|3gpp2|3gp|x-matroska|mkv|x-msvideo|avi)$/;
+
+/**
+ * Valida un archivo contra lo que acepta el bucket `media` ANTES de subir.
+ *
+ * Sin esto, el error de Storage (tamano o formato) llegaba a mitad del
+ * formulario de recepcion: la orden ya estaba creada y quedaba en PENDING
+ * (invisible), el numero de orden se consumia y el operador veia el fallo
+ * despues de llenar todo. Aqui el problema se detecta al instante y antes de
+ * escribir nada.
+ */
+export function mediaProblem(file: File): string | null {
+  const name = file.name || 'archivo';
+  if (file.size > MEDIA_MAX_BYTES) {
+    return `"${name}" pesa más de 200 MB. Graba un video más corto o baja la calidad de la cámara.`;
+  }
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  const type = file.type.trim().toLowerCase();
+  const image = ALLOWED_IMAGE_EXT.has(ext) || ALLOWED_IMAGE_TYPE.test(type);
+  const video = ALLOWED_VIDEO_EXT.has(ext) || ALLOWED_VIDEO_TYPE.test(type);
+  if (!image && !video) {
+    return `Formato no admitido ("${name}"). Usa MP4, MOV, 3GP o WEBM (video) y JPG, PNG o HEIC (foto).`;
+  }
+  return null;
+}
+
 /** Por defecto: 1600 px y calidad 0.82. */
 const DEFAULT_MAX_SIZE = 1600;
 const DEFAULT_QUALITY = 0.82;

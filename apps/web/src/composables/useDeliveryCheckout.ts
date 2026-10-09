@@ -26,7 +26,7 @@ import {
   type AssignableValet,
   type StaffOption,
 } from '@/core/operations';
-import { uploadParallel } from '@/lib/media';
+import { mediaProblem, uploadParallel } from '@/lib/media';
 
 export interface DeliveryTarget {
   opId: string;
@@ -133,6 +133,13 @@ export function useDeliveryCheckout(run: Run) {
       if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
         throw new Error('La transferencia requiere comprobante.');
       }
+
+      // Tamano/formato fuera de lo admitido se detecta antes de crear nada.
+      const captured = [...payload.transferMedia, ...payload.incidentMedia]
+        .map((media) => media.file)
+        .filter(Boolean) as File[];
+      const badFile = captured.map(mediaProblem).find(Boolean);
+      if (badFile) throw new Error(badFile);
 
       const hasExit = dataset.value.inspections.some(
         (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
