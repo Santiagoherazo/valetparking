@@ -7,6 +7,10 @@ import { useAuthStore } from './stores/auth';
 import { useDataStore } from './stores/data';
 import { startAutoRefresh } from './lib/live-refresh';
 import { isNativePlatform } from './lib/updates';
+import { ensureCork, flushQueue } from './lib/offline';
+import { markOffline, markOnline } from './lib/offline/connectivity';
+import { hydrateSnapshot } from './lib/offline/cache';
+import { listPending } from './lib/offline/queue';
 import './styles/main.css';
 
 const pinia = createPinia();
@@ -17,6 +21,24 @@ const app = createApp(App).use(pinia).use(router);
 if (!isNativePlatform() && 'serviceWorker' in navigator) {
   registerSW({ immediate: true });
 }
+
+// El estado offline arranca con lo que reporta el navegador; los fallos reales
+// de cada peticion lo corrigen despues (la red puede estar caida sin que el
+// navegador lo sepa, y viceversa).
+if (!navigator.onLine) markOffline();
+
+// Al volver la conexion: se rellena el cork de numeracion y se vacia el outbox.
+// El flush se lanza tambien por intervalo por si el evento `online` no llega
+// (red inestable que no corta la interfaz).
+window.addEventListener('online', () => {
+  markOnline();
+  void ensureCork();
+  void flushQueue();
+});
+window.addEventListener('offline', markOffline);
+setInterval(() => {
+  void flushQueue();
+}, 30_000);
 
 // Se monta antes de tocar la red. `auth.init()` y `data.init()` tardan varios
 // segundos contra Supabase (17 tablas) y esperar antes del mount dejaba la
@@ -43,6 +65,16 @@ void (async () => {
   // Sin sesion esta misma llamada se hace con token anonimo y muere en RLS:
   // la carga arranca al entrar con sesion (la dispara `sync` al cambiar de
   // estado), no antes de saber quien entra.
-  if (auth.isAuthenticated) void data.init();
+  if (auth.isAuthenticated) {
+    // Arranque en frio sin red: hidratar el snapshot de una vez en lugar de
+    // esperar a que la primera peticion falle (evita el esqueleto colgado).
+    if (!navigator.onLine) void hydrateSnapshot();
+    void data.init();
+    // Trabajo heredado de la sesion anterior y cork por si hubo corte: se rellenan
+    // apenas hay conexion.
+    void listPending();
+    void ensureCork();
+    void flushQueue();
+  }
 })();
 

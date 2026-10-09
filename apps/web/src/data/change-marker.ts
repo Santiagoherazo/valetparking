@@ -8,9 +8,15 @@
  */
 
 import { requireSupabase } from '@/lib/supabase';
+import { isNetworkFailure, markOffline } from '@/lib/offline/connectivity';
 
 export async function fetchChangeMarker(): Promise<string> {
   const { data, error } = await requireSupabase().rpc('dataset_change_marker');
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Un fallo de transporte es senal de corte: el banner offline se entera por
+    // el estado, no por el texto del error.
+    if (isNetworkFailure(error)) markOffline();
+    throw new Error(error.message);
+  }
   return JSON.stringify(data ?? null);
 }

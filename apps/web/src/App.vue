@@ -14,12 +14,14 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import FilterBar from '@/components/FilterBar.vue';
 import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import NotificationPrompt from '@/components/NotificationPrompt.vue';
+import OfflineBanner from '@/components/OfflineBanner.vue';
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue';
 import UiButton from '@/components/ui/Button.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
+import { isOffline } from '@/lib/offline/connectivity';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
 import { releasePushToken } from '@/lib/notifications';
@@ -359,6 +361,9 @@ function logout(): Promise<unknown> {
       </div>
 
       <main class="main__content">
+        <!-- Sin red la app sigue operando con datos locales: aviso, no pantalla. -->
+        <OfflineBanner v-if="store.live && isOffline" class="main__offline" />
+
         <!-- Esqueleto: solo mientras no hay nada que pintar. -->
         <LoadingSkeleton v-if="store.isLoading" />
         <template v-else>
@@ -787,6 +792,10 @@ function logout(): Promise<unknown> {
 .main__content {
   padding: 0.85rem 1.1rem 2rem;
   flex: 1;
+}
+
+.main__offline {
+  margin-bottom: 0.75rem;
 }
 
 /* Aviso discreto de refresco en segundo plano: informa sin tapar la vista. */

@@ -12,6 +12,10 @@ import { defineStore } from 'pinia';
 import type { Session } from '@supabase/supabase-js';
 import type { RoleCode, UserStatus } from '@valetparking/shared';
 import { describeError, isLiveMode, requireSupabase } from '@/lib/supabase';
+import { isNetworkFailure, markOffline, markOnline } from '@/lib/offline/connectivity';
+import { kvDel, kvGet, kvSet } from '@/lib/offline/db';
+
+const PROFILE_CACHE_KEY = 'auth.profile';
 
 export interface AuthProfile {
   id: string;
@@ -98,6 +102,17 @@ export const useAuthStore = defineStore('auth', () => {
       .maybeSingle();
 
     if (fetchError) {
+      // Sin red el perfil se hidrata del cache local: el rol y la sede salen de
+      // ahi, no del cliente. Asi un arranque en frio sin conexion deja entrar al
+      // operador (la sesion viaja en el refresh token de Supabase).
+      if (isNetworkFailure(fetchError)) {
+        markOffline();
+        const cached = await kvGet<AuthProfile & { cachedFor?: string }>(PROFILE_CACHE_KEY);
+        if (cached && cached.id === uid) {
+          profile.value = cached;
+          return;
+        }
+      }
       error.value = describeError(fetchError);
       profile.value = null;
       return;
@@ -119,6 +134,8 @@ export const useAuthStore = defineStore('auth', () => {
       documentType: row.document_type,
       documentNumber: row.document_number,
     };
+    markOnline();
+    void kvSet(PROFILE_CACHE_KEY, profile.value);
   }
 
   let initPromise: Promise<void> | null = null;
@@ -281,6 +298,7 @@ export const useAuthStore = defineStore('auth', () => {
       profile.value = isLiveMode ? null : DEMO_PROFILE;
       error.value = null;
       loading.value = false;
+      void kvDel(PROFILE_CACHE_KEY);
     } finally {
       closingSession.value = false;
     }

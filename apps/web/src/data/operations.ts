@@ -21,9 +21,92 @@ import type {
 } from '@valetparking/shared';
 import { describeError, requireSupabase } from '@/lib/supabase';
 import { compressImage, mediaProblem } from '@/lib/media';
+import {
+  addLocalUser,
+  addLocalVehicle,
+  blobPut,
+  enqueue,
+  isNetworkFailure,
+  listLocalUsers,
+  listLocalVehicles,
+  markOffline,
+  markOnline,
+  orderNumberForNewOrder,
+  pendingMediaForOrder,
+} from '@/lib/offline';
+import { listRoleIdCache, rememberRoleIds } from '@/lib/offline/local';
+import type { DemoDataset } from '@/data/types';
 
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/** Dataset en memoria (ya hidratado de la cache si la red fallo). */
+async function liveDataset(): Promise<DemoDataset> {
+  const { useDataStore } = await import('@/stores/data');
+  return useDataStore().dataset;
+}
+
+function clientId(): string {
+  return crypto.randomUUID();
+}
+
+/** Encola un INSERT del outbox (los padres siempre van antes que los hijos). */
+async function queueCreate(
+  table: string,
+  payload: Record<string, unknown>,
+  extra?: { needsRenumber?: boolean },
+): Promise<string> {
+  const id = (payload.id as string) ?? clientId();
+  await enqueue({
+    id,
+    kind: 'CREATE',
+    table,
+    payload: { ...payload, id },
+    createdAt: new Date().toISOString(),
+    needsRenumber: extra?.needsRenumber,
+  });
+  return id;
+}
+
+/** Encola un UPDATE del outbox (idempotente: se reaplica sobre la misma fila). */
+async function queueUpdate(
+  table: string,
+  rowId: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  await enqueue({
+    id: rowId,
+    kind: 'UPDATE',
+    table,
+    payload,
+    rowId,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Encola una subida de media: primero se guarda el blob en IndexedDB y despues
+ * se registra la operacion, para que el sync suba el archivo con su fila.
+ */
+async function queueMedia(
+  table: 'order_media' | 'vehicle_inspection_photos',
+  payload: Record<string, unknown>,
+  file: File,
+): Promise<string> {
+  const id = clientId();
+  const mediaId = clientId();
+  await blobPut(mediaId, file);
+  await enqueue({
+    id,
+    kind: 'MEDIA',
+    table,
+    payload,
+    mediaId,
+    createdAt: new Date().toISOString(),
+  });
+  // La URL local le permite a la vista mostrar la evidencia apenas se captura.
+  return URL.createObjectURL(file);
 }
 
 /** PostgREST puede devolver una relacion como objeto o como arreglo. */
@@ -133,29 +216,62 @@ export interface VehicleOption {
 }
 
 export async function listVehiclesForUser(userId: string): Promise<VehicleOption[]> {
-  const { data, error } = await requireSupabase()
-    .from('vehicles')
-    .select('id, plate, brand, model')
-    .eq('user_id', userId)
-    .eq('status', 'ACTIVE');
-  if (error) throw new Error(describeError(error));
-  return (data ?? []).map((v) => ({
-    id: v.id as string,
-    plate: v.plate as string,
-    label: `${v.plate}${v.brand ? ` · ${v.brand}` : ''}${v.model ? ` ${v.model}` : ''}`,
-  }));
+  try {
+    const { data, error } = await requireSupabase()
+      .from('vehicles')
+      .select('id, plate, brand, model')
+      .eq('user_id', userId)
+      .eq('status', 'ACTIVE');
+    if (error) throw new Error(describeError(error));
+    markOnline();
+    return (data ?? []).map((v) => ({
+      id: v.id as string,
+      plate: v.plate as string,
+      label: `${v.plate}${v.brand ? ` · ${v.brand}` : ''}${v.model ? ` ${v.model}` : ''}`,
+    }));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    const ds = await liveDataset();
+    const fromDataset = (ds.vehicles ?? [])
+      .filter((v) => v.userId === userId && v.status === 'ACTIVE')
+      .map((v) => ({
+        id: v.id,
+        plate: v.plate,
+        label: `${v.plate}${v.brand ? ` · ${v.brand}` : ''}${v.model ? ` ${v.model}` : ''}`,
+      }));
+    const locals = (await listLocalVehicles())
+      .filter((v) => v.user_id === userId && v.status === 'ACTIVE')
+      .map((v) => ({
+        id: v.id,
+        plate: v.plate,
+        label: `${v.plate}${v.brand ? ` · ${v.brand}` : ''}${v.model ? ` ${v.model}` : ''}`,
+      }));
+    return [...fromDataset, ...locals];
+  }
 }
 
 /* ---------------------------- Clientes / estaciones ------------------------ */
 
 export async function getRoleIdByCode(code: string): Promise<string | null> {
-  const { data, error } = await requireSupabase()
-    .from('roles')
-    .select('id')
-    .eq('code', code)
-    .maybeSingle();
-  if (error) throw new Error(describeError(error));
-  return (data?.id as string | undefined) ?? null;
+  try {
+    const { data, error } = await requireSupabase()
+      .from('roles')
+      .select('id')
+      .eq('code', code)
+      .maybeSingle();
+    if (error) throw new Error(describeError(error));
+    if (data?.id) await rememberRoleIds({ [code]: data.id as string });
+    return (data?.id as string | undefined) ?? null;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    // Sin red: el rol ya vino en el dataset persistido (o se cacheo antes).
+    const ds = await liveDataset();
+    const fromDataset = ds.roles.find((r) => r.code === code)?.id;
+    if (fromDataset) return fromDataset;
+    return (await listRoleIdCache())[code] ?? null;
+  }
 }
 
 export interface CustomerOption {
@@ -168,24 +284,58 @@ export interface CustomerOption {
 }
 
 export async function findCustomerByPhone(phone: string): Promise<CustomerOption | null> {
-  const roleId = await getRoleIdByCode('CUSTOMER');
-  if (!roleId) return null;
-  const { data, error } = await requireSupabase()
-    .from('users')
-    .select('id, name, last_name, phone, document_number, email')
-    .eq('role_id', roleId)
-    .eq('phone', phone.trim())
-    .maybeSingle();
-  if (error) throw new Error(describeError(error));
-  if (!data) return null;
-  return {
-    id: data.id as string,
-    name: data.name as string,
-    lastName: data.last_name as string,
-    phone: data.phone as string | null,
-    documentNumber: data.document_number as string | null,
-    email: data.email as string,
-  };
+  const trimmed = phone.trim();
+  try {
+    const roleId = await getRoleIdByCode('CUSTOMER');
+    if (!roleId) return null;
+    const { data, error } = await requireSupabase()
+      .from('users')
+      .select('id, name, last_name, phone, document_number, email')
+      .eq('role_id', roleId)
+      .eq('phone', trimmed)
+      .maybeSingle();
+    if (error) throw new Error(describeError(error));
+    markOnline();
+    if (!data) return null;
+    return {
+      id: data.id as string,
+      name: data.name as string,
+      lastName: data.last_name as string,
+      phone: data.phone as string | null,
+      documentNumber: data.document_number as string | null,
+      email: data.email as string,
+    };
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    const ds = await liveDataset();
+    const known = (ds.users ?? [])
+      .filter((u) => u.role === 'CUSTOMER' && u.phone === trimmed)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (known) {
+      return {
+        id: known.id,
+        name: known.name,
+        lastName: known.lastName,
+        phone: known.phone,
+        documentNumber: known.documentNumber || null,
+        email: known.email,
+      };
+    }
+    // Un cliente creado en este mismo corte de red aparece en el espejo local.
+    const local = (await listLocalUsers()).find((u) => u.phone === trimmed);
+    if (local) {
+      return {
+        id: local.id,
+        name: local.name,
+        lastName: local.last_name,
+        phone: local.phone,
+        documentNumber: local.document_number,
+        email: local.email,
+      };
+    }
+    return null;
+  }
 }
 
 export interface CreateCustomerInput {
@@ -201,9 +351,51 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
   const roleId = await getRoleIdByCode('CUSTOMER');
   if (!roleId) throw new Error('No existe el rol CUSTOMER.');
   const phone = input.phone.trim();
-  const result = await requireSupabase()
-    .from('users')
-    .insert({
+
+  try {
+    const result = await requireSupabase()
+      .from('users')
+      .insert({
+        role_id: roleId,
+        auth_user_id: null,
+        branch_id: input.branchId ?? null,
+        name: input.name.trim(),
+        last_name: (input.lastName ?? '').trim(),
+        document_type: input.documentNumber ? input.documentType ?? 'CC' : null,
+        document_number: input.documentNumber?.trim() || null,
+        email: `cliente-${phone}@valetparking.local`,
+        phone,
+        status: 'ACTIVE',
+      })
+      .select('id, name, last_name, phone, document_number, email')
+      .single();
+    const row = unwrap(
+      result as DbResult<{
+        id: string;
+        name: string;
+        last_name: string;
+        phone: string | null;
+        document_number: string | null;
+        email: string;
+      }>,
+      'No se pudo crear el cliente',
+    );
+    markOnline();
+    return {
+      id: row.id,
+      name: row.name,
+      lastName: row.last_name,
+      phone: row.phone,
+      documentNumber: row.document_number,
+      email: row.email,
+    };
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    // El cliente nuevo se crea localmente (id de cliente) y se sincroniza.
+    const id = clientId();
+    const row: Record<string, unknown> = {
+      id,
       role_id: roleId,
       auth_user_id: null,
       branch_id: input.branchId ?? null,
@@ -214,28 +406,29 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
       email: `cliente-${phone}@valetparking.local`,
       phone,
       status: 'ACTIVE',
-    })
-    .select('id, name, last_name, phone, document_number, email')
-    .single();
-  const row = unwrap(
-    result as DbResult<{
-      id: string;
-      name: string;
-      last_name: string;
-      phone: string | null;
-      document_number: string | null;
-      email: string;
-    }>,
-    'No se pudo crear el cliente',
-  );
-  return {
-    id: row.id,
-    name: row.name,
-    lastName: row.last_name,
-    phone: row.phone,
-    documentNumber: row.document_number,
-    email: row.email,
-  };
+    };
+    await addLocalUser({
+      id,
+      role_id: roleId,
+      branch_id: input.branchId ?? null,
+      name: input.name.trim(),
+      last_name: (input.lastName ?? '').trim(),
+      email: row.email as string,
+      phone,
+      document_type: row.document_type as DocumentType | null,
+      document_number: row.document_number as string | null,
+      status: 'ACTIVE',
+    });
+    await queueCreate('users', row);
+    return {
+      id,
+      name: input.name.trim(),
+      lastName: (input.lastName ?? '').trim(),
+      phone,
+      documentNumber: input.documentNumber?.trim() || null,
+      email: `cliente-${phone}@valetparking.local`,
+    };
+  }
 }
 
 export interface StationOption {
@@ -418,35 +611,83 @@ export interface CreateVehicleInput {
 }
 
 export async function createVehicle(input: CreateVehicleInput): Promise<string> {
-  const result = await requireSupabase()
-    .from('vehicles')
-    .insert({
+  const payload: Record<string, unknown> = {
+    user_id: input.userId,
+    plate: input.plate.toUpperCase().trim(),
+    brand: input.brand ?? null,
+    model: input.model ?? null,
+    year: input.year ?? null,
+    color: input.color ?? null,
+    vehicle_type: input.vehicleType ?? 'CAR',
+    status: 'ACTIVE',
+  };
+  try {
+    const result = await requireSupabase()
+      .from('vehicles')
+      .insert(payload)
+      .select('id')
+      .single();
+    markOnline();
+    return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el vehiculo').id;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    const id = await queueCreate('vehicles', payload);
+    await addLocalVehicle({
+      id,
       user_id: input.userId,
-      plate: input.plate.toUpperCase().trim(),
-      brand: input.brand ?? null,
-      model: input.model ?? null,
-      year: input.year ?? null,
-      color: input.color ?? null,
-      vehicle_type: input.vehicleType ?? 'CAR',
-    })
-    .select('id')
-    .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el vehiculo').id;
+      plate: payload.plate as string,
+      brand: (payload.brand as string | null) ?? null,
+      model: (payload.model as string | null) ?? null,
+      year: (payload.year as number | null) ?? null,
+      color: (payload.color as string | null) ?? null,
+      vehicle_type: payload.vehicle_type as string,
+      status: 'ACTIVE',
+    });
+    return id;
+  }
 }
 
 export async function findVehicleByPlate(plate: string): Promise<VehicleOption | null> {
-  const { data, error } = await requireSupabase()
-    .from('vehicles')
-    .select('id, plate, brand, model')
-    .eq('plate', plate.toUpperCase().trim())
-    .maybeSingle();
-  if (error) throw new Error(describeError(error));
-  if (!data) return null;
-  return {
-    id: data.id as string,
-    plate: data.plate as string,
-    label: `${data.plate}${data.brand ? ` · ${data.brand}` : ''}${data.model ? ` ${data.model}` : ''}`,
-  };
+  const normalized = plate.toUpperCase().trim();
+  try {
+    const { data, error } = await requireSupabase()
+      .from('vehicles')
+      .select('id, plate, brand, model')
+      .eq('plate', normalized)
+      .maybeSingle();
+    if (error) throw new Error(describeError(error));
+    markOnline();
+    if (!data) return null;
+    return {
+      id: data.id as string,
+      plate: data.plate as string,
+      label: `${data.plate}${data.brand ? ` · ${data.brand}` : ''}${data.model ? ` ${data.model}` : ''}`,
+    };
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    const ds = await liveDataset();
+    const known = ds.vehicles.find((v) => v.plate === normalized);
+    if (known) {
+      return { id: known.id, plate: normalized, label: labelFor(known.id, ds) };
+    }
+    const local = (await listLocalVehicles()).find((v) => v.plate === normalized);
+    if (local) {
+      return {
+        id: local.id,
+        plate: normalized,
+        label: `${normalized}${local.brand ? ` · ${local.brand}` : ''}${local.model ? ` ${local.model}` : ''}`,
+      };
+    }
+    return null;
+  }
+}
+
+function labelFor(id: string, ds: DemoDataset): string {
+  const known = ds.vehicles.find((v) => v.id === id);
+  if (!known) return '';
+  return `${known.plate}${known.brand ? ` · ${known.brand}` : ''}${known.model ? ` ${known.model}` : ''}`;
 }
 
 /* --------------------------------- Ordenes --------------------------------- */
@@ -478,6 +719,16 @@ export interface CreatedOrder {
 
 export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder> {
   if (input.items.length === 0) throw new Error('La orden necesita al menos un servicio');
+  try {
+    return await createOrderRemote(input);
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    return createOrderLocal(input);
+  }
+}
+
+async function createOrderRemote(input: CreateOrderInput): Promise<CreatedOrder> {
   const orderNumber = await rpc<string>('next_order_number');
 
   const orderResult = await requireSupabase()
@@ -524,7 +775,48 @@ export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder
     throw new Error(`No se pudieron crear los items: ${describeError(itemsResult.error)}`);
   }
 
+  markOnline();
   return { id: order.id, orderNumber: order.order_number };
+}
+
+async function createOrderLocal(input: CreateOrderInput): Promise<CreatedOrder> {
+  // Sin red la numeracion sale del cork reservado (numero real del dia) o de
+  // un numero provisional que el sync renumera al recuperar conexion.
+  const number = orderNumberForNewOrder();
+  const id = clientId();
+  const now = new Date().toISOString();
+  const needsRenumber = number.provisional;
+  const orderPayload: Record<string, unknown> = {
+    order_number: number.number,
+    branch_id: input.branchId,
+    user_id: input.userId,
+    vehicle_id: input.vehicleId,
+    station_id: input.stationId ?? null,
+    destination_station_id: input.destinationStationId ?? null,
+    sector_id: input.sectorId ?? null,
+    received_by: input.receivedBy ?? null,
+    coupon_id: input.couponId ?? null,
+    status: 'PENDING',
+    source: input.source ?? 'WALK_IN',
+    requested_at: now,
+  };
+  if (needsRenumber) orderPayload.needsRenumber = true;
+  await queueCreate('orders', orderPayload, { needsRenumber });
+
+  for (const item of input.items) {
+    const discount = item.discount ?? 0;
+    await queueCreate('order_items', {
+      order_id: id,
+      service_id: item.serviceId,
+      quantity: item.quantity,
+      unit_price: item.unitPrice,
+      discount,
+      subtotal: round2(item.quantity * item.unitPrice - discount),
+      status: 'ACTIVE',
+    });
+  }
+
+  return { id, orderNumber: number.number };
 }
 
 export async function setOrderStatus(
@@ -534,8 +826,14 @@ export async function setOrderStatus(
 ): Promise<void> {
   const patch: Record<string, unknown> = { status };
   if (status === 'CANCELLED') patch.cancel_reason = reason ?? 'Cancelada por el operador';
-  const { error } = await requireSupabase().from('orders').update(patch).eq('id', orderId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase().from('orders').update(patch).eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, patch);
+  }
 }
 
 /**
@@ -562,33 +860,52 @@ export async function discardPendingOrder(orderId: string): Promise<void> {
 }
 
 export async function setOrderReceivedBy(orderId: string, userId: string | null): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('orders')
-    .update({ received_by: userId })
-    .eq('id', orderId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('orders')
+      .update({ received_by: userId })
+      .eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, { received_by: userId });
+  }
 }
 
 export async function setOrderDeliveredBy(orderId: string, userId: string | null): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('orders')
-    .update({ delivered_by: userId })
-    .eq('id', orderId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('orders')
+      .update({ delivered_by: userId })
+      .eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, { delivered_by: userId });
+  }
 }
 
 export async function setOrderDeliveryAssignment(
   orderId: string,
   userId: string | null,
 ): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('orders')
-    .update({
-      delivery_assigned_to: userId,
-      delivery_assigned_at: userId ? new Date().toISOString() : null,
-    })
-    .eq('id', orderId);
-  if (error) throw new Error(describeError(error));
+  const patch = {
+    delivery_assigned_to: userId,
+    delivery_assigned_at: userId ? new Date().toISOString() : null,
+  };
+  try {
+    const { error } = await requireSupabase()
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, patch);
+  }
 }
 
 /** Registra el destino del vehiculo (restaurante/sector) cuando se pide el retiro. */
@@ -597,16 +914,32 @@ export async function setOrderDestination(
   destinationStationId: string | null,
   sectorId: string | null,
 ): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('orders')
-    .update({ destination_station_id: destinationStationId, sector_id: sectorId })
-    .eq('id', orderId);
-  if (error) throw new Error(describeError(error));
+  const patch = { destination_station_id: destinationStationId, sector_id: sectorId };
+  try {
+    const { error } = await requireSupabase()
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, patch);
+  }
 }
 
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
-  const { error } = await requireSupabase().from('order_items').update({ status }).eq('id', itemId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('order_items')
+      .update({ status })
+      .eq('id', itemId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('order_items', itemId, { status });
+  }
 }
 
 /* ------------------------------ Inspecciones ------------------------------- */
@@ -624,22 +957,30 @@ export interface CreateInspectionInput {
 }
 
 export async function createInspection(input: CreateInspectionInput): Promise<string> {
-  const result = await requireSupabase()
-    .from('vehicle_inspections')
-    .insert({
-      order_id: input.orderId,
-      vehicle_id: input.vehicleId,
-      inspected_by: input.inspectedBy ?? null,
-      inspection_type: input.inspectionType,
-      mileage: input.mileage ?? null,
-      fuel_level: input.fuelLevel ?? null,
-      has_damage: input.hasDamage ?? false,
-      customer_signed: input.customerSigned ?? false,
-      observations: input.observations ?? null,
-    })
-    .select('id')
-    .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la inspeccion').id;
+  const payload: Record<string, unknown> = {
+    order_id: input.orderId,
+    vehicle_id: input.vehicleId,
+    inspected_by: input.inspectedBy ?? null,
+    inspection_type: input.inspectionType,
+    mileage: input.mileage ?? null,
+    fuel_level: input.fuelLevel ?? null,
+    has_damage: input.hasDamage ?? false,
+    customer_signed: input.customerSigned ?? false,
+    observations: input.observations ?? null,
+  };
+  try {
+    const result = await requireSupabase()
+      .from('vehicle_inspections')
+      .insert(payload)
+      .select('id')
+      .single();
+    markOnline();
+    return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la inspeccion').id;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    return queueCreate('vehicle_inspections', payload);
+  }
 }
 
 export interface AddInspectionPhotoInput {
@@ -655,21 +996,32 @@ export async function addInspectionPhoto(input: AddInspectionPhotoInput): Promis
   const file = await compressImage(input.file);
   const ext = file.name.split('.').pop() ?? 'jpg';
   const path = `${input.inspectionId}/${input.photoType}-${Date.now()}.${ext}`;
-  const upload = await client.storage.from(INSPECTION_BUCKET).upload(path, file, {
-    // La ruta lleva timestamp, asi que el contenido de la URL nunca cambia.
-    cacheControl: '31536000, immutable',
-    // `upsert` era un no-op con timestamp en la ruta: cada subida es un archivo
-    // nuevo aunque repitas el mismo `photoType`.
-    upsert: false,
-    contentType: file.type || undefined,
-  });
-  if (upload.error) throw new Error(upload.error.message);
-  const url = client.storage.from(INSPECTION_BUCKET).getPublicUrl(path).data.publicUrl;
-  const { error } = await client
-    .from('vehicle_inspection_photos')
-    .insert({ inspection_id: input.inspectionId, photo_type: input.photoType, photo_url: url });
-  if (error) throw new Error(describeError(error));
-  return url;
+  try {
+    const upload = await client.storage.from(INSPECTION_BUCKET).upload(path, file, {
+      // La ruta lleva timestamp, asi que el contenido de la URL nunca cambia.
+      cacheControl: '31536000, immutable',
+      // `upsert` era un no-op con timestamp en la ruta: cada subida es un archivo
+      // nuevo aunque repitas el mismo `photoType`.
+      upsert: false,
+      contentType: file.type || undefined,
+    });
+    if (upload.error) throw new Error(upload.error.message);
+    const url = client.storage.from(INSPECTION_BUCKET).getPublicUrl(path).data.publicUrl;
+    const { error } = await client
+      .from('vehicle_inspection_photos')
+      .insert({ inspection_id: input.inspectionId, photo_type: input.photoType, photo_url: url });
+    if (error) throw new Error(describeError(error));
+    markOnline();
+    return url;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    // Sin red la foto espera en IndexedDB y se sube con el sync.
+    return queueMedia('vehicle_inspection_photos', {
+      inspection_id: input.inspectionId,
+      photo_type: input.photoType,
+    }, file);
+  }
 }
 
 /* ------------------------------- Parqueo ----------------------------------- */
@@ -682,28 +1034,38 @@ export interface CreateParkingOperationInput {
 }
 
 export async function createParkingOperation(input: CreateParkingOperationInput): Promise<string> {
-  const result = await requireSupabase()
-    .from('parking_operations')
-    .insert({
-      order_item_id: input.orderItemId,
-      vehicle_id: input.vehicleId,
-      parking_space_id: input.parkingSpaceId ?? null,
-      ticket_code: input.ticketCode ?? null,
-      entry_at: new Date().toISOString(),
-      status: 'RECEIVED',
-    })
-    .select('id')
-    .single();
-  if (result.error) {
-    // Unicidad por item: ya existe una operacion (un valet llego primero o un
-    // intento anterior quedo a medias). El mensaje generico de Postgres no le
-    // dice nada al usuario.
-    if (result.error.code === '23505') {
-      throw new Error('Este vehículo ya fue recibido por otro usuario. Recarga la lista.');
+  const payload: Record<string, unknown> = {
+    order_item_id: input.orderItemId,
+    vehicle_id: input.vehicleId,
+    parking_space_id: input.parkingSpaceId ?? null,
+    ticket_code: input.ticketCode ?? null,
+    entry_at: new Date().toISOString(),
+    status: 'RECEIVED',
+  };
+  try {
+    const result = await requireSupabase()
+      .from('parking_operations')
+      .insert(payload)
+      .select('id')
+      .single();
+    if (result.error) {
+      // Unicidad por item: ya existe una operacion (un valet llego primero o un
+      // intento anterior quedo a medias). El mensaje generico de Postgres no le
+      // dice nada al usuario.
+      if (result.error.code === '23505') {
+        throw new Error('Este vehículo ya fue recibido por otro usuario. Recarga la lista.');
+      }
+      throw new Error(describeError(result.error));
     }
-    throw new Error(describeError(result.error));
+    markOnline();
+    return (result.data as { id: string }).id;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    // El conflicto de "ya recibido" se evalua al sincronizar (queda en cola con
+    // mensaje claro) porque sin red no se puede consultar el unique.
+    return queueCreate('parking_operations', payload);
   }
-  return (result.data as { id: string }).id;
 }
 
 export async function setParkingOperationStatus(
@@ -715,11 +1077,17 @@ export async function setParkingOperationStatus(
   if (status === 'PARKED') patch.parked_at = new Date().toISOString();
   if (status === 'EXIT_REQUESTED') patch.exit_requested_at = new Date().toISOString();
   if (status === 'READY_FOR_DELIVERY') patch.ready_at = new Date().toISOString();
-  const { error } = await requireSupabase()
-    .from('parking_operations')
-    .update(patch)
-    .eq('id', operationId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('parking_operations')
+      .update(patch)
+      .eq('id', operationId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('parking_operations', operationId, patch);
+  }
 }
 
 /** Asigna (o cambia) el espacio fisico de una operacion de parqueo. */
@@ -727,19 +1095,31 @@ export async function setParkingOperationSpace(
   operationId: string,
   spaceId: string | null,
 ): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('parking_operations')
-    .update({ parking_space_id: spaceId })
-    .eq('id', operationId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('parking_operations')
+      .update({ parking_space_id: spaceId })
+      .eq('id', operationId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('parking_operations', operationId, { parking_space_id: spaceId });
+  }
 }
 
 export async function setSpaceStatus(spaceId: string, status: string): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('parking_spaces')
-    .update({ status })
-    .eq('id', spaceId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('parking_spaces')
+      .update({ status })
+      .eq('id', spaceId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('parking_spaces', spaceId, { status });
+  }
 }
 
 /* ------------------------------ Asignaciones ------------------------------- */
@@ -751,18 +1131,26 @@ export interface CreateAssignmentInput {
 }
 
 export async function createAssignment(input: CreateAssignmentInput): Promise<string> {
-  const result = await requireSupabase()
-    .from('service_assignments')
-    .insert({
-      order_item_id: input.orderItemId,
-      staff_id: input.staffId,
-      assignment_role: input.assignmentRole,
-      status: 'ASSIGNED',
-      assigned_at: new Date().toISOString(),
-    })
-    .select('id')
-    .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la asignacion').id;
+  const payload: Record<string, unknown> = {
+    order_item_id: input.orderItemId,
+    staff_id: input.staffId,
+    assignment_role: input.assignmentRole,
+    status: 'ASSIGNED',
+    assigned_at: new Date().toISOString(),
+  };
+  try {
+    const result = await requireSupabase()
+      .from('service_assignments')
+      .insert(payload)
+      .select('id')
+      .single();
+    markOnline();
+    return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la asignacion').id;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    return queueCreate('service_assignments', payload);
+  }
 }
 
 export async function setAssignmentStatus(
@@ -774,11 +1162,17 @@ export async function setAssignmentStatus(
   if (status === 'ACCEPTED') patch.accepted_at = now;
   if (status === 'IN_PROGRESS') patch.started_at = now;
   if (status === 'COMPLETED') patch.finished_at = now;
-  const { error } = await requireSupabase()
-    .from('service_assignments')
-    .update(patch)
-    .eq('id', assignmentId);
-  if (error) throw new Error(describeError(error));
+  try {
+    const { error } = await requireSupabase()
+      .from('service_assignments')
+      .update(patch)
+      .eq('id', assignmentId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('service_assignments', assignmentId, patch);
+  }
 }
 
 /* --------------------------------- Pagos ----------------------------------- */
@@ -802,36 +1196,51 @@ export async function createPayment(input: CreatePaymentInput): Promise<string> 
     throw new Error('La propina no puede ser negativa');
   }
   const reference = input.reference ?? `PET-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  const result = await requireSupabase()
-    .from('payments')
-    .insert({
-      order_id: input.orderId,
-      amount: input.amount,
-      tip: Math.max(0, tip),
-      method: input.method,
-      status: 'APPROVED',
-      reference,
-      created_by: input.collectedBy ?? null,
-      paid_at: new Date().toISOString(),
-    })
-    .select('id')
-    .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo registrar el pago').id;
+  const payload: Record<string, unknown> = {
+    order_id: input.orderId,
+    amount: input.amount,
+    tip: Math.max(0, tip),
+    method: input.method,
+    status: 'APPROVED',
+    reference,
+    created_by: input.collectedBy ?? null,
+    paid_at: new Date().toISOString(),
+  };
+  try {
+    const result = await requireSupabase()
+      .from('payments')
+      .insert(payload)
+      .select('id')
+      .single();
+    markOnline();
+    return unwrap(result as DbResult<{ id: string }>, 'No se pudo registrar el pago').id;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    return queueCreate('payments', payload);
+  }
 }
 
 export async function refundPayment(paymentId: string, amount: number): Promise<void> {
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error('El monto del reembolso debe ser mayor a cero');
   }
-  const { error } = await requireSupabase()
-    .from('payments')
-    .update({
-      status: 'REFUNDED',
-      refunded_amount: amount,
-      refunded_at: new Date().toISOString(),
-    })
-    .eq('id', paymentId);
-  if (error) throw new Error(describeError(error));
+  const patch: Record<string, unknown> = {
+    status: 'REFUNDED',
+    refunded_amount: amount,
+    refunded_at: new Date().toISOString(),
+  };
+  try {
+    const { error } = await requireSupabase()
+      .from('payments')
+      .update(patch)
+      .eq('id', paymentId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('payments', paymentId, patch);
+  }
 }
 
 /* -------------------------------- Reclamos --------------------------------- */
@@ -843,17 +1252,25 @@ export interface CreateDamageClaimInput {
 }
 
 export async function createDamageClaim(input: CreateDamageClaimInput): Promise<string> {
-  const result = await requireSupabase()
-    .from('damage_claims')
-    .insert({
-      order_id: input.orderId,
-      description: input.description,
-      estimated_cost: input.estimatedCost ?? null,
-      status: 'OPEN',
-    })
-    .select('id')
-    .single();
-  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el reclamo').id;
+  const payload: Record<string, unknown> = {
+    order_id: input.orderId,
+    description: input.description,
+    estimated_cost: input.estimatedCost ?? null,
+    status: 'OPEN',
+  };
+  try {
+    const result = await requireSupabase()
+      .from('damage_claims')
+      .insert(payload)
+      .select('id')
+      .single();
+    markOnline();
+    return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el reclamo').id;
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    return queueCreate('damage_claims', payload);
+  }
 }
 
 /* ----------------------- Medios de la orden (Storage) ---------------------- */
@@ -938,8 +1355,6 @@ export interface UploadOrderMediaInput {
 }
 
 export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<string> {
-  const client = requireSupabase();
-
   // Se valida antes de tocar Storage: tamano y formato fuera de lo admitido se
   // detectan aca (mensaje claro) y no despues de haber creado media orden a media.
   const problem = mediaProblem(input.file);
@@ -955,6 +1370,31 @@ export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<st
       ? await compressImage(input.file, { maxSize: input.maxSize, quality: input.quality })
       : input.file;
 
+  try {
+    return await uploadOrderMediaRemote(input, file, mediaType, fallbackExt);
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    // Sin red la evidencia se guarda en IndexedDB con su fila pendiente y el
+    // sync la sube apenas vuelva la conexion.
+    return queueMedia('order_media', {
+      order_id: input.orderId,
+      inspection_id: input.inspectionId ?? null,
+      kind: input.kind,
+      media_type: mediaType,
+      description: input.description ?? null,
+      filename: file.name,
+    }, file);
+  }
+}
+
+async function uploadOrderMediaRemote(
+  input: UploadOrderMediaInput,
+  file: File,
+  mediaType: MediaType,
+  fallbackExt: string,
+): Promise<string> {
+  const client = requireSupabase();
   const ext = file.name.split('.').pop()?.toLowerCase() || fallbackExt;
   const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `${input.orderId}/${input.kind.toLowerCase()}/${token}.${ext}`;
@@ -1019,20 +1459,50 @@ export async function saveSignature(orderId: string, dataUrl: string): Promise<s
 
 export async function listOrderMedia(orderId: string): Promise<OrderMediaItem[]> {
   const client = requireSupabase();
-  const { data, error } = await client
-    .from('order_media')
-    .select('id, kind, media_type, storage_path, description, created_at')
-    .eq('order_id', orderId)
-    .order('created_at', { ascending: true });
-  if (error) throw new Error(describeError(error));
-  return (data ?? []).map((m) => ({
-    id: m.id as string,
-    kind: m.kind as MediaKind,
-    mediaType: m.media_type as MediaType,
-    url: client.storage.from(MEDIA_BUCKET).getPublicUrl(m.storage_path as string).data.publicUrl,
-    description: (m.description as string | null) ?? null,
-    createdAt: m.created_at as string,
-  }));
+  let remote: OrderMediaItem[] = [];
+  try {
+    const { data, error } = await client
+      .from('order_media')
+      .select('id, kind, media_type, storage_path, description, created_at')
+      .eq('order_id', orderId)
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(describeError(error));
+    remote = (data ?? []).map((m) => ({
+      id: m.id as string,
+      kind: m.kind as MediaKind,
+      mediaType: m.media_type as MediaType,
+      url: client.storage.from(MEDIA_BUCKET).getPublicUrl(m.storage_path as string).data.publicUrl,
+      description: (m.description as string | null) ?? null,
+      createdAt: m.created_at as string,
+    }));
+  } catch (error) {
+    // Sin red no hay filas remotas que mostrar: se pintan solo las pendientes.
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+  }
+  return [...remote, ...(await pendingMediaItems(orderId))];
+}
+
+/**
+ * Media de la orden que aun espera subida: el sync no la sincronizo y sin ella
+ * la vista del operador no se enteraria de que la evidencia ya existe.
+ */
+async function pendingMediaItems(orderId: string): Promise<OrderMediaItem[]> {
+  const { blobGet } = await import('@/lib/offline');
+  const pending = await pendingMediaForOrder(orderId);
+  const items: OrderMediaItem[] = [];
+  for (const op of pending) {
+    const blob = op.mediaId ? await blobGet(op.mediaId) : null;
+    items.push({
+      id: op.id,
+      kind: op.payload.kind as MediaKind,
+      mediaType: op.payload.media_type as MediaType,
+      url: blob ? URL.createObjectURL(blob) : '',
+      description: (op.payload.description as string | null) ?? null,
+      createdAt: op.createdAt,
+    });
+  }
+  return items;
 }
 
 /* ------------------------------- Servicios --------------------------------- */

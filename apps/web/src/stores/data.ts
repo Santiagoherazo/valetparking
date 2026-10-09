@@ -15,6 +15,8 @@ import type { DemoBranch, DemoDataset } from '@/data/types';
 import { buildIndex, createContext, type DateRange } from '@/lib/kpi-context';
 import { computeKpis, type ComputedKpi } from '@/lib/kpi-engine';
 import { describeError, isLiveMode } from '@/lib/supabase';
+import { isNetworkFailure, markOffline, markOnline } from '@/lib/offline/connectivity';
+import { clearUserData, hydrateSnapshot, persistSnapshot } from '@/lib/offline/cache';
 
 /** Dataset vacio, usado mientras carga el modo live. */
 function emptyDataset(): DemoDataset {
@@ -109,6 +111,12 @@ export const useDataStore = defineStore('data', () => {
   /** `true` una vez que la carga inicial termino (bien o mal). */
   const isReady = ref(!isLiveMode);
   const loadError = ref<string | null>(null);
+  /**
+   * Momento en que se guardo por ultima vez el snapshot local del dataset.
+   * `0` mientras nunca se persistio uno. La UI puede decir "datos hasta las
+   * 13:42" cuando la red cayo.
+   */
+  const cachedAt = ref(0);
 
   /* ------------------------------ Filtros ------------------------------ */
 
@@ -405,8 +413,21 @@ export const useDataStore = defineStore('data', () => {
             const next = await container.dataset.load();
             dataset.value = next;
             index.value = buildIndex(next);
+            markOnline();
+            // Copia local para operar sin red: se guarda en segundo plano y un
+            // fallo de IndexedDB (cuota) no debe romper la carga.
+            void persistSnapshot(next);
             break;
           } catch (error) {
+            // Sin red la app no puede traer datos, pero tampoco debe quedarse
+            // paralizada: hidrata el snapshot persistido y sigue operando con el
+            // ultimo estado conocido. Solo si nunca hubo snapshot se muestra el
+            // error (no hay nada que pintar).
+            if (isNetworkFailure(error)) {
+              markOffline();
+              if (await hydrateSnapshot()) break;
+              throw error;
+            }
             const window = LOAD_RETRY_WINDOWS_MS[attempt - 1];
             if (!blocking || window === undefined) throw error;
             await delay(LOAD_RETRY_MIN_MS + Math.floor(Math.random() * window));
@@ -448,6 +469,10 @@ export const useDataStore = defineStore('data', () => {
     isLoading.value = false;
     isRefreshing.value = false;
     loadError.value = null;
+    cachedAt.value = 0;
+    // La cola, el snapshot y los numeros reservados pertenecen a la cuenta que
+    // se va: el siguiente usuario no debe tropezarse con ellos.
+    void clearUserData();
     // Un agrupado pendiente pertenece a la sesion anterior: no debe refrescar
     // datos cuando ya se esta cambiando de usuario.
     if (trailing) {
@@ -472,6 +497,7 @@ export const useDataStore = defineStore('data', () => {
     isRefreshing,
     isReady,
     loadError,
+    cachedAt,
     branches,
     activeBranch,
     branchId,

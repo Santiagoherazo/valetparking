@@ -24,6 +24,7 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | `20260101002500` | `tax_rate_zero.sql`                                         | Aplicada (remoto)   |
 | `20260101002600` | `media_allowed_mime_types.sql`                              | Aplicada (remoto)   |
 | `20260101002700` | `media_bigger_files.sql`                                    | **PENDIENTE**       |
+| `20260101002900` | `reserve_order_numbers.sql`                                 | **PENDIENTE**       |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
 atómica + índice parcial para el patio) nació con el prefijo
@@ -44,11 +45,16 @@ ya están en remoto: **quedan pendientes solo las indicadas en la tabla** — ah
 200 MB y deja los tipos admitidos al día (el video del vehículo es obligatorio
 al recibir y los celulares modernos superan 60 MB con facilidad).
 
+`20260101002900_reserve_order_numbers.sql` añade `reserve_order_numbers(batch)`,
+la función que entrega bloques de números del día para el **cork offline**: cada
+dispositivo reserva 20 números al conectar y los consume localmente durante un
+corte de minutos, sin colisiones con el camino de un número a la vez.
+
 Antes de empujar, conviene confirmar el estado remoto una vez:
 
 ```sh
 supabase migration list   # 001400-002600 deben aparecer como Local | Remote
-supabase db push          # aplica la 002700
+supabase db push          # aplica la 002700 y la 002900 (la 002800 no existe: se saltó)
 ```
 
 ## Cómo aplicarlas
