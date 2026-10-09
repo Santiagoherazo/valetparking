@@ -115,6 +115,10 @@ const run = async (): Promise<void> => {
     ),
     corePath: tess,
     langPath: join(process.cwd(), 'public', 'tessdata'),
+    // El worker de node cachea el modelo en disco: se envia a tmp para no
+    // ensuciar el repo con un eng.traineddata en el cwd del workspace.
+    cachePath: dir,
+    dataPath: dir,
     logger: (m) => {
       if (m.status === 'recognizing text' && m.progress === 1) console.log('  OCR reconocio (una pasada)');
     },
