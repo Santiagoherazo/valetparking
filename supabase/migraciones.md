@@ -25,9 +25,9 @@ nombre); por eso dos archivos nunca deben compartir el mismo prefijo, o
 | `20260101002600` | `media_allowed_mime_types.sql`                              | Aplicada (remoto)   |
 | `20260101002700` | `media_bigger_files.sql`                              | Aplicada (remoto)   |
 | `20260101002900` | `reserve_order_numbers.sql`                                 | Aplicada (remoto)   |
-| `20260101003000` | `storage_policies_hardening.sql`                             | **PENDIENTE**       |
-| `20260101003100` | `push_token_upsert.sql`                                     | **PENDIENTE**       |
-| `20260101003300` | `dataset_load_destination.sql`                              | **PENDIENTE**       |
+| `20260101003000` | `storage_policies_hardening.sql`                             | Aplicada (remoto)   |
+| `20260101003100` | `push_token_upsert.sql`                                     | Aplicada (remoto)   |
+| `20260101003300` | `dataset_load_destination.sql`                              | Aplicada (remoto)   |
 
 La migración `20260101001500_concurrent_intake.sql` (numeración de órdenes
 atómica + índice parcial para el patio) nació con el prefijo
@@ -54,14 +54,16 @@ la función que entrega bloques de números del día para el **cork offline**: c
 dispositivo reserva 20 números al conectar y los consume localmente durante un
 corte de minutos, sin colisiones con el camino de un número a la vez.
 
-Del pase de auditoría salen tres más, **pendientes de aplicar**:
+Del pase de auditoría salieron tres más, ya aplicadas con `supabase db push`
+contra el pooler:
 - `003000` endurece Storage (quita `update`/`delete` a `authenticated` en `media`
   e `inspection-photos`; la app solo sube objetos).
 - `003100` añade `register_push_token(uuid, text, text, text)`, `security
   definer`, que realinea tokens de un usuario a otro con un upsert atómico
   (el delete-then-insert del cliente chocaba con RLS y el unique).
 - `003300` recrea `dataset_load()` para incluir `destination_station_id` y
-  `sector_id` en `orders` (se escribían pero nunca se cargaban).
+  `sector_id` en `orders` (se escribían pero nunca se cargaban; verificado:
+  la definición remota ya los selecciona).
 
 Antes de empujar, conviene confirmar el estado remoto una vez:
 
