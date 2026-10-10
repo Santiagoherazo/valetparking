@@ -59,4 +59,11 @@
          ejecucion. Debe estar declarado o el sistema lo niega al instante sin
          mostrar el dialogo (el plugin no lo declara por su cuenta). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Ubicacion: el seguimiento del valet (geocercas de los parqueaderos)
+         usa `navigator.geolocation`. Sin declararlas, el WebView no puede
+         conceder el recurso GEOLOCATION y la solicitud se deniega sin dialogo. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 </manifest>

@@ -439,6 +439,7 @@ export interface SectorOption {
   code: string;
   name: string;
   branchId: string | null;
+  parkingLotId: string | null;
   isActive: boolean;
 }
 
@@ -446,7 +447,7 @@ export interface SectorOption {
 export async function listSectors(branchId?: string | null): Promise<SectorOption[]> {
   let query = requireSupabase()
     .from('sectors')
-    .select('id, code, name, branch_id, is_active')
+    .select('id, code, name, branch_id, parking_lot_id, is_active')
     .order('name', { ascending: true });
   if (branchId) query = query.eq('branch_id', branchId);
   const { data, error } = await query;
@@ -456,6 +457,7 @@ export async function listSectors(branchId?: string | null): Promise<SectorOptio
     code: row.code as string,
     name: row.name as string,
     branchId: (row.branch_id as string | null) ?? null,
+    parkingLotId: (row.parking_lot_id as string | null) ?? null,
     isActive: Boolean(row.is_active),
   }));
 }
@@ -567,6 +569,277 @@ export async function updateStation(id: string, patch: StationPatch): Promise<vo
   if (Object.keys(row).length === 0) return;
   const { error } = await requireSupabase().from('stations').update(row).eq('id', id);
   if (error) throw new Error(describeError(error));
+}
+
+/* ---------------------------------- Sedes ---------------------------------- */
+
+export interface BranchRecord {
+  id: string;
+  code: string;
+  name: string;
+  city: string | null;
+  address: string | null;
+  totalCapacity: number;
+  timezone: string;
+  isActive: boolean;
+}
+
+function toBranch(row: Record<string, unknown>): BranchRecord {
+  return {
+    id: row.id as string,
+    code: row.code as string,
+    name: row.name as string,
+    city: (row.city as string | null) ?? null,
+    address: (row.address as string | null) ?? null,
+    totalCapacity: Number(row.total_capacity ?? 0),
+    timezone: (row.timezone as string | null) ?? 'America/Bogota',
+    isActive: Boolean(row.is_active),
+  };
+}
+
+export async function listBranches(): Promise<BranchRecord[]> {
+  const { data, error } = await requireSupabase()
+    .from('branches')
+    .select('id, code, name, city, address, total_capacity, timezone, is_active')
+    .order('name', { ascending: true });
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((row) => toBranch(row as Record<string, unknown>));
+}
+
+export interface BranchInput {
+  code: string;
+  name: string;
+  city?: string | null;
+  address?: string | null;
+  totalCapacity?: number;
+  timezone?: string;
+  isActive?: boolean;
+}
+
+export async function createBranch(input: BranchInput): Promise<string> {
+  const result = await requireSupabase()
+    .from('branches')
+    .insert({
+      code: input.code.trim().toUpperCase(),
+      name: input.name.trim(),
+      city: input.city?.trim() || null,
+      address: input.address?.trim() || null,
+      total_capacity: input.totalCapacity ?? 0,
+      timezone: input.timezone || 'America/Bogota',
+      is_active: input.isActive ?? true,
+    })
+    .select('id')
+    .single();
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la sede').id;
+}
+
+export interface BranchPatch {
+  name?: string;
+  city?: string | null;
+  address?: string | null;
+  totalCapacity?: number;
+  timezone?: string;
+  isActive?: boolean;
+}
+
+export async function updateBranch(id: string, patch: BranchPatch): Promise<void> {
+  const row: Record<string, unknown> = {};
+  if (patch.name !== undefined) row.name = patch.name.trim();
+  if (patch.city !== undefined) row.city = patch.city?.trim() || null;
+  if (patch.address !== undefined) row.address = patch.address?.trim() || null;
+  if (patch.totalCapacity !== undefined) row.total_capacity = patch.totalCapacity;
+  if (patch.timezone !== undefined) row.timezone = patch.timezone;
+  if (patch.isActive !== undefined) row.is_active = patch.isActive;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await requireSupabase().from('branches').update(row).eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+export async function deleteBranch(id: string): Promise<void> {
+  const { error } = await requireSupabase().from('branches').delete().eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+/* ------------------------------- Parqueaderos ------------------------------ */
+
+export interface ParkingLotOption {
+  id: string;
+  branchId: string;
+  code: string;
+  name: string;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  radiusM: number;
+  isActive: boolean;
+}
+
+function toParkingLot(row: Record<string, unknown>): ParkingLotOption {
+  return {
+    id: row.id as string,
+    branchId: row.branch_id as string,
+    code: row.code as string,
+    name: row.name as string,
+    address: (row.address as string | null) ?? null,
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
+    radiusM: Number(row.radius_m ?? 150),
+    isActive: Boolean(row.is_active),
+  };
+}
+
+export async function listParkingLots(branchId?: string | null): Promise<ParkingLotOption[]> {
+  let query = requireSupabase()
+    .from('parking_lots')
+    .select('id, branch_id, code, name, address, latitude, longitude, radius_m, is_active')
+    .order('name', { ascending: true });
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((row) => toParkingLot(row as Record<string, unknown>));
+}
+
+export interface ParkingLotInput {
+  branchId: string;
+  code: string;
+  name: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  radiusM?: number;
+  isActive?: boolean;
+}
+
+export async function createParkingLot(input: ParkingLotInput): Promise<string> {
+  const result = await requireSupabase()
+    .from('parking_lots')
+    .insert({
+      branch_id: input.branchId,
+      code: input.code.trim().toUpperCase(),
+      name: input.name.trim(),
+      address: input.address?.trim() || null,
+      latitude: input.latitude ?? null,
+      longitude: input.longitude ?? null,
+      radius_m: input.radiusM ?? 150,
+      is_active: input.isActive ?? true,
+    })
+    .select('id')
+    .single();
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear el parqueadero').id;
+}
+
+export interface ParkingLotPatch {
+  name?: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  radiusM?: number;
+  isActive?: boolean;
+}
+
+export async function updateParkingLot(id: string, patch: ParkingLotPatch): Promise<void> {
+  const row: Record<string, unknown> = {};
+  if (patch.name !== undefined) row.name = patch.name.trim();
+  if (patch.address !== undefined) row.address = patch.address?.trim() || null;
+  if (patch.latitude !== undefined) row.latitude = patch.latitude;
+  if (patch.longitude !== undefined) row.longitude = patch.longitude;
+  if (patch.radiusM !== undefined) row.radius_m = patch.radiusM;
+  if (patch.isActive !== undefined) row.is_active = patch.isActive;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await requireSupabase().from('parking_lots').update(row).eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+export async function deleteParkingLot(id: string): Promise<void> {
+  const { error } = await requireSupabase().from('parking_lots').delete().eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+/** Asigna (o quita, con `null`) el parqueadero de un sector. */
+export async function setSectorParkingLot(
+  sectorId: string,
+  parkingLotId: string | null,
+): Promise<void> {
+  const { error } = await requireSupabase()
+    .from('sectors')
+    .update({ parking_lot_id: parkingLotId })
+    .eq('id', sectorId);
+  if (error) throw new Error(describeError(error));
+}
+
+/* --------------------------- Bitacora / geocercas -------------------------- */
+
+export type TrackingEventType = 'ENTER' | 'EXIT';
+
+export interface TrackingEventRecord {
+  id: string;
+  orderId: string | null;
+  branchId: string | null;
+  userId: string | null;
+  parkingLotId: string | null;
+  eventType: TrackingEventType;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  distanceM: number | null;
+  occurredAt: string;
+}
+
+export async function listTrackingEvents(orderId?: string | null): Promise<TrackingEventRecord[]> {
+  let query = requireSupabase()
+    .from('tracking_events')
+    .select(
+      'id, order_id, branch_id, user_id, parking_lot_id, event_type, latitude, longitude, accuracy_m, distance_m, occurred_at',
+    )
+    .order('occurred_at', { ascending: false })
+    .limit(200);
+  if (orderId) query = query.eq('order_id', orderId);
+  const { data, error } = await query;
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    orderId: (row.order_id as string | null) ?? null,
+    branchId: (row.branch_id as string | null) ?? null,
+    userId: (row.user_id as string | null) ?? null,
+    parkingLotId: (row.parking_lot_id as string | null) ?? null,
+    eventType: row.event_type as TrackingEventType,
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
+    accuracyM: row.accuracy_m == null ? null : Number(row.accuracy_m),
+    distanceM: row.distance_m == null ? null : Number(row.distance_m),
+    occurredAt: row.occurred_at as string,
+  }));
+}
+
+export interface RecordTrackingEventInput {
+  orderId?: string | null;
+  branchId?: string | null;
+  userId?: string | null;
+  parkingLotId: string;
+  eventType: TrackingEventType;
+  latitude: number;
+  longitude: number;
+  accuracyM?: number | null;
+  distanceM?: number | null;
+}
+
+export async function recordTrackingEvent(input: RecordTrackingEventInput): Promise<string> {
+  const result = await requireSupabase()
+    .from('tracking_events')
+    .insert({
+      order_id: input.orderId ?? null,
+      branch_id: input.branchId ?? null,
+      user_id: input.userId ?? null,
+      parking_lot_id: input.parkingLotId,
+      event_type: input.eventType,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracy_m: input.accuracyM ?? null,
+      distance_m: input.distanceM ?? null,
+    })
+    .select('id')
+    .single();
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo registrar el evento').id;
 }
 
 /* ------------------------------ Administracion ----------------------------- */

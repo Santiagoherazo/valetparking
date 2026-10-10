@@ -39,8 +39,10 @@ import {
   listServiceOptions,
   listStaffOptions,
   listUserStations,
+  listParkingLots,
   listSectors,
   listStations,
+  listTrackingEvents,
   saveSignature,
   setOrderDeliveryAssignment,
   setOrderDestination,
@@ -49,10 +51,12 @@ import {
   setParkingOperationStatus,
   uploadOrderMedia,
   type MediaType,
+  type ParkingLotOption,
   type SectorOption,
   type ServiceOption,
   type StaffOption,
   type StationOption,
+  type TrackingEventRecord,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { required } from '@/lib/validation';
@@ -68,6 +72,9 @@ const services = ref<ServiceOption[]>([]);
 const staff = ref<StaffOption[]>([]);
 const stations = ref<StationOption[]>([]);
 const sectors = ref<SectorOption[]>([]);
+const lots = ref<ParkingLotOption[]>([]);
+const tracking = ref<TrackingEventRecord[]>([]);
+const trackingBusy = ref(false);
 const assignedStation = ref<StationOption | null>(null);
 const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
@@ -129,7 +136,7 @@ function defaultRetiro(): { destinationStationId: string; sectorId: string } {
 }
 
 /** Cambio de fase visible: recibe, pide retiro, entrega o revisa novedades. */
-const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades'>('recibir');
+const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades' | 'bitacora'>('recibir');
 
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
@@ -502,6 +509,45 @@ function clientOf(orderId: string): string {
   return customer ? `${customer.name} ${customer.lastName}`.trim() : '—';
 }
 
+/* ------------------------------ Bitácora ---------------------------------- */
+
+/**
+ * Bitácora cronológica de seguimiento: entradas y salidas de parqueadero que
+ * capturan los valets por GPS. La RLS ya limita los eventos a la sede del
+ * banco, asi que no hace falta filtrar aqui.
+ */
+async function loadTracking(): Promise<void> {
+  trackingBusy.value = true;
+  try {
+    [tracking.value, lots.value] = await Promise.all([
+      listTrackingEvents(),
+      listParkingLots(branchId.value),
+    ]);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    trackingBusy.value = false;
+  }
+}
+
+watch(tab, (value) => {
+  if (value === 'bitacora') void loadTracking();
+});
+
+function lotName(id: string | null): string {
+  if (!id) return '—';
+  return lots.value.find((l) => l.id === id)?.name ?? 'Parqueadero';
+}
+
+function orderNumberOf(orderId: string | null): string {
+  if (!orderId) return '—';
+  return orderOfId(orderId)?.orderNumber ?? '—';
+}
+
+function trackingEventLabel(type: TrackingEventRecord['eventType']): string {
+  return type === 'ENTER' ? 'Dentro del parqueadero' : 'Fuera del parqueadero';
+}
+
 function printReceipt(): void {
   window.print();
 }
@@ -796,6 +842,18 @@ function assigneeName(orderId: string): string {
       >
         <Icon name="warning" :size="14" />
         Novedades
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'bitacora' }"
+        :aria-selected="tab === 'bitacora'"
+        @click="tab = 'bitacora'"
+      >
+        <Icon name="pin" :size="14" />
+        Bitácora
+        <span v-if="tracking.length" class="tabs__count">{{ tracking.length }}</span>
       </button>
     </div>
 
@@ -1423,6 +1481,54 @@ function assigneeName(orderId: string): string {
     </Card>
     </div>
 
+    <div v-show="tab === 'bitacora'" class="stack">
+    <Card
+      icon="pin"
+      title="Bitácora de seguimiento"
+      hint="Entradas y salidas de parqueadero registradas por GPS"
+    >
+      <template #actions>
+        <UiButton size="xs" icon="refresh" :loading="trackingBusy" @click="loadTracking">
+          Actualizar
+        </UiButton>
+      </template>
+      <ol v-if="tracking.length" class="tracking-list">
+        <li v-for="ev in tracking" :key="ev.id" class="tracking">
+          <span
+            class="tracking__dot"
+            :class="ev.eventType === 'ENTER' ? 'tracking__dot--in' : 'tracking__dot--out'"
+          />
+          <div class="tracking__body">
+            <div class="tracking__top">
+              <span class="tracking__what">{{ trackingEventLabel(ev.eventType) }}</span>
+              <time class="tracking__when">{{ dateTime(ev.occurredAt) }}</time>
+            </div>
+            <div class="tracking__meta">
+              <span class="plate">{{ plateOf(ev.orderId ?? '') }}</span>
+              <span class="tracking__sep">·</span>
+              <span>{{ orderNumberOf(ev.orderId) }}</span>
+              <span class="tracking__sep">·</span>
+              <span>{{ lotName(ev.parkingLotId) }}</span>
+              <template v-if="ev.distanceM !== null">
+                <span class="tracking__sep">·</span>
+                <span>{{ Math.round(ev.distanceM) }} m</span>
+              </template>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <EmptyState
+        v-else-if="!trackingBusy"
+        compact
+        icon="pin"
+        tone="neutral"
+        title="Sin eventos de seguimiento."
+        hint="El valet registra la entrada y salida del parqueadero automáticamente por GPS cuando tiene una orden activa."
+      />
+      <EmptyState v-else compact icon="loader" tone="info" title="Cargando bitácora." />
+    </Card>
+    </div>
+
     <DeliveryModal
       v-if="delivering"
       :title="`Entregar ${delivering.plate}`"
@@ -1887,6 +1993,84 @@ function assigneeName(orderId: string): string {
   font-family: var(--mono);
   font-size: 0.8rem;
   color: var(--text-2);
+}
+
+/* Bitácora de seguimiento: linea de tiempo de entradas/salidas del parqueadero. */
+.tracking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tracking {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.tracking__dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: 0.35rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.tracking__dot--in {
+  background: var(--good);
+  box-shadow: 0 0 0 3px var(--good-soft);
+}
+
+.tracking__dot--out {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
+}
+
+.tracking__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.tracking__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tracking__what {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tracking__when {
+  flex: none;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.tracking__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.tracking__sep {
+  color: var(--muted);
 }
 
 /* Enlace interno del estado vacio: lleva al paso que desbloquea la lista. */

@@ -23,17 +23,28 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import { required, rule } from '@/lib/validation';
 import {
   adminUsers,
+  createBranch,
+  createParkingLot,
   createService,
   createStation,
+  deleteBranch,
+  deleteParkingLot,
+  listBranches,
+  listParkingLots,
   listSectors,
   listServices,
   listUserStations,
   listStations,
   listShifts,
+  setSectorParkingLot,
   setUserStations,
+  updateBranch,
+  updateParkingLot,
   updateService,
   updateShift,
   updateStation,
+  type BranchRecord,
+  type ParkingLotOption,
   type SectorOption,
   type ServiceRecord,
   type ShiftRecord,
@@ -49,6 +60,7 @@ const STATION_TYPES = [
   { value: 'BANK', label: 'Banco' },
   { value: 'RESTAURANT', label: 'Restaurante' },
   { value: 'HOTEL', label: 'Hotel' },
+  { value: 'RECEPTION', label: 'Punto de recepción' },
 ] as const;
 
 /** El sector de la fila puede quedar vacio, por eso se normaliza en el handler. */
@@ -68,7 +80,7 @@ function windowOk(start: string, end: string): boolean {
   return end > start;
 }
 
-type Tab = 'users' | 'services' | 'stations' | 'shifts';
+type Tab = 'users' | 'services' | 'branches' | 'stations' | 'parking' | 'shifts';
 const tab = ref<Tab>('users');
 
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
@@ -345,6 +357,236 @@ async function addStation(): Promise<void> {
   }
 }
 
+/* ---------------------------------- Sedes ---------------------------------- */
+
+const branchList = ref<BranchRecord[]>([]);
+const branchBusy = ref(false);
+const branchForm = reactive({
+  code: '',
+  name: '',
+  city: '',
+  address: '',
+  totalCapacity: 0,
+  timezone: 'America/Bogota',
+});
+
+async function loadBranchList(): Promise<void> {
+  branchBusy.value = true;
+  try {
+    branchList.value = await listBranches();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    branchBusy.value = false;
+  }
+}
+
+async function addBranch(): Promise<void> {
+  if (
+    !validate([
+      required('code', 'Codigo', branchForm.code),
+      required('name', 'Nombre', branchForm.name),
+    ])
+  ) {
+    return;
+  }
+  const ok = await run(
+    () =>
+      createBranch({
+        code: branchForm.code.trim(),
+        name: branchForm.name.trim(),
+        city: branchForm.city.trim() || null,
+        address: branchForm.address.trim() || null,
+        totalCapacity: Number(branchForm.totalCapacity) || 0,
+        timezone: branchForm.timezone.trim() || 'America/Bogota',
+      }),
+    'Sede creada',
+  );
+  if (ok !== undefined) {
+    branchForm.code = '';
+    branchForm.name = '';
+    branchForm.city = '';
+    branchForm.address = '';
+    branchForm.totalCapacity = 0;
+    await loadBranchList();
+  }
+}
+
+async function saveBranch(b: BranchRecord): Promise<void> {
+  if (!validate([required(`branch.${b.id}.name`, 'Nombre', b.name)])) return;
+  await run(
+    () =>
+      updateBranch(b.id, {
+        name: b.name,
+        city: b.city,
+        address: b.address,
+        totalCapacity: Number(b.totalCapacity) || 0,
+        timezone: b.timezone,
+        isActive: b.isActive,
+      }),
+    'Sede guardada',
+  );
+  await loadBranchList();
+}
+
+async function removeBranch(b: BranchRecord): Promise<void> {
+  if (
+    !window.confirm(
+      `Eliminar la sede ${b.name}? Se borran sus parqueaderos, sectores y espacios.`,
+    )
+  ) {
+    return;
+  }
+  await run(() => deleteBranch(b.id), 'Sede eliminada');
+  await loadBranchList();
+}
+
+/* ------------------------------- Parqueaderos ------------------------------ */
+
+const lots = ref<ParkingLotOption[]>([]);
+const lotBusy = ref(false);
+const locating = ref<string | null>(null);
+const lotForm = reactive({
+  branchId: '',
+  code: '',
+  name: '',
+  address: '',
+  latitude: null as number | null,
+  longitude: null as number | null,
+  radiusM: 150,
+});
+
+/** Parqueaderos de una sede (para el combo de sectores). */
+function lotsOf(branchId: string): ParkingLotOption[] {
+  return lots.value.filter((lot) => lot.branchId === branchId);
+}
+
+/** Normaliza un campo de coordenada: vacio cuenta como "sin ubicacion". */
+function coord(value: number | null): number | null {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+async function loadLots(): Promise<void> {
+  lotBusy.value = true;
+  try {
+    lots.value = await listParkingLots();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    lotBusy.value = false;
+  }
+}
+
+async function addLot(): Promise<void> {
+  if (
+    !validate([
+      required('lotCode', 'Codigo', lotForm.code),
+      required('lotName', 'Nombre', lotForm.name),
+      required('lotBranch', 'Sede', lotForm.branchId),
+      rule(
+        'lotRadius',
+        'Radio',
+        Number(lotForm.radiusM) >= 20 && Number(lotForm.radiusM) <= 5000,
+        'El radio debe estar entre 20 y 5000 metros.',
+      ),
+    ])
+  ) {
+    return;
+  }
+  const ok = await run(
+    () =>
+      createParkingLot({
+        branchId: lotForm.branchId,
+        code: lotForm.code.trim(),
+        name: lotForm.name.trim(),
+        address: lotForm.address.trim() || null,
+        latitude: coord(lotForm.latitude),
+        longitude: coord(lotForm.longitude),
+        radiusM: Number(lotForm.radiusM) || 150,
+      }),
+    'Parqueadero creado',
+  );
+  if (ok !== undefined) {
+    lotForm.code = '';
+    lotForm.name = '';
+    lotForm.address = '';
+    lotForm.latitude = null;
+    lotForm.longitude = null;
+    await loadLots();
+  }
+}
+
+async function saveLot(l: ParkingLotOption): Promise<void> {
+  if (
+    !validate([
+      required(`lot.${l.id}.name`, 'Nombre', l.name),
+      rule(
+        `lot.${l.id}.radius`,
+        'Radio',
+        Number(l.radiusM) >= 20 && Number(l.radiusM) <= 5000,
+        'El radio debe estar entre 20 y 5000 metros.',
+      ),
+    ])
+  ) {
+    return;
+  }
+  await run(
+    () =>
+      updateParkingLot(l.id, {
+        name: l.name,
+        address: l.address,
+        latitude: coord(l.latitude),
+        longitude: coord(l.longitude),
+        radiusM: Number(l.radiusM) || 150,
+        isActive: l.isActive,
+      }),
+    'Parqueadero guardado',
+  );
+  await loadLots();
+}
+
+async function removeLot(l: ParkingLotOption): Promise<void> {
+  if (!window.confirm(`Eliminar el parqueadero ${l.name}?`)) return;
+  await run(() => deleteParkingLot(l.id), 'Parqueadero eliminado');
+  await loadLots();
+}
+
+/**
+ * Toma la ubicacion actual para la geocerca: pararse en el parqueadero y
+ * capturar sus coordenadas evita escribir latitud/longitud a mano.
+ */
+function captureLocation(
+  target: { latitude: number | null; longitude: number | null },
+  key: string,
+): void {
+  if (!('geolocation' in navigator)) {
+    error.value = 'Este dispositivo no soporta geolocalización.';
+    return;
+  }
+  locating.value = key;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      target.latitude = Number(pos.coords.latitude.toFixed(6));
+      target.longitude = Number(pos.coords.longitude.toFixed(6));
+      locating.value = null;
+    },
+    () => {
+      error.value = 'No se pudo obtener la ubicación. Revisa el permiso de ubicación.';
+      locating.value = null;
+    },
+    { enableHighAccuracy: true, timeout: 15_000 },
+  );
+}
+
+/** Asigna (o quita, con "Sin parqueadero") el parqueadero de un sector. */
+async function onSectorLot(s: SectorOption, event: Event): Promise<void> {
+  const value = (event.target as HTMLSelectElement).value || null;
+  s.parkingLotId = value;
+  await run(() => setSectorParkingLot(s.id, value), 'Sector asignado');
+}
+
 /* --------------------------------- Turnos ---------------------------------- */
 
 const shifts = ref<ShiftRecord[]>([]);
@@ -491,7 +733,15 @@ async function saveService(s: ServiceRecord): Promise<void> {
 onMounted(async () => {
   if (!store.live) return;
   stationForm.branchId = branches.value[0]?.id ?? '';
-  await Promise.all([loadStations(), loadServices(), loadAssignments(), loadShifts()]);
+  lotForm.branchId = branches.value[0]?.id ?? '';
+  await Promise.all([
+    loadStations(),
+    loadServices(),
+    loadAssignments(),
+    loadShifts(),
+    loadBranchList(),
+    loadLots(),
+  ]);
 });
 </script>
 
@@ -551,6 +801,19 @@ onMounted(async () => {
             Servicios
           </button>
           <button
+            id="tab-branches"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'branches' }"
+            :aria-selected="tab === 'branches'"
+            aria-controls="panel-branches"
+            @click="tab = 'branches'"
+          >
+            <Icon name="building" :size="14" />
+            Sedes
+          </button>
+          <button
             id="tab-stations"
             type="button"
             role="tab"
@@ -562,6 +825,19 @@ onMounted(async () => {
           >
             <Icon name="warehouse" :size="14" />
             Estaciones
+          </button>
+          <button
+            id="tab-parking"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'parking' }"
+            :aria-selected="tab === 'parking'"
+            aria-controls="panel-parking"
+            @click="tab = 'parking'"
+          >
+            <Icon name="parking" :size="14" />
+            Parqueaderos
           </button>
           <button
             id="tab-shifts"
@@ -974,6 +1250,146 @@ onMounted(async () => {
       </div>
     </template>
 
+    <!-- -------------------------------- Sedes ------------------------------- -->
+    <template v-else-if="tab === 'branches'">
+      <div id="panel-branches" class="panels" role="tabpanel" aria-labelledby="tab-branches">
+        <Card
+          :level="2"
+          flush
+          icon="building"
+          title="Sedes"
+          hint="Parqueaderos físicos de la operación y su ubicación."
+        >
+          <div v-if="branchList.length > 0" class="table-wrap table-inset">
+            <table class="stations-table">
+              <thead>
+                <tr>
+                  <th>Sede</th>
+                  <th>Ciudad</th>
+                  <th>Dirección</th>
+                  <th>Capacidad</th>
+                  <th>Zona horaria</th>
+                  <th>Activo</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="b in branchList" :key="b.id">
+                  <td>
+                    <span class="cell-strong">{{ b.name }}</span>
+                    <span class="cell-sub mono">{{ b.code }}</span>
+                  </td>
+                  <td>
+                    <input
+                      v-model="b.city"
+                      class="input"
+                      type="text"
+                      :aria-label="`Ciudad de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model="b.address"
+                      class="input"
+                      type="text"
+                      :aria-label="`Dirección de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="b.totalCapacity"
+                      class="input"
+                      type="number"
+                      min="0"
+                      :aria-label="`Capacidad de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model="b.timezone"
+                      class="input"
+                      type="text"
+                      :aria-label="`Zona horaria de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <div class="check">
+                      <input v-model="b.isActive" type="checkbox" :aria-label="`Activar ${b.name}`" />
+                    </div>
+                  </td>
+                  <td class="act">
+                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveBranch(b)">
+                      Guardar
+                    </UiButton>
+                    <UiButton
+                      size="xs"
+                      variant="danger"
+                      icon="trash"
+                      :disabled="busy"
+                      @click="removeBranch(b)"
+                    >
+                      Eliminar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <EmptyState
+            v-else-if="branchBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando sedes."
+          />
+
+          <div v-else class="empty-pad">
+            <EmptyState
+              icon="building"
+              tone="warn"
+              title="Sin sedes."
+              hint="Crea al menos una sede para operar."
+            />
+          </div>
+        </Card>
+
+        <Card id="nueva-sede" :level="2" icon="plus" title="Nueva sede">
+          <form novalidate class="form form-grid" @submit.prevent="addBranch">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
+              <span class="field__label">Código</span>
+              <input v-model="branchForm.code" class="input" type="text" required />
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
+              <span class="field__label">Nombre</span>
+              <input v-model="branchForm.name" class="input" type="text" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Ciudad</span>
+              <input v-model="branchForm.city" class="input" type="text" />
+            </label>
+            <label class="field">
+              <span class="field__label">Dirección</span>
+              <input v-model="branchForm.address" class="input" type="text" />
+            </label>
+            <label class="field">
+              <span class="field__label">Capacidad</span>
+              <input v-model.number="branchForm.totalCapacity" class="input" type="number" min="0" />
+            </label>
+            <label class="field">
+              <span class="field__label">Zona horaria</span>
+              <input v-model="branchForm.timezone" class="input" type="text" />
+            </label>
+            <div class="field field--action">
+              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
+                Crear sede
+              </UiButton>
+            </div>
+          </form>
+        </Card>
+      </div>
+    </template>
+
     <!-- ------------------------------ Estaciones ---------------------------- -->
     <template v-else-if="tab === 'stations'">
       <div id="panel-stations" class="panels" role="tabpanel" aria-labelledby="tab-stations">
@@ -1136,6 +1552,239 @@ onMounted(async () => {
               </UiButton>
             </div>
           </form>
+        </Card>
+      </div>
+    </template>
+
+    <!-- ----------------------------- Parqueaderos --------------------------- -->
+    <template v-else-if="tab === 'parking'">
+      <div id="panel-parking" class="panels" role="tabpanel" aria-labelledby="tab-parking">
+        <Card
+          :level="2"
+          flush
+          icon="parking"
+          title="Parqueaderos"
+          hint="Cada parqueadero tiene una geocerca (ubicación y radio) para el seguimiento GPS del valet."
+        >
+          <div v-if="lots.length > 0" class="table-wrap table-inset">
+            <table class="stations-table">
+              <thead>
+                <tr>
+                  <th>Parqueadero</th>
+                  <th>Sede</th>
+                  <th>Dirección</th>
+                  <th>Latitud</th>
+                  <th>Longitud</th>
+                  <th>Radio (m)</th>
+                  <th>Activo</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="l in lots" :key="l.id">
+                  <td>
+                    <span class="cell-strong">{{ l.name }}</span>
+                    <span class="cell-sub mono">{{ l.code }}</span>
+                  </td>
+                  <td>{{ branchName(l.branchId) }}</td>
+                  <td>
+                    <input
+                      v-model="l.address"
+                      class="input"
+                      type="text"
+                      :aria-label="`Dirección de ${l.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="l.latitude"
+                      class="input"
+                      type="number"
+                      step="0.000001"
+                      :aria-label="`Latitud de ${l.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="l.longitude"
+                      class="input"
+                      type="number"
+                      step="0.000001"
+                      :aria-label="`Longitud de ${l.name}`"
+                    />
+                  </td>
+                  <td :class="{ 'field--invalid': rowInvalid('lot', l.id, 'radius') }">
+                    <input
+                      v-model.number="l.radiusM"
+                      class="input"
+                      type="number"
+                      min="20"
+                      max="5000"
+                      :aria-label="`Radio de ${l.name}`"
+                    />
+                  </td>
+                  <td>
+                    <div class="check">
+                      <input v-model="l.isActive" type="checkbox" :aria-label="`Activar ${l.name}`" />
+                    </div>
+                  </td>
+                  <td class="act">
+                    <UiButton
+                      size="xs"
+                      icon="pin"
+                      :loading="locating === `lot-${l.id}`"
+                      @click="captureLocation(l, `lot-${l.id}`)"
+                    >
+                      Ubicar
+                    </UiButton>
+                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveLot(l)">
+                      Guardar
+                    </UiButton>
+                    <UiButton
+                      size="xs"
+                      variant="danger"
+                      icon="trash"
+                      :disabled="busy"
+                      @click="removeLot(l)"
+                    >
+                      Eliminar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <EmptyState
+            v-else-if="lotBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando parqueaderos."
+          />
+
+          <div v-else class="empty-pad">
+            <EmptyState
+              icon="parking"
+              tone="warn"
+              title="Sin parqueaderos."
+              hint="Crea un parqueadero con su ubicación para activar el seguimiento."
+            >
+              <a class="jump" href="#nuevo-parqueadero">
+                <Icon name="plus" :size="14" />
+                Crear el primero
+              </a>
+            </EmptyState>
+          </div>
+        </Card>
+
+        <Card id="nuevo-parqueadero" :level="2" icon="plus" title="Nuevo parqueadero">
+          <form novalidate class="form form-grid" @submit.prevent="addLot">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotCode') }">
+              <span class="field__label">Código</span>
+              <input v-model="lotForm.code" class="input" type="text" required />
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotName') }">
+              <span class="field__label">Nombre</span>
+              <input v-model="lotForm.name" class="input" type="text" required />
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotBranch') }">
+              <span class="field__label">Sede</span>
+              <select v-model="lotForm.branchId" class="input" required>
+                <option value="" disabled>Seleccione...</option>
+                <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">Dirección</span>
+              <input v-model="lotForm.address" class="input" type="text" />
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotRadius') }">
+              <span class="field__label">Radio de la geocerca (m)</span>
+              <input v-model.number="lotForm.radiusM" class="input" type="number" min="20" max="5000" />
+            </label>
+            <div class="field field--coords">
+              <span class="field__label">Ubicación (geocerca)</span>
+              <div class="coords">
+                <input
+                  v-model.number="lotForm.latitude"
+                  class="input"
+                  type="number"
+                  step="0.000001"
+                  placeholder="Latitud"
+                />
+                <input
+                  v-model.number="lotForm.longitude"
+                  class="input"
+                  type="number"
+                  step="0.000001"
+                  placeholder="Longitud"
+                />
+                <UiButton
+                  size="sm"
+                  icon="pin"
+                  :loading="locating === 'new-lot'"
+                  @click="captureLocation(lotForm, 'new-lot')"
+                >
+                  Usar mi ubicación
+                </UiButton>
+              </div>
+            </div>
+            <div class="field field--action">
+              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
+                Crear parqueadero
+              </UiButton>
+            </div>
+          </form>
+        </Card>
+
+        <Card
+          :level="2"
+          flush
+          icon="warehouse"
+          title="Sectores y su parqueadero"
+          hint="Asigna cada sector a un parqueadero para agrupar sus espacios."
+        >
+          <div v-if="sectors.length > 0" class="table-wrap table-inset">
+            <table class="stations-table">
+              <thead>
+                <tr>
+                  <th>Sector</th>
+                  <th>Sede</th>
+                  <th>Parqueadero</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in sectors" :key="s.id">
+                  <td>
+                    <span class="cell-strong">{{ s.name }}</span>
+                    <span class="cell-sub mono">{{ s.code }}</span>
+                  </td>
+                  <td>{{ branchName(s.branchId) }}</td>
+                  <td>
+                    <select
+                      class="input"
+                      :value="s.parkingLotId ?? ''"
+                      :aria-label="`Parqueadero de ${s.name}`"
+                      @change="onSectorLot(s, $event)"
+                    >
+                      <option value="">Sin parqueadero</option>
+                      <option v-for="l in s.branchId ? lotsOf(s.branchId) : []" :key="l.id" :value="l.id">
+                        {{ l.name }}
+                      </option>
+                    </select>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <EmptyState
+            v-else
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando sectores."
+          />
         </Card>
       </div>
     </template>
@@ -1317,6 +1966,21 @@ onMounted(async () => {
 .field--action {
   display: flex;
   align-items: flex-end;
+}
+
+.field--coords {
+  grid-column: 1 / -1;
+}
+
+.coords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.coords .input {
+  flex: 1 1 8rem;
 }
 
 .input--time {

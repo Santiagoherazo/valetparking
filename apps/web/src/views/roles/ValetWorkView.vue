@@ -10,7 +10,7 @@
  *      cobrar el saldo.
  */
 
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { AssignmentStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
@@ -25,13 +25,16 @@ import EvidenceSections from '@/components/EvidenceSections.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { useGeoTracking } from '@/composables/useGeoTracking';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import {
   createParkingOperation,
   listOrderMedia,
+  listParkingLots,
   setAssignmentStatus,
   uploadOrderMedia,
   type OrderMediaItem,
+  type ParkingLotOption,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
@@ -44,6 +47,20 @@ const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget
   useDeliveryCheckout(run);
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
+
+/* ------------------------- Seguimiento GPS (geocercas) --------------------- */
+
+/** Parqueaderos de la sede con geocerca: son los que vigila el rastreo. */
+const lots = ref<ParkingLotOption[]>([]);
+
+async function loadLots(): Promise<void> {
+  if (!store.live) return;
+  try {
+    lots.value = await listParkingLots(branchId.value);
+  } catch {
+    lots.value = [];
+  }
+}
 
 /**
  * La sede acota las listas. Sin sede asignada (perfil incompleto) el filtro no
@@ -221,10 +238,69 @@ async function advanceAssignment(id: string, current: AssignmentStatus): Promise
 const doneAssignments = computed(() =>
   mine.value.filter((a) => a.status === 'COMPLETED' || a.status === 'CANCELLED'),
 );
+
+/* ------------------------ Rastreo GPS de las geocercas --------------------- */
+
+/** Orden que el valet atiende ahora, para colgar los eventos de la bitacora. */
+const currentOrderId = computed(
+  () =>
+    delegated.value[0]?.orderId ??
+    retiros.value[0]?.orderId ??
+    pickups.value[0]?.orderId ??
+    openAssignments.value[0]?.orderId ??
+    null,
+);
+
+const hasActiveJob = computed(
+  () =>
+    pickups.value.length +
+      openAssignments.value.length +
+      retiros.value.length +
+      delegated.value.length >
+    0,
+);
+
+const geo = useGeoTracking({
+  orderId: () => currentOrderId.value,
+  branchId: () => branchId.value,
+  userId: () => auth.profile?.id ?? null,
+  lots: () => lots.value,
+});
+const {
+  active: geoActive,
+  error: geoError,
+  insideLotId: geoInsideLotId,
+  lastDistanceM: geoDistanceM,
+} = geo;
+
+/** Solo se rastrea cuando hay trabajo en curso y hay geocercas que vigilar. */
+const trackingReady = computed(() => hasActiveJob.value && lots.value.length > 0);
+watch(
+  trackingReady,
+  (on) => {
+    if (on) geo.start();
+    else geo.stop();
+  },
+  { immediate: true },
+);
+
+onMounted(loadLots);
 </script>
 
 <template>
   <section class="stack">
+    <p v-if="store.live && geoActive" class="geo">
+      <Icon name="pin" :size="13" />
+      <span>Seguimiento GPS activo</span>
+      <span v-if="geoInsideLotId" class="geo__state">· dentro del parqueadero</span>
+      <span v-else-if="geoDistanceM != null" class="geo__state">
+        · a {{ geoDistanceM }} m del parqueadero
+      </span>
+    </p>
+    <p v-else-if="store.live && geoError" class="geo geo--warn">
+      <Icon name="pin" :size="13" />
+      <span>{{ geoError }} La bitácora del parqueadero no se registrará.</span>
+    </p>
     <Card :level="1" icon="car" title="Traslados y entregas"
       hint="Recibe las llaves y lleva el vehículo al parqueadero.">
       <template #title><span class="role-tag">Valet</span></template>
@@ -522,6 +598,27 @@ const doneAssignments = computed(() =>
 /* StatTile a dos columnas: en el telefono cabe la fila de turno sin-scroll. */
 .stats {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.geo {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.74rem;
+  color: var(--text-2);
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.geo__state {
+  color: var(--muted);
+}
+
+.geo--warn {
+  color: var(--warn);
+  border-color: var(--warn);
 }
 
 .role-tag {

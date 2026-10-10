@@ -104,3 +104,11 @@ supabase migration list   # `20260101001500` debe aparecer como Local | Remote
 | `20260101004200` | `payment_security.sql`                                       | Aplicada (remoto)   |
 | `20260101004300` | `parking_evidence.sql`                                        | Aplicada (remoto)   |
 | `20260101004400` | `drop_order_customer_user_fk.sql`                             | Aplicada (remoto)   |
+| `20260101004500` | `parking_lots_and_tracking.sql`                               | Aplicada (remoto)   |
+
+`20260101004500` introduce `parking_lots` (parqueaderos por sede con geocerca
+lat/lng/radio), las relaciones `sectors.parking_lot_id` /
+`parking_spaces.parking_lot_id` y `tracking_events` (bitacora de entradas y
+salidas del valet a la geocerca de un parqueadero). Reutiliza los permisos
+`stations.view` / `stations.manage`; la bitacora la lee quien tenga
+`orders.view` dentro de su sede.
