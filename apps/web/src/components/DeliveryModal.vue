@@ -52,6 +52,7 @@ const props = withDefaults(
     meId?: string | null;
     meLabel?: string;
     staff?: { id: string; label: string }[];
+    serverError?: string | null;
   }>(),
   {
     title: 'Entregar vehículo',
@@ -60,6 +61,7 @@ const props = withDefaults(
     meId: null,
     meLabel: 'Yo',
     staff: () => [],
+    serverError: null,
   },
 );
 
@@ -199,17 +201,27 @@ function confirm(): void {
     incidentMedia: hasIncident.value ? toPayload(incidentMedia.value) : [],
   });
 }
+
+/** Tocar fuera no puede borrar comprobantes, fotos de novedad o notas sin avisar. */
+function requestCancel(): void {
+  const dirty =
+    transferMedia.value.length > 0 ||
+    incidentMedia.value.length > 0 ||
+    incidentNote.value.trim() !== '';
+  if (dirty && !window.confirm('Hay archivos o notas sin guardar. ¿Descartarlos?')) return;
+  emit('cancel');
+}
 </script>
 
 <template>
-  <div class="modal" @click.self="emit('cancel')">
+  <div class="modal" @click.self="requestCancel">
     <div class="modal__box">
       <header class="modal__head">
         <div>
           <h3>{{ title }}</h3>
           <p class="modal__sub">{{ subtitle }}</p>
         </div>
-        <button type="button" class="modal__x" @click="emit('cancel')">×</button>
+        <button type="button" class="modal__x" @click="requestCancel">×</button>
       </header>
 
       <dl class="summary">
@@ -342,10 +354,11 @@ function confirm(): void {
         <p class="hint">La novedad queda en el historial del vehículo; el cobro se arregla con el dueño.</p>
       </template>
 
+      <p v-if="props.serverError" class="banner banner--error" role="alert">{{ props.serverError }}</p>
       <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>
 
       <footer class="modal__foot">
-        <button type="button" class="btn" @click="emit('cancel')">Cancelar</button>
+        <button type="button" class="btn" @click="requestCancel">Cancelar</button>
         <button type="button" class="btn btn--primary" @click="confirm">Confirmar entrega</button>
       </footer>
     </div>

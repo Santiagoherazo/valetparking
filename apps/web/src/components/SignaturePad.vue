@@ -17,6 +17,10 @@ function setupCanvas(): void {
   if (!el) return;
   const ratio = window.devicePixelRatio || 1;
   const rect = el.getBoundingClientRect();
+  // Al rotar el telefono el canvas cambia de tamano y se borra. Se conserva el
+  // trazo como imagen y se redibuja; si no, quedaba una firma vacia con
+  // `hasSignature` todavia en true.
+  const previous = hasSignature.value && el.width > 0 ? el.toDataURL('image/png') : null;
   el.width = Math.max(1, Math.round(rect.width * ratio));
   el.height = Math.max(1, Math.round(rect.height * ratio));
   const ctx = el.getContext('2d');
@@ -26,6 +30,11 @@ function setupCanvas(): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#111827';
+  if (previous) {
+    const img = new Image();
+    img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height);
+    img.src = previous;
+  }
 }
 
 function pos(event: PointerEvent): { x: number; y: number } {
@@ -69,9 +78,23 @@ function clear(): void {
  * El canvas esta a resolucion de pantalla (`devicePixelRatio`) y son trazos
  * sobre blanco: PNG sin comprimir pesa varios cientos de KB y no aporta nada
  * que JPEG a calidad alta no mantenga a simple vista.
+ *
+ * El bitmap es transparente (el blanco del `.pad__canvas` es solo CSS), asi que
+ * hay que pintar el blanco DEBAJO del trazo: si no, JPEG rellena la
+ * transparencia con negro y la firma se guarda sobre fondo negro.
  */
 function toDataUrl(): string | null {
-  return hasSignature.value && canvas.value ? canvas.value.toDataURL('image/jpeg', 0.9) : null;
+  if (!hasSignature.value || !canvas.value) return null;
+  const el = canvas.value;
+  const ctx = el.getContext('2d');
+  if (!ctx) return el.toDataURL('image/jpeg', 0.9);
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, el.width, el.height);
+  const data = el.toDataURL('image/jpeg', 0.9);
+  ctx.restore();
+  return data;
 }
 
 onMounted(async () => {

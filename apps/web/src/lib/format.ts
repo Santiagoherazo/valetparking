@@ -101,18 +101,35 @@ export function stars(value: number | null | undefined): string {
   return `${'★'.repeat(Math.round(value))}${'☆'.repeat(Math.max(0, 5 - Math.round(value)))}`;
 }
 
-const DATE_SHORT = new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short' });
+/**
+ * Las horas se pintan siempre en la zona del negocio (America/Bogota), no en la
+ * del dispositivo: un operador con el telefono en otra zona veia las horas
+ * corridas respecto al resto de la operacion.
+ */
+const BUSINESS_TIMEZONE = 'America/Bogota';
+
+const DATE_SHORT = new Intl.DateTimeFormat('es-CO', {
+  day: '2-digit',
+  month: 'short',
+  timeZone: BUSINESS_TIMEZONE,
+});
 const DATE_LONG = new Intl.DateTimeFormat('es-CO', {
   day: '2-digit',
   month: 'short',
   year: 'numeric',
+  timeZone: BUSINESS_TIMEZONE,
 });
-const TIME = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit' });
+const TIME = new Intl.DateTimeFormat('es-CO', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: BUSINESS_TIMEZONE,
+});
 const DATETIME = new Intl.DateTimeFormat('es-CO', {
   day: '2-digit',
   month: 'short',
   hour: '2-digit',
   minute: '2-digit',
+  timeZone: BUSINESS_TIMEZONE,
 });
 
 export function dateShort(iso: string | null | undefined): string {
@@ -165,7 +182,10 @@ export function dayLabel(dayIso: string): string {
 }
 
 /** Nombre del dia de la semana, capitalizado. */
-const WEEKDAY = new Intl.DateTimeFormat('es-CO', { weekday: 'long' });
+const WEEKDAY = new Intl.DateTimeFormat('es-CO', {
+  weekday: 'long',
+  timeZone: BUSINESS_TIMEZONE,
+});
 
 export function weekday(iso: string): string {
   const label = WEEKDAY.format(new Date(iso));

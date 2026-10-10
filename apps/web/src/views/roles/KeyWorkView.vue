@@ -194,6 +194,8 @@ function resetPhoto(): void {
 onBeforeUnmount(resetPhoto);
 
 function closeReceive(): void {
+  // Tocar fuera no puede borrar la foto de placa ya capturada sin avisar.
+  if (platePhoto.value && !window.confirm('Hay una foto de placa sin guardar. ¿Descartarla?')) return;
   receiving.value = null;
   valetId.value = '';
   resetPhoto();
@@ -228,16 +230,9 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
   // cada etapa corría con run() sin revisar el resultado y el modal se
   // cerraba aunque el parqueo hubiera fallado.
   const ok = await run(async () => {
-    const existingId = row.operationId;
-    const opId = existingId
-      ? await setParkingOperationSpace(existingId, spaceId).then(() => existingId)
-      : await createParkingOperation({
-          orderItemId: row.itemId,
-          vehicleId: row.vehicleId,
-          parkingSpaceId: spaceId,
-          ticketCode: row.orderNumber,
-        });
-
+    // La foto de la placa va PRIMERO: el servidor ya no permite estacionar sin
+    // evidencia (trigger parking_requires_evidence). Offline esto encola la
+    // media antes del cambio de estado, asi el sync la sube en orden.
     if (file) {
       await uploadOrderMedia({
         orderId: row.orderId,
@@ -247,6 +242,16 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
         description: 'Foto de la placa',
       });
     }
+
+    const existingId = row.operationId;
+    const opId = existingId
+      ? await setParkingOperationSpace(existingId, spaceId).then(() => existingId)
+      : await createParkingOperation({
+          orderItemId: row.itemId,
+          vehicleId: row.vehicleId,
+          parkingSpaceId: spaceId,
+          ticketCode: row.orderNumber,
+        });
 
     await setParkingOperationStatus(opId, 'PARKED');
 
@@ -474,6 +479,7 @@ function elapsed(entryAt: string | null): string {
         </label>
 
         <p v-if="modalError" class="banner banner--error" role="alert">{{ modalError }}</p>
+        <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
 
         <footer class="modal__foot">
           <UiButton variant="secondary" @click="closeReceive">Cancelar</UiButton>

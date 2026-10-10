@@ -489,6 +489,7 @@ const doneAssignments = computed(() =>
       confirm-label="Confirmar recepción"
       :accept-video="true"
       :required="false"
+      :server-error="error"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
     />
@@ -504,6 +505,7 @@ const doneAssignments = computed(() =>
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
       :staff="collectorOptions"
+      :server-error="error"
       @confirm="confirmDelivery"
       @cancel="delivering = null"
     />

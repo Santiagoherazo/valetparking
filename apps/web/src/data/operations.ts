@@ -611,7 +611,9 @@ export interface CreateVehicleInput {
 }
 
 export async function createVehicle(input: CreateVehicleInput): Promise<string> {
-  const plate = input.plate.toUpperCase().trim();
+  // Se quitan los separadores que la gente escribe (ABC-123, ABC 123, ABC.123):
+  // el esquema guarda la placa sin guion, y con el guion la validacion fallaba.
+  const plate = input.plate.toUpperCase().trim().replace(/[\s.-]/g, '');
   // El esquema exige ^[A-Z0-9]{3,10}$ (schema.sql). Validar aca en vez de dejar
   // que el error llegue como "check constraint violation" (o que una placa
   // invalida quede bloqueada en la cola offline al sincronizar).
@@ -656,7 +658,9 @@ export async function createVehicle(input: CreateVehicleInput): Promise<string> 
 }
 
 export async function findVehicleByPlate(plate: string): Promise<VehicleOption | null> {
-  const normalized = plate.toUpperCase().trim();
+  // Misma normalizacion que createVehicle: quitar separadores para que una
+  // placa escrita "ABC-123" encuentre la "ABC123" ya guardada.
+  const normalized = plate.toUpperCase().trim().replace(/[\s.-]/g, '');
   try {
     const { data, error } = await requireSupabase()
       .from('vehicles')

@@ -1373,6 +1373,7 @@ function assigneeName(orderId: string): string {
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
       :staff="collectorOptions"
+      :server-error="error"
       @confirm="confirmDelivery"
       @cancel="delivering = null"
     />

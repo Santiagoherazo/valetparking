@@ -17,6 +17,7 @@ const props = withDefaults(
     acceptVideo?: boolean;
     required?: boolean;
     confirmLabel?: string;
+    serverError?: string | null;
   }>(),
   {
     title: 'Capturar evidencia',
@@ -25,6 +26,7 @@ const props = withDefaults(
     acceptVideo: false,
     required: true,
     confirmLabel: 'Guardar',
+    serverError: null,
   },
 );
 
@@ -77,11 +79,19 @@ function confirm() {
   emit('confirm', { file: file.value, mediaType: mediaType.value, note: note.value.trim() });
 }
 
+/** Tocar fuera no puede borrar la evidencia ya capturada sin avisar. */
+function requestCancel() {
+  if ((file.value || note.value.trim()) && !window.confirm('¿Descartar la evidencia capturada?')) {
+    return;
+  }
+  emit('cancel');
+}
+
 onBeforeUnmount(revoke);
 </script>
 
 <template>
-  <div class="overlay" @click.self="emit('cancel')">
+  <div class="overlay" @click.self="requestCancel">
     <div class="card">
       <h3>{{ props.title }}</h3>
       <p v-if="props.subtitle" class="sub">{{ props.subtitle }}</p>
@@ -91,10 +101,12 @@ onBeforeUnmount(revoke);
         <input
           type="file"
           :accept="props.acceptVideo ? 'video/*' : 'image/*'"
+          capture="environment"
           @change="onFile"
         />
       </label>
       <p v-if="videoError" class="field__error" role="alert">{{ videoError }}</p>
+      <p v-if="props.serverError" class="field__error" role="alert">{{ props.serverError }}</p>
 
       <div v-if="preview" class="preview">
         <img v-if="mediaType === 'PHOTO'" :src="preview" alt="Vista previa" />
@@ -107,7 +119,7 @@ onBeforeUnmount(revoke);
       </label>
 
       <div class="actions">
-        <button type="button" class="btn ghost" @click="emit('cancel')">Cancelar</button>
+        <button type="button" class="btn ghost" @click="requestCancel">Cancelar</button>
         <button
           type="button"
           class="btn"

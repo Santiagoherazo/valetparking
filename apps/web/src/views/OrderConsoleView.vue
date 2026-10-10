@@ -144,9 +144,7 @@ async function submit(): Promise<void> {
 }
 
 const recentOrders = computed(() =>
-  [...dataset.value.orders]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 40),
+  [...dataset.value.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
 );
 
 const customerOf = (id: string) => dataset.value.users.find((u) => u.id === id);

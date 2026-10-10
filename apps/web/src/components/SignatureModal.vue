@@ -21,6 +21,7 @@ const props = withDefaults(
     meId?: string | null;
     meLabel?: string;
     receivers?: ReceiverOption[];
+    serverError?: string | null;
   }>(),
   {
     title: 'Recibir vehículo',
@@ -28,6 +29,7 @@ const props = withDefaults(
     meId: null,
     meLabel: 'Yo',
     receivers: () => [],
+    serverError: null,
   },
 );
 
@@ -49,6 +51,10 @@ function setupCanvas(): void {
   if (!el) return;
   const ratio = window.devicePixelRatio || 1;
   const rect = el.getBoundingClientRect();
+  // El resize (rotar el telefono) cambia el tamano del canvas y borra el
+  // trazo. Se conserva como imagen y se redibuja despues, en vez de dejar el
+  // canvas en blanco con `hasSignature` todavia en true (firma vacia).
+  const previous = hasSignature.value && el.width > 0 ? el.toDataURL('image/png') : null;
   el.width = Math.max(1, Math.round(rect.width * ratio));
   el.height = Math.max(1, Math.round(rect.height * ratio));
   const ctx = el.getContext('2d');
@@ -58,6 +64,11 @@ function setupCanvas(): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#111827';
+  if (previous) {
+    const img = new Image();
+    img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height);
+    img.src = previous;
+  }
 }
 
 function pos(event: PointerEvent): { x: number; y: number } {
@@ -131,22 +142,43 @@ function confirm(): void {
   formError.value = null;
 
   // JPEG a proposito: la firma son trazos sobre blanco y el PNG a resolucion de
-  // pantalla pesa varios cientos de KB sin verse mejor.
-  const signature =
-    hasSignature.value && canvas.value ? canvas.value.toDataURL('image/jpeg', 0.9) : null;
+  // pantalla pesa varios cientos de KB sin verse mejor. El canvas es
+  // transparente, asi que hay que pintar el blanco DEBAJO del trazo: si no,
+  // JPEG rellena la transparencia con negro.
+  let signature: string | null = null;
+  const el = canvas.value;
+  if (hasSignature.value && el) {
+    const ctx = el.getContext('2d');
+    if (ctx) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, el.width, el.height);
+      signature = el.toDataURL('image/jpeg', 0.9);
+      ctx.restore();
+    } else {
+      signature = el.toDataURL('image/jpeg', 0.9);
+    }
+  }
   emit('confirm', { signature, receivedBy: receiverId.value || props.meId || null });
+}
+
+/** Cancelar de verdad descarta la firma: pedir confirmacion evita perderla de un toque. */
+function requestCancel(): void {
+  if (hasSignature.value && !window.confirm('Hay una firma sin confirmar. ¿Descartarla?')) return;
+  emit('cancel');
 }
 </script>
 
 <template>
-  <div class="modal" @click.self="emit('cancel')">
+  <div class="modal" @click.self="requestCancel">
     <div class="modal__box">
       <header class="modal__head">
         <div>
           <h3>{{ title }}</h3>
           <p class="modal__sub">{{ subtitle }}</p>
         </div>
-        <button type="button" class="modal__x" @click="emit('cancel')">×</button>
+        <button type="button" class="modal__x" @click="requestCancel">×</button>
       </header>
 
       <canvas
@@ -166,6 +198,7 @@ function confirm(): void {
       <button v-if="receivers.length" type="button" class="others" @click="toggleOthers">
         Recibe otro
       </button>
+      <p v-if="props.serverError" class="banner banner--error" role="alert">{{ props.serverError }}</p>
       <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>
 
       <select
@@ -181,7 +214,7 @@ function confirm(): void {
       <slot />
 
       <footer class="modal__foot">
-        <button type="button" class="btn" @click="emit('cancel')">Cancelar</button>
+        <button type="button" class="btn" @click="requestCancel">Cancelar</button>
         <button type="button" class="btn btn--primary" @click="confirm">Confirmar recepción</button>
       </footer>
     </div>
