@@ -8,8 +8,9 @@
  * PWA tambien funciona en el APK de Capacitor y sin conexion tras la primera
  * lectura (el worker cachea el modelo en IndexedDB).
  *
- * Flujo: foto o video de la placa -> 2-4 muestras -> grayscale + reescala +
- * margen -> OCR -> normalizacion a formato colombiano (LLL-NNN o LLL-NNL).
+ * Flujo: foto o video de la placa -> reescala -> escala de grises + binarizado
+ * local (Sauvola) + margen -> OCR -> normalizacion a formato colombiano
+ * (LLL-NNN o LLL-NNL).
  */
 
 import { createWorker, OEM, PSM } from 'tesseract.js';
@@ -47,6 +48,8 @@ function getWorker(): Promise<Worker> {
       await worker.setParameters({
         tessedit_pageseg_mode: PSM.SPARSE_TEXT,
         user_defined_dpi: '300',
+        // Solo caracteres de placa: evita simbolos/puntuacion espuria.
+        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
       });
       return worker;
     });
@@ -91,59 +94,96 @@ export function normalizePlate(text: string): string | null {
   return [...candidates.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
-/** Reescala a un maximo razonable, grayscale y margen blanco (ayuda al OCR). */
-function prepareCanvas(source: HTMLImageElement | HTMLVideoElement): HTMLCanvasElement {
+/** Reescala, recorta al centro (opcional), binariza y agrega margen blanco. */
+function prepareCanvas(
+  source: HTMLImageElement | HTMLVideoElement,
+  opts: { cropToCenter?: boolean } = {},
+): HTMLCanvasElement {
   const srcW = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
   const srcH = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
   if (!srcW || !srcH) throw new Error('No se pudo leer la imagen.');
 
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+  // Recorte opcional al centro (segunda pasada de las fotos, solo cuando el
+  // encuadre completo no dio placa). Recorta al cuadro donde el usuario suele
+  // encuadrar la placa y descarta texto de fondo (lonas, avisos, "PARQUEADERO
+  // 24H") que Tesseract preferia leer en lugar de la placa. La primera pasada
+  // sin recorte cubre las fotos donde la placa llega casi a los bordes.
+  if (opts.cropToCenter) {
+    sx = Math.round(srcW * 0.08);
+    sw = Math.round(srcW * 0.84);
+    sy = Math.round(srcH * 0.16);
+    sh = Math.round(srcH * 0.68);
+  }
+
+  // Reescala para que el lado mayor quede cerca de 1000 px: agranda placas
+  // pequenas (mejora la altura de x) y reduce placas grandes.
   const maxSide = 1000;
-  const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
-  const w = Math.max(640, Math.round(srcW * scale));
-  const h = Math.max(480, Math.round(srcH * scale));
+  const scale = Math.min(3, Math.max(0.2, maxSide / Math.max(sw, sh)));
+  const w = Math.max(320, Math.round(sw * scale));
+  const h = Math.max(240, Math.round(sh * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Canvas no disponible.');
-  ctx.drawImage(source, 0, 0, w, h);
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, w, h);
 
-  // Grayscale por luminancia.
+  // Grayscale + integrales (para el umbral local de Sauvola).
   const img = ctx.getImageData(0, 0, w, h);
   const px = img.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const lum = 0.299 * (px[i] ?? 0) + 0.587 * (px[i + 1] ?? 0) + 0.114 * (px[i + 2] ?? 0);
-    px[i] = lum;
-    px[i + 1] = lum;
-    px[i + 2] = lum;
+  const cols = w + 1;
+  const integral = new Float64Array(cols * (h + 1));
+  const integralSq = new Float64Array(cols * (h + 1));
+  const gray = new Float64Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4;
+      const lum = Math.round(0.299 * (px[i] ?? 0) + 0.587 * (px[i + 1] ?? 0) + 0.114 * (px[i + 2] ?? 0));
+      gray[y * w + x] = lum;
+      const a = (y + 1) * cols + (x + 1);
+      const up = y * cols + (x + 1);
+      const left = (y + 1) * cols + x;
+      const diag = y * cols + x;
+      integral[a] = lum + integral[up]! + integral[left]! - integral[diag]!;
+      integralSq[a] = lum * lum + integralSq[up]! + integralSq[left]! - integralSq[diag]!;
+    }
+  }
+
+  // Binarizacion local (Sauvola): separa texto de fondo aunque la iluminacion
+  // varie y la placa no ocupe todo el encuadre. Un umbral global (Otsu) metia
+  // el fondo de la escena en negro y Tesseract no encontraba nada.
+  const radius = Math.max(8, Math.round(Math.min(w, h) / 22));
+  const k = 0.2;
+  const R = 128;
+  const windowSum = (ii: Float64Array, x0: number, y0: number, x1: number, y1: number): number =>
+    ii[(y1 + 1) * cols + (x1 + 1)]! - ii[y0 * cols + (x1 + 1)]! - ii[(y1 + 1) * cols + x0]! + ii[y0 * cols + x0]!;
+  for (let y = 0; y < h; y += 1) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(h - 1, y + radius);
+    for (let x = 0; x < w; x += 1) {
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const mean = windowSum(integral, x0, y0, x1, y1) / area;
+      const variance = windowSum(integralSq, x0, y0, x1, y1) / area - mean * mean;
+      const std = Math.sqrt(Math.max(0, variance));
+      const local = mean * (1 + k * (std / R - 1));
+      const bin = (gray[y * w + x] ?? 255) > local ? 255 : 0;
+      const i = (y * w + x) * 4;
+      px[i] = bin;
+      px[i + 1] = bin;
+      px[i + 2] = bin;
+    }
   }
   ctx.putImageData(img, 0, 0);
 
-  // Acentuar levemente el contraste (las placas leen mejor asi).
-  const stats = (() => {
-    const data = ctx.getImageData(0, 0, w, h).data;
-    let min = 255;
-    let max = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if ((data[i] ?? 255) < min) min = data[i] ?? 255;
-      if ((data[i] ?? 0) > max) max = data[i] ?? 0;
-    }
-    return { min, max };
-  })();
-  const span = Math.max(1, stats.max - stats.min);
-  ctx.drawImage(canvas, 0, 0);
-  const adj = ctx.getImageData(0, 0, w, h);
-  for (let i = 0; i < adj.data.length; i += 4) {
-    const v = (((adj.data[i] ?? 0) - stats.min) / span) * 255;
-    adj.data[i] = v;
-    adj.data[i + 1] = v;
-    adj.data[i + 2] = v;
-  }
-  ctx.putImageData(adj, 0, 0);
-
   // Margen blanco: Tesseract separa mejor el texto del borde del encuadre.
-  const pad = Math.round(w * 0.04);
+  const pad = Math.round(Math.max(w, h) * 0.05);
   const out = document.createElement('canvas');
   out.width = w + pad * 2;
   out.height = h + pad * 2;
@@ -207,7 +247,12 @@ async function recognizeCanvas(canvas: HTMLCanvasElement): Promise<PlateMatch | 
 /** Lee una placa desde una foto (File del input). */
 export async function readPlateFromPhoto(file: Blob): Promise<PlateMatch | null> {
   const img = await loadImageEl(file);
-  return recognizeCanvas(prepareCanvas(img));
+  // Primero el encuadre completo; si no hay placa creible se reintenta con el
+  // recorte central (donde el usuario suele encuadrar la placa), que ademas
+  // elimina textos de fondo que Tesseract preferia leer en lugar de la placa.
+  const full = await recognizeCanvas(prepareCanvas(img));
+  if (full) return full;
+  return recognizeCanvas(prepareCanvas(img, { cropToCenter: true }));
 }
 
 /**
@@ -220,6 +265,8 @@ export async function readPlateFromPhoto(file: Blob): Promise<PlateMatch | null>
  */
 export async function readPlateFromLiveFrame(video: HTMLVideoElement): Promise<PlateMatch | null> {
   if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return null;
+  // Sin recorte: en vivo el usuario encuadra la placa dentro de la guia y esta
+  // puede ocupar casi todo el fotograma; recortar cortaba el ultimo caracter.
   return recognizeCanvas(prepareCanvas(video));
 }
 
