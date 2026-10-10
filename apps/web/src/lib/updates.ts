@@ -70,9 +70,12 @@ export interface UpdateState {
   unsupported: boolean;
 }
 
-export async function checkForUpdate(platform: ReleasePlatform): Promise<UpdateState> {
+export async function checkForUpdate(
+  platform: ReleasePlatform,
+  currentVersion: string = APP_VERSION,
+): Promise<UpdateState> {
   const release = await fetchLatestRelease(platform);
-  const current = APP_VERSION;
+  const current = currentVersion;
   const available = release !== null && compareVersions(release.version, current) > 0;
   const unsupported =
     release?.minSupportedVersion != null &&
@@ -98,4 +101,23 @@ export function isAndroid(): boolean {
     return cap?.getPlatform?.() === 'android';
   }
   return /android/i.test(navigator.userAgent);
+}
+
+/**
+ * Version nativa real del APK instalado.
+ *
+ * En la app nativa `APP_VERSION` es la del JS remoto (el ultimo desplegado de
+ * la web), no la del APK instalado; por eso la comparacion de actualizaciones
+ * hay que hacerla contra `App.getInfo()` de Capacitor. Devuelve `null` si no
+ * corremos en nativo o si el plugin no esta disponible.
+ */
+export async function nativeAppVersion(): Promise<string | null> {
+  if (!isNativePlatform()) return null;
+  try {
+    const { App } = await import('@capacitor/app');
+    const info = await App.getInfo();
+    return info.version || null;
+  } catch {
+    return null;
+  }
 }

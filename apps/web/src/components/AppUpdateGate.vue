@@ -14,9 +14,9 @@ import { useRoute } from 'vue-router';
 import { isLiveMode } from '@/lib/supabase';
 import {
   checkForUpdate,
-  compareVersions,
   isAndroid,
   isNativePlatform,
+  nativeAppVersion,
   type ReleaseInfo,
   type UpdateState,
 } from '@/lib/updates';
@@ -49,12 +49,18 @@ function readDismissed(version: string): boolean {
 async function run(): Promise<void> {
   if (!isLiveMode) return;
   try {
+    // En la app nativa la version "actual" para Android es la del APK
+    // instalado (Capacitor), no la del JS remoto (APP_VERSION).
+    const currentNative = nativeApp ? await nativeAppVersion() : null;
+    const currentForAndroid = currentNative ?? APP_VERSION;
     const [web, androidRelease] = await Promise.all([
       // En la app nativa no aplica el canal web: el bundle viene embebido en
       // el APK y `reload()` no lo actualiza, asi que el modal (especialmente
       // el obligatorio) se repetiria sin salida.
       nativeApp ? Promise.resolve(null) : checkForUpdate('web'),
-      android || androidBrowser ? checkForUpdate('android') : Promise.resolve(null),
+      android || androidBrowser
+        ? checkForUpdate('android', currentForAndroid)
+        : Promise.resolve(null),
     ]);
     state.value = web;
     const release = androidRelease?.release ?? null;
@@ -62,7 +68,7 @@ async function run(): Promise<void> {
       if (androidBrowser) {
         apkRelease.value = release;
         installDismissed.value = readDismissed(release.version);
-      } else if (compareVersions(release.version, APP_VERSION) > 0) {
+      } else if (androidRelease?.available) {
         apkRelease.value = release;
       } else {
         apkRelease.value = null;

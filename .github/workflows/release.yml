@@ -94,18 +94,23 @@ jobs:
             node -e '
               const fs = require("fs");
               const d = JSON.parse(fs.readFileSync("apps/web/android/app/google-services.json", "utf8"));
-              const c = (d.client || []).find((x) => x.client_info);
-              const number = d.project_info?.project_number;
-              const pkg = c?.client_info?.android_client_info?.package_name;
+              const c = (d.client || []).find((x) => x.client_info && x.client_info.android_client_info);
+              const number = d.project_info && d.project_info.project_number;
+              const pkg = c && c.client_info.android_client_info.package_name;
               console.log("google-services.json: project_number=" + number + " paquete=" + pkg);
               if (number !== "326644537699") {
                 console.error("ERROR: google-services.json no pertenece al proyecto FCM valet-ca486 (sender 326644537699). Corrige el secreto GOOGLE_SERVICES_JSON o el APK se compila sin push funcional.");
                 process.exit(1);
               }
+              if (pkg !== "com.valetparking.app") {
+                console.error("ERROR: el paquete de google-services.json (" + pkg + ") no es com.valetparking.app; el APK quedaria sin push funcional.");
+                process.exit(1);
+              }
             '
             echo "google-services.json configurado."
           else
-            echo "GOOGLE_SERVICES_JSON no configurado; se compila sin push."
+            echo "ERROR: falta el secreto GOOGLE_SERVICES_JSON; el APK se compilaria sin notificaciones push." >&2
+            exit 1
           fi
       - name: Compilar web y sincronizar Capacitor
         env:
