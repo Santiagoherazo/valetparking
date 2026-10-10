@@ -30,7 +30,7 @@ const orders = computed(() =>
     .filter((o) => {
       const term = search.value.trim().toLowerCase();
       if (!term) return true;
-      const customer = dataset.value.users.find((u) => u.id === o.userId);
+      const customer = dataset.value.customers.find((c) => c.id === o.userId);
       const haystack = [
         o.orderNumber,
         customer ? `${customer.name} ${customer.lastName}` : '',
@@ -48,7 +48,7 @@ const visible = computed(() =>
   orders.value.slice(currentPage.value * PAGE_SIZE, (currentPage.value + 1) * PAGE_SIZE),
 );
 
-const customerOf = (userId: string) => dataset.value.users.find((u) => u.id === userId);
+const customerOf = (userId: string) => dataset.value.customers.find((c) => c.id === userId);
 const branchOf = (branch: string) => dataset.value.branches.find((b) => b.id === branch);
 
 function exportCsv(): void {

@@ -22,12 +22,12 @@ import type {
 import { describeError, requireSupabase } from '@/lib/supabase';
 import { compressImage, mediaProblem } from '@/lib/media';
 import {
-  addLocalUser,
+  addLocalCustomer,
   addLocalVehicle,
   blobPut,
   enqueue,
   isNetworkFailure,
-  listLocalUsers,
+  listLocalCustomers,
   listLocalVehicles,
   markOffline,
   markOnline,
@@ -111,8 +111,8 @@ async function queueMedia(
 
 /** PostgREST puede devolver una relacion como objeto o como arreglo. */
 function roleCode(value: unknown): string {
-  if (Array.isArray(value)) return ((value[0] as { code?: string } | undefined)?.code) ?? 'CUSTOMER';
-  return (value as { code?: string } | null)?.code ?? 'CUSTOMER';
+  if (Array.isArray(value)) return ((value[0] as { code?: string } | undefined)?.code) ?? '';
+  return (value as { code?: string } | null)?.code ?? '';
 }
 
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
@@ -220,7 +220,7 @@ export async function listVehiclesForUser(userId: string): Promise<VehicleOption
     const { data, error } = await requireSupabase()
       .from('vehicles')
       .select('id, plate, brand, model')
-      .eq('user_id', userId)
+      .eq('customer_id', userId)
       .eq('status', 'ACTIVE');
     if (error) throw new Error(describeError(error));
     markOnline();
@@ -241,7 +241,7 @@ export async function listVehiclesForUser(userId: string): Promise<VehicleOption
         label: `${v.plate}${v.brand ? ` · ${v.brand}` : ''}${v.model ? ` ${v.model}` : ''}`,
       }));
     const locals = (await listLocalVehicles())
-      .filter((v) => v.user_id === userId && v.status === 'ACTIVE')
+      .filter((v) => v.customer_id === userId && v.status === 'ACTIVE')
       .map((v) => ({
         id: v.id,
         plate: v.plate,
@@ -286,12 +286,9 @@ export interface CustomerOption {
 export async function findCustomerByPhone(phone: string): Promise<CustomerOption | null> {
   const trimmed = phone.trim();
   try {
-    const roleId = await getRoleIdByCode('CUSTOMER');
-    if (!roleId) return null;
     const { data, error } = await requireSupabase()
-      .from('users')
+      .from('customers')
       .select('id, name, last_name, phone, document_number, email')
-      .eq('role_id', roleId)
       .eq('phone', trimmed)
       .maybeSingle();
     if (error) throw new Error(describeError(error));
@@ -309,8 +306,8 @@ export async function findCustomerByPhone(phone: string): Promise<CustomerOption
     if (!isNetworkFailure(error)) throw error;
     markOffline();
     const ds = await liveDataset();
-    const known = (ds.users ?? [])
-      .filter((u) => u.role === 'CUSTOMER' && u.phone === trimmed)
+    const known = (ds.customers ?? [])
+      .filter((c) => c.phone === trimmed)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     if (known) {
       return {
@@ -323,7 +320,7 @@ export async function findCustomerByPhone(phone: string): Promise<CustomerOption
       };
     }
     // Un cliente creado en este mismo corte de red aparece en el espejo local.
-    const local = (await listLocalUsers()).find((u) => u.phone === trimmed);
+    const local = (await listLocalCustomers()).find((u) => u.phone === trimmed);
     if (local) {
       return {
         id: local.id,
@@ -348,16 +345,12 @@ export interface CreateCustomerInput {
 }
 
 export async function createCustomer(input: CreateCustomerInput): Promise<CustomerOption> {
-  const roleId = await getRoleIdByCode('CUSTOMER');
-  if (!roleId) throw new Error('No existe el rol CUSTOMER.');
   const phone = input.phone.trim();
 
   try {
     const result = await requireSupabase()
-      .from('users')
+      .from('customers')
       .insert({
-        role_id: roleId,
-        auth_user_id: null,
         branch_id: input.branchId ?? null,
         name: input.name.trim(),
         last_name: (input.lastName ?? '').trim(),
@@ -396,8 +389,6 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
     const id = clientId();
     const row: Record<string, unknown> = {
       id,
-      role_id: roleId,
-      auth_user_id: null,
       branch_id: input.branchId ?? null,
       name: input.name.trim(),
       last_name: (input.lastName ?? '').trim(),
@@ -407,9 +398,8 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
       phone,
       status: 'ACTIVE',
     };
-    await addLocalUser({
+    await addLocalCustomer({
       id,
-      role_id: roleId,
       branch_id: input.branchId ?? null,
       name: input.name.trim(),
       last_name: (input.lastName ?? '').trim(),
@@ -419,7 +409,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
       document_number: row.document_number as string | null,
       status: 'ACTIVE',
     });
-    await queueCreate('users', row);
+    await queueCreate('customers', row);
     return {
       id,
       name: input.name.trim(),
@@ -621,7 +611,7 @@ export async function createVehicle(input: CreateVehicleInput): Promise<string> 
     throw new Error('Placa inválida: usa solo letras y números, entre 3 y 10 caracteres.');
   }
   const payload: Record<string, unknown> = {
-    user_id: input.userId,
+    customer_id: input.userId,
     plate,
     brand: input.brand ?? null,
     model: input.model ?? null,
@@ -644,7 +634,7 @@ export async function createVehicle(input: CreateVehicleInput): Promise<string> 
     const id = await queueCreate('vehicles', payload);
     await addLocalVehicle({
       id,
-      user_id: input.userId,
+      customer_id: input.userId,
       plate: payload.plate as string,
       brand: (payload.brand as string | null) ?? null,
       model: (payload.model as string | null) ?? null,
@@ -747,7 +737,7 @@ async function createOrderRemote(input: CreateOrderInput): Promise<CreatedOrder>
     .insert({
       order_number: orderNumber,
       branch_id: input.branchId,
-      user_id: input.userId,
+      customer_id: input.userId,
       vehicle_id: input.vehicleId,
       station_id: input.stationId ?? null,
       destination_station_id: input.destinationStationId ?? null,
@@ -800,7 +790,7 @@ async function createOrderLocal(input: CreateOrderInput): Promise<CreatedOrder> 
   const orderPayload: Record<string, unknown> = {
     order_number: number.number,
     branch_id: input.branchId,
-    user_id: input.userId,
+    customer_id: input.userId,
     vehicle_id: input.vehicleId,
     station_id: input.stationId ?? null,
     destination_station_id: input.destinationStationId ?? null,

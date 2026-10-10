@@ -19,6 +19,52 @@ export const isSupabaseConfigured = url.length > 0 && anonKey.length > 0;
 
 export const isLiveMode = isSupabaseConfigured && !forcedDemo;
 
+/**
+ * Corte de seguridad para peticiones REST/Auth que se quedan colgadas.
+ *
+ * Es mayor que el `statement_timeout` del servidor (20s en `dataset_load`):
+ * asi una consulta legitima larga devuelve su propio error de Postgres en vez
+ * de morir por timeout del cliente. Las subidas a Storage quedan fuera: un
+ * video puede tardar minutos y cortarlo a los 25s romperia la evidencia.
+ */
+const REQUEST_TIMEOUT_MS = 25_000;
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return typeof value === 'object' && value !== null && 'aborted' in value;
+}
+
+/** Combina la senal del que llama con la del timeout, sin perder ninguna. */
+function mergeSignals(a: AbortSignal | null | undefined, b: AbortSignal): AbortSignal {
+  if (!a) return b;
+  const anyFn = (
+    AbortSignal as unknown as { any?: (signals: AbortSignal[]) => AbortSignal }
+  ).any;
+  if (typeof anyFn === 'function') return anyFn([a, b]);
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  a.addEventListener('abort', onAbort, { once: true });
+  b.addEventListener('abort', onAbort, { once: true });
+  return controller.signal;
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+/** `fetch` con timeout para REST/Auth; sin corte para las subidas a Storage. */
+function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  // Storage: videos grandes. La subida ya reintenta ante fallos transitorios.
+  if (requestUrl(input).includes('/storage/v1/')) return fetch(input, init);
+
+  const controller = new AbortController();
+  const reason = new DOMException('La petición tardó demasiado', 'TimeoutError');
+  const timer = setTimeout(() => controller.abort(reason), REQUEST_TIMEOUT_MS);
+  const signal = mergeSignals(isAbortSignal(init?.signal) ? init.signal : undefined, controller.signal);
+  return fetch(input, { ...init, signal }).finally(() => clearTimeout(timer));
+}
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(url, anonKey, {
       auth: {
@@ -26,6 +72,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },
+      global: { fetch: timedFetch },
     })
   : null;
 
@@ -66,6 +113,10 @@ export function describeError(error: unknown): string {
   const mapped = e.code ? AUTH_MESSAGES[e.code] : undefined;
   if (mapped) return mapped;
   const message = e.message ?? '';
+  const name = (error as { name?: string }).name ?? '';
+  if (name === 'TimeoutError' || name === 'AbortError' || /aborted|timed out/i.test(message)) {
+    return 'La conexión tardó demasiado o se perdió. Revisa tu red e inténtalo de nuevo.';
+  }
   if (e.status === 429 || /rate limit/i.test(message)) {
     return 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.';
   }

@@ -446,12 +446,12 @@ export const COMPUTE: Record<string, KpiFn> = {
   },
 
   /* --------------------- F. Clientes y vehiculos (15) -------------------- */
-  // C01: COUNT(users CLIENT) con created_at en el periodo
+  // C01: COUNT(customers) con created_at en el periodo
   C01: (ctx) =>
     count(
       countWhere(
-        ctx.dataset.users,
-        (u) => u.role === 'CUSTOMER' && u.createdAt >= ctx.range.from && u.createdAt < ctx.range.to,
+        ctx.dataset.customers,
+        (c) => c.createdAt >= ctx.range.from && c.createdAt < ctx.range.to,
       ),
     ),
   // C02: Clientes con al menos 1 orden en 30 dias
@@ -550,7 +550,7 @@ export const COMPUTE: Record<string, KpiFn> = {
   // C13: Registrados sin ninguna orden (%)
   C13: (ctx) => {
     const withOrders = new Set(ctx.orders.map((o) => o.userId));
-    const clients = ctx.dataset.users.filter((u) => u.role === 'CUSTOMER');
+    const clients = ctx.dataset.customers;
     return percent(pct(clients.length - withOrders.size, clients.length));
   },
   // C14: Nuevo / ocasional / frecuente / VIP

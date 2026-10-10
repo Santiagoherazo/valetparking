@@ -44,7 +44,7 @@ let live = 0;
 
 function empty(): DemoDataset {
   return {
-    roles: [], branches: [], users: [], vehicles: [], services: [], serviceRates: [],
+    roles: [], branches: [], users: [], customers: [], vehicles: [], services: [], serviceRates: [],
     coupons: [], spaces: [], orders: [], orderStatusHistory: [], payments: [],
     parkingOperations: [], assignments: [], inspections: [], damageClaims: [],
     ratings: [], shifts: [],

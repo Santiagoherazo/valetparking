@@ -24,6 +24,7 @@ function emptyDataset(): DemoDataset {
     roles: [],
     branches: [],
     users: [],
+    customers: [],
     vehicles: [],
     services: [],
     serviceRates: [],

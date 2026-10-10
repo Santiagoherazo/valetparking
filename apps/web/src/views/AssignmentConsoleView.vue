@@ -12,6 +12,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -72,6 +73,18 @@ const assignableItems = computed(() => {
   }
   return rows;
 });
+
+const assignableOptions = computed(() =>
+  assignableItems.value.map((it) => ({ value: it.itemId, label: it.label })),
+);
+
+const staffOptions = computed(() =>
+  staff.value.map((s) => ({
+    value: s.id,
+    label: `${s.name} ${s.lastName ?? ''}`.trim(),
+    hint: s.role,
+  })),
+);
 
 const assignments = computed(() =>
   [...dataset.value.assignments].sort((a, b) => (b.assignedAt ?? '').localeCompare(a.assignedAt ?? '')).slice(0, 60),
@@ -188,21 +201,21 @@ async function advance(id: string, current: AssignmentStatus): Promise<void> {
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderItemId') }">
             <span class="field__label">Item de orden</span>
-            <select v-model="form.orderItemId" class="input" required>
-              <option value="" disabled>Selecciona item</option>
-              <option v-for="it in assignableItems" :key="it.itemId" :value="it.itemId">
-                {{ it.label }}
-              </option>
-            </select>
+            <SearchSelect
+              v-model="form.orderItemId"
+              :options="assignableOptions"
+              placeholder="Buscar orden…"
+              aria-label="Item de orden"
+            />
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('staffId') }">
             <span class="field__label">Empleado</span>
-            <select v-model="form.staffId" class="input" required>
-              <option value="" disabled>Selecciona empleado</option>
-              <option v-for="s in staff" :key="s.id" :value="s.id">
-                {{ s.name }} {{ s.lastName }} · {{ s.role }}
-              </option>
-            </select>
+            <SearchSelect
+              v-model="form.staffId"
+              :options="staffOptions"
+              placeholder="Buscar empleado…"
+              aria-label="Empleado"
+            />
           </label>
           <label class="field">
             <span class="field__label">Rol de la asignación</span>

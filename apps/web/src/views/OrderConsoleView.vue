@@ -14,6 +14,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
@@ -53,8 +54,8 @@ if (!form.branchId) {
 }
 
 const clients = computed(() =>
-  dataset.value.users
-    .filter((u) => u.role === 'CUSTOMER' && u.status === 'ACTIVE')
+  dataset.value.customers
+    .filter((c) => c.status === 'ACTIVE')
     .sort((a, b) => `${a.name} ${a.lastName}`.localeCompare(`${b.name} ${b.lastName}`)),
 );
 
@@ -63,6 +64,22 @@ const clientVehicles = computed(() =>
 );
 
 const activeServices = computed(() => dataset.value.services.filter((s) => s.isActive));
+
+const clientOptions = computed(() =>
+  clients.value.map((c) => ({
+    value: c.id,
+    label: `${c.name} ${c.lastName ?? ''}`.trim(),
+    hint: c.phone ?? undefined,
+  })),
+);
+
+const vehicleOptions = computed(() =>
+  clientVehicles.value.map((v) => ({
+    value: v.id,
+    label: v.plate,
+    hint: `${v.brand ?? ''} ${v.model ?? ''}`.trim() || undefined,
+  })),
+);
 
 const itemsTotal = computed(() =>
   form.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0),
@@ -147,7 +164,7 @@ const recentOrders = computed(() =>
   [...dataset.value.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
 );
 
-const customerOf = (id: string) => dataset.value.users.find((u) => u.id === id);
+const customerOf = (id: string) => dataset.value.customers.find((c) => c.id === id);
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
 
 function approvedPaid(orderId: string): number {
@@ -257,24 +274,24 @@ async function cancelOrder(id: string): Promise<void> {
 
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Cliente</span>
-              <select v-model="form.userId" class="input" required @change="form.vehicleId = ''">
-                <option value="" disabled>Selecciona cliente</option>
-                <option v-for="c in clients" :key="c.id" :value="c.id">
-                  {{ c.name }} {{ c.lastName }}
-                </option>
-              </select>
+              <SearchSelect
+                v-model="form.userId"
+                :options="clientOptions"
+                placeholder="Buscar cliente…"
+                aria-label="Cliente"
+                @change="form.vehicleId = ''"
+              />
             </label>
 
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('vehicleId') }">
               <span class="field__label">Vehículo</span>
-              <select v-model="form.vehicleId" class="input" required :disabled="!form.userId">
-                <option value="" disabled>
-                  {{ form.userId ? 'Selecciona vehículo' : 'Elige un cliente' }}
-                </option>
-                <option v-for="v in clientVehicles" :key="v.id" :value="v.id">
-                  {{ v.plate }} · {{ v.brand }} {{ v.model }}
-                </option>
-              </select>
+              <SearchSelect
+                v-model="form.vehicleId"
+                :options="vehicleOptions"
+                :disabled="!form.userId"
+                :placeholder="form.userId ? 'Buscar vehículo…' : 'Elige un cliente'"
+                aria-label="Vehículo"
+              />
             </label>
 
             <label class="field">

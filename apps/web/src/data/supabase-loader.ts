@@ -33,6 +33,7 @@ import type {
   DemoAssignment,
   DemoBranch,
   DemoCoupon,
+  DemoCustomer,
   DemoDataset,
   DemoInspection,
   DemoInspectionPhoto,
@@ -112,6 +113,19 @@ interface RawUser {
   created_at: string;
   last_login_at: string | null;
   roles: { code: RoleCode } | null;
+}
+
+interface RawCustomer {
+  id: string;
+  branch_id: string | null;
+  name: string;
+  last_name: string;
+  email: string | null;
+  phone: string | null;
+  document_type: DocumentType | null;
+  document_number: string | null;
+  status: UserStatus;
+  created_at: string;
 }
 
 interface RawVehicle {
@@ -332,6 +346,7 @@ interface DatasetLoadPayload {
   roles?: RawRole[];
   branches?: RawBranch[];
   users?: RawUser[];
+  customers?: RawCustomer[];
   vehicles?: RawVehicle[];
   services?: RawService[];
   serviceRates?: RawServiceRate[];
@@ -365,6 +380,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
   const roles = payload.roles ?? [];
   const branches = payload.branches ?? [];
   const users = payload.users ?? [];
+  const customers = payload.customers ?? [];
   const vehicles = payload.vehicles ?? [];
   const services = payload.services ?? [];
   const serviceRates = payload.serviceRates ?? [];
@@ -395,7 +411,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
 
   const mappedUsers: DemoUser[] = users.map((u) => ({
     id: u.id,
-    role: u.roles?.code ?? 'CUSTOMER',
+    role: u.roles?.code ?? 'VALET',
     branchId: u.branch_id,
     name: u.name,
     lastName: u.last_name,
@@ -406,6 +422,19 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     status: u.status,
     createdAt: u.created_at,
     lastLoginAt: u.last_login_at,
+  }));
+
+  const mappedCustomers: DemoCustomer[] = customers.map((c) => ({
+    id: c.id,
+    branchId: c.branch_id,
+    name: c.name,
+    lastName: c.last_name,
+    email: c.email ?? '',
+    phone: c.phone ?? '',
+    documentType: c.document_type,
+    documentNumber: c.document_number,
+    status: c.status,
+    createdAt: c.created_at,
   }));
 
   const mappedVehicles: DemoVehicle[] = vehicles.map((v) => ({
@@ -598,6 +627,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     roles: mappedRoles,
     branches: mappedBranches,
     users: mappedUsers,
+    customers: mappedCustomers,
     vehicles: mappedVehicles,
     services: mappedServices,
     serviceRates: mappedServiceRates,

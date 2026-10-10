@@ -47,17 +47,17 @@ async function loadIdMap(): Promise<IdMap> {
 function rewriteRefs(table: string, payload: Record<string, unknown>, idMap: IdMap): void {
   if (Object.keys(idMap).length === 0) return;
   const vehicleRef = table === 'orders' || table === 'vehicle_inspections' || table === 'parking_operations';
-  const userRef = table === 'orders' || table === 'vehicles';
+  const customerRef = table === 'orders' || table === 'vehicles';
   if (vehicleRef) {
     const vehicleId = payload.vehicle_id;
     if (typeof vehicleId === 'string' && idMap[vehicleId]) {
       payload.vehicle_id = idMap[vehicleId];
     }
   }
-  if (userRef) {
-    const userId = payload.user_id;
-    if (typeof userId === 'string' && idMap[userId]) {
-      payload.user_id = idMap[userId];
+  if (customerRef) {
+    const customerId = payload.customer_id;
+    if (typeof customerId === 'string' && idMap[customerId]) {
+      payload.customer_id = idMap[customerId];
     }
   }
 }
@@ -149,11 +149,11 @@ async function applyCreate(op: PendingOp): Promise<void> {
           return await rememberMapped(op, (existing as { id: string }).id);
         }
       }
-      if (op.table === 'users') {
+      if (op.table === 'customers') {
         // El mismo cliente nuevo se creo desde otro dispositivo: usar el real.
         const phone = String((payload as { phone?: unknown }).phone ?? '');
         const { data: existing, error: fetchError } = await client
-          .from('users')
+          .from('customers')
           .select('id')
           .eq('phone', phone)
           .maybeSingle();
@@ -328,7 +328,7 @@ export async function flushQueue(): Promise<void> {
         await applyOp(op);
         await removeOp(op.id);
         // La fila del espejo local dejo de ser necesaria: ya existe remota.
-        if (op.kind === 'CREATE' && (op.table === 'users' || op.table === 'vehicles')) {
+        if (op.kind === 'CREATE' && (op.table === 'customers' || op.table === 'vehicles')) {
           await removeLocalRow(op.table, op.id);
         }
         moved = true;

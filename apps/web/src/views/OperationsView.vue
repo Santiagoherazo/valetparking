@@ -126,8 +126,8 @@ const openOrders = computed(() =>
 );
 
 const customerName = (userId: string): string => {
-  const user = dataset.value.users.find((u) => u.id === userId);
-  return user ? `${user.name} ${user.lastName}` : '—';
+  const customer = dataset.value.customers.find((c) => c.id === userId);
+  return customer ? `${customer.name} ${customer.lastName}` : '—';
 };
 </script>
 

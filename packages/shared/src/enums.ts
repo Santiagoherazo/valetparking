@@ -8,7 +8,7 @@
  * documento ("unificar todo en ingles, snake_case y plural").
  */
 
-export const ROLE_CODES = ['ADMIN', 'VALET', 'BANCO', 'KEY', 'CUSTOMER'] as const;
+export const ROLE_CODES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
 export type RoleCode = (typeof ROLE_CODES)[number];
 
 /** Roles que representan personal operativo (no clientes ni administradores). */

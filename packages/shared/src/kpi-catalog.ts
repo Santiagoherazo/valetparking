@@ -206,7 +206,7 @@ export const STAFF_KPIS: readonly KpiDefinition[] = [
 /* -------------------------- F. Clientes y vehículos ----------------------- */
 
 export const CUSTOMER_KPIS: readonly KpiDefinition[] = [
-  kpi('C01', F, 'Clientes nuevos', 'COUNT(users CLIENT) con created_at en el período', ['users'], 'DIARIO', true),
+  kpi('C01', F, 'Clientes nuevos', 'COUNT(customers) con created_at en el período', ['customers'], 'DIARIO', true),
   kpi('C02', F, 'Clientes activos', 'Clientes con al menos 1 orden en 30 días', ['orders'], 'MENSUAL'),
   kpi('C03', F, 'Clientes recurrentes', 'Clientes con 2 o más órdenes / clientes con alguna orden (%)', ['orders'], 'MENSUAL'),
   kpi('C04', F, 'Frecuencia de uso', 'Órdenes por cliente activo', ['orders'], 'MENSUAL'),
@@ -218,7 +218,7 @@ export const CUSTOMER_KPIS: readonly KpiDefinition[] = [
   kpi('C10', F, 'Vehículos por cliente', 'COUNT(vehicles) / clientes', ['vehicles'], 'MENSUAL'),
   kpi('C11', F, 'Distribución por tipo de vehículo', 'COUNT GROUP BY vehicle_type', ['vehicles'], 'MENSUAL'),
   kpi('C12', F, 'Marcas y modelos frecuentes', 'COUNT GROUP BY brand, model', ['vehicles'], 'MENSUAL'),
-  kpi('C13', F, 'Clientes sin órdenes', 'Registrados sin ninguna orden (%)', ['users', 'orders'], 'MENSUAL'),
+  kpi('C13', F, 'Clientes sin órdenes', 'Registrados sin ninguna orden (%)', ['customers', 'orders'], 'MENSUAL'),
   kpi('C14', F, 'Clientes por segmento', 'Nuevo / ocasional / frecuente / VIP según gasto y frecuencia', ['orders'], 'MENSUAL'),
   kpi('C15', F, 'Antigüedad de la flota', 'AVG(year actual - vehicles.year)', ['vehicles'], 'TRIMESTRAL'),
 ];

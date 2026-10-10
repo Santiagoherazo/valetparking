@@ -16,6 +16,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -73,6 +74,14 @@ const tab = ref<Tab>('users');
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
 
 const users = computed(() => dataset.value.users);
+
+const userOptions = computed(() =>
+  users.value.map((u) => ({
+    value: u.id,
+    label: u.email,
+    hint: `${u.name} ${u.lastName ?? ''}`.trim() || u.role,
+  })),
+);
 const branches = computed(() => dataset.value.branches);
 
 function branchName(id: string | null): string {
@@ -666,12 +675,12 @@ onMounted(async () => {
           <form novalidate class="form form-grid" @submit.prevent="changePassword">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Usuario</span>
-              <select v-model="pwdForm.userId" class="input" required>
-                <option value="" disabled>Seleccione...</option>
-                <option v-for="u in users" :key="u.id" :value="u.id">
-                  {{ u.email }} · {{ u.role }}
-                </option>
-              </select>
+              <SearchSelect
+                v-model="pwdForm.userId"
+                :options="userOptions"
+                placeholder="Buscar por correo…"
+                aria-label="Usuario"
+              />
             </label>
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('password') }">
               <span class="field__label">Nueva contraseña</span>
@@ -711,11 +720,12 @@ onMounted(async () => {
                     <template v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)">
                       <div class="assign">
                         <select
-                          v-model="links[u.id]"
+                          :value="links[u.id] ?? []"
                           class="input"
                           multiple
                           size="3"
                           :aria-label="`Estaciones asignadas a ${u.name} ${u.lastName}`"
+                          @change="links[u.id] = Array.from(($event.target as HTMLSelectElement).selectedOptions, (o) => o.value)"
                         >
                           <option v-for="p in stations" :key="p.id" :value="p.id">{{ p.name }}</option>
                         </select>

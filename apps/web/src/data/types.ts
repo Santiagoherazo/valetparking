@@ -53,6 +53,24 @@ export interface DemoUser {
   lastLoginAt: string | null;
 }
 
+/**
+ * Cliente del negocio, separado de `users` (que ahora es solo personal con
+ * acceso). Las ordenes, vehiculos y calificaciones siguen apuntando a su
+ * `userId`, que en la base es el `customer_id`.
+ */
+export interface DemoCustomer {
+  id: string;
+  branchId: string | null;
+  name: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  documentType: DocumentType | null;
+  documentNumber: string | null;
+  status: UserStatus;
+  createdAt: string;
+}
+
 export interface DemoVehicle {
   id: string;
   userId: string;
@@ -256,6 +274,7 @@ export interface DemoDataset {
   roles: DemoRole[];
   branches: DemoBranch[];
   users: DemoUser[];
+  customers: DemoCustomer[];
   vehicles: DemoVehicle[];
   services: DemoService[];
   serviceRates: DemoServiceRate[];

@@ -31,7 +31,7 @@ const registrado = ref(Boolean(storedPushToken()));
 const eligible = computed(
   () =>
     auth.requiresAuth &&
-    auth.role !== 'CUSTOMER' &&
+    auth.role !== null &&
     isPushConfigured() &&
     notificationsSupported(),
 );

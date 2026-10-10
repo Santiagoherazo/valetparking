@@ -13,13 +13,12 @@
 
 import { kvGet, kvSet } from '@/lib/offline/db';
 
-const LOCAL_USERS_KEY = 'local.users';
+const LOCAL_CUSTOMERS_KEY = 'local.customers';
 const LOCAL_VEHICLES_KEY = 'local.vehicles';
 const ROLES_KEY = 'roles.cache';
 
-export interface LocalUserRow {
+export interface LocalCustomerRow {
   id: string;
-  role_id: string;
   branch_id: string | null;
   name: string;
   last_name: string;
@@ -32,7 +31,7 @@ export interface LocalUserRow {
 
 export interface LocalVehicleRow {
   id: string;
-  user_id: string;
+  customer_id: string;
   plate: string;
   brand: string | null;
   model: string | null;
@@ -50,17 +49,17 @@ async function writeRows<T>(key: string, rows: T[]): Promise<void> {
   await kvSet(key, rows);
 }
 
-export async function listLocalUsers(): Promise<LocalUserRow[]> {
-  return readRows<LocalUserRow>(LOCAL_USERS_KEY);
+export async function listLocalCustomers(): Promise<LocalCustomerRow[]> {
+  return readRows<LocalCustomerRow>(LOCAL_CUSTOMERS_KEY);
 }
 
 export async function listLocalVehicles(): Promise<LocalVehicleRow[]> {
   return readRows<LocalVehicleRow>(LOCAL_VEHICLES_KEY);
 }
 
-export async function addLocalUser(row: LocalUserRow): Promise<void> {
-  const rows = await listLocalUsers();
-  await writeRows(LOCAL_USERS_KEY, [...rows, row]);
+export async function addLocalCustomer(row: LocalCustomerRow): Promise<void> {
+  const rows = await listLocalCustomers();
+  await writeRows(LOCAL_CUSTOMERS_KEY, [...rows, row]);
 }
 
 export async function addLocalVehicle(row: LocalVehicleRow): Promise<void> {
@@ -68,8 +67,11 @@ export async function addLocalVehicle(row: LocalVehicleRow): Promise<void> {
   await writeRows(LOCAL_VEHICLES_KEY, [...rows, row]);
 }
 
-export async function removeLocalRow(table: 'users' | 'vehicles', id: string): Promise<void> {
-  const key = table === 'vehicles' ? LOCAL_VEHICLES_KEY : LOCAL_USERS_KEY;
+export async function removeLocalRow(
+  table: 'customers' | 'vehicles',
+  id: string,
+): Promise<void> {
+  const key = table === 'vehicles' ? LOCAL_VEHICLES_KEY : LOCAL_CUSTOMERS_KEY;
   const rows = await readRows<{ id: string }>(key);
   await writeRows(key, rows.filter((r) => r.id !== id));
 }

@@ -24,6 +24,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import {
@@ -132,6 +133,23 @@ const retiro = reactive({
   conductorId: '',
 });
 
+/**
+ * Destino/conductor por defecto del retiro en esta sesion: el sector de la
+ * estacion asignada y el unico restaurante de la sede si solo hay uno. Se usa
+ * tanto al montar como al reiniciar tras cada retiro, para que el conductor
+ * del retiro anterior no se arrastre al siguiente en silencio.
+ */
+function defaultRetiro(): { destinationStationId: string; sectorId: string } {
+  const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
+  return {
+    destinationStationId: single?.id ?? '',
+    sectorId: assignedStation.value?.defaultSectorId ?? '',
+  };
+}
+
+/** Cambio de fase visible: recibe, pide retiro, entrega o revisa novedades. */
+const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades'>('recibir');
+
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
 /** Destino: los restaurantes de la sede, que es a donde va el cliente. */
@@ -141,6 +159,22 @@ const restaurants = computed(() =>
 
 /** Conductores disponibles: los valets de la sede traen el vehiculo de vuelta. */
 const conductorOptions = computed(() => staff.value.filter((s) => s.role === 'VALET'));
+
+const conductorSelectOptions = computed(() =>
+  conductorOptions.value.map((c) => ({
+    value: c.id,
+    label: `${c.name} ${c.lastName ?? ''}`.trim(),
+    hint: c.role,
+  })),
+);
+
+const staffSelectOptions = computed(() =>
+  staff.value.map((s) => ({
+    value: s.id,
+    label: `${s.name} ${s.lastName ?? ''}`.trim(),
+    hint: s.role,
+  })),
+);
 
 /* ------------------------------ Objetos de valor --------------------------- */
 
@@ -234,10 +268,7 @@ onMounted(async () => {
     // El sector viene puesto por el banco (su estacion trae uno por defecto);
     // el restaurante no: es el que el cliente esta visitando. Solo se
     // preselecciona si no hay mas remedio (un unico restaurante en la sede).
-    retiro.sectorId = assignedStation.value?.defaultSectorId ?? '';
-    const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
-    retiro.destinationStationId = single?.id ?? '';
-
+    Object.assign(retiro, defaultRetiro());
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
   } catch (cause) {
@@ -486,8 +517,8 @@ function plateOf(orderId: string): string {
 
 function clientOf(orderId: string): string {
   const order = dataset.value.orders.find((o) => o.id === orderId);
-  const user = dataset.value.users.find((u) => u.id === order?.userId);
-  return user ? `${user.name} ${user.lastName}`.trim() : '—';
+  const customer = dataset.value.customers.find((c) => c.id === order?.userId);
+  return customer ? `${customer.name} ${customer.lastName}`.trim() : '—';
 }
 
 function printReceipt(): void {
@@ -590,6 +621,9 @@ async function requestExit(row: ExitRow): Promise<void> {
     }
   }, `Retiro solicitado · ${row.plate}`);
 
+  // No dejar el conductor (ni el destino) pegados al siguiente retiro.
+  if (ok) Object.assign(retiro, defaultRetiro());
+
   return ok;
 }
 
@@ -652,6 +686,7 @@ async function delegate(row: DeliveryTarget): Promise<void> {
   }
   await run(() => setOrderDeliveryAssignment(row.orderId, userId), `Entrega delegada · ${row.plate}`);
   if (!error.value) {
+    delete delegatee[row.opId];
     void notifyPush({
       userIds: [userId],
       title: 'Entrega delegada',
@@ -733,12 +768,63 @@ function assigneeName(orderId: string): string {
       </template>
     </Card>
 
+    <div class="tabs" role="tablist" aria-label="Fases del turno del banco">
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'recibir' }"
+        :aria-selected="tab === 'recibir'"
+        @click="tab = 'recibir'"
+      >
+        <Icon name="inbox" :size="14" />
+        Recibir
+        <span v-if="receivedList.length" class="tabs__count">{{ receivedList.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'retiros' }"
+        :aria-selected="tab === 'retiros'"
+        @click="tab = 'retiros'"
+      >
+        <Icon name="warehouse" :size="14" />
+        Retiros
+        <span v-if="parkedOps.length" class="tabs__count">{{ parkedOps.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'entregas' }"
+        :aria-selected="tab === 'entregas'"
+        @click="tab = 'entregas'"
+      >
+        <Icon name="circle-dollar" :size="14" />
+        Entregas
+        <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'novedades' }"
+        :aria-selected="tab === 'novedades'"
+        @click="tab = 'novedades'"
+      >
+        <Icon name="warning" :size="14" />
+        Novedades
+      </button>
+    </div>
+
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
     </p>
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
+    <div v-show="tab === 'recibir'" class="stack receipt-scope">
     <Card v-if="receipt" class="receipt" icon="receipt" title="Recibo de entrega" :hint="receipt.orderNumber">
       <dl class="receipt__grid">
         <div><dt>Cliente</dt><dd>{{ receipt.client }}</dd></div>
@@ -1091,7 +1177,9 @@ function assigneeName(orderId: string): string {
         hint="Registra el vehículo en el paso 1 y aparece aquí con su placa y hora de ingreso."
       />
     </Card>
+    </div>
 
+    <div v-show="tab === 'retiros'" class="stack">
     <Card
       id="fase-patio"
       class="phase phase--patio"
@@ -1133,12 +1221,12 @@ function assigneeName(orderId: string): string {
             :class="{ 'field--invalid': invalidKeys.includes('retiroConductor') }"
           >
             <span class="field__label">Conductor *</span>
-            <select v-model="retiro.conductorId" class="input">
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="c in conductorOptions" :key="c.id" :value="c.id">
-                {{ `${c.name} ${c.lastName ?? ''}`.trim() }}
-              </option>
-            </select>
+            <SearchSelect
+              v-model="retiro.conductorId"
+              :options="conductorSelectOptions"
+              placeholder="Buscar conductor…"
+              aria-label="Conductor"
+            />
           </label>
         </div>
         <p class="hint">Se pregunta cuando el cliente pide su vehículo: el conductor lo trae de vuelta.</p>
@@ -1222,7 +1310,9 @@ function assigneeName(orderId: string): string {
         </p>
       </template>
     </Card>
+    </div>
 
+    <div v-show="tab === 'entregas'" class="stack">
     <Card
       class="phase phase--entrega"
       icon="circle-dollar"
@@ -1260,18 +1350,15 @@ function assigneeName(orderId: string): string {
               Delegada a {{ assigneeName(row.orderId) }}
             </span>
             <div class="delegate__controls">
-              <select
-                v-model="delegatee[row.opId]"
-                class="input"
+              <SearchSelect
+                :model-value="delegatee[row.opId] ?? ''"
+                :options="staffSelectOptions"
                 :disabled="busy || !store.live"
-                :class="{ 'field--invalid': invalidKeys.includes(`delegate.${row.opId}`) }"
+                placeholder="Buscar personal…"
+                empty-label="Delegar a…"
                 :aria-label="`Delegar la entrega de ${row.plate}`"
-              >
-                <option value="">Delegar a…</option>
-                <option v-for="s in staff" :key="s.id" :value="s.id">
-                  {{ s.name }} {{ s.lastName }}
-                </option>
-              </select>
+                @update:model-value="delegatee[row.opId] = $event"
+              />
               <UiButton
                 variant="outline"
                 size="sm"
@@ -1306,10 +1393,12 @@ function assigneeName(orderId: string): string {
         title="No hay vehículos listos para entrega."
         hint="Solicita el retiro en el paso 2: cuando el patio los marque listos vuelven a esta lista con su saldo."
       >
-        <a class="jump" href="#fase-patio">Ir a solicitar retiro</a>
+        <button type="button" class="jump" @click="tab = 'retiros'">Ir a solicitar retiro</button>
       </EmptyState>
     </Card>
+    </div>
 
+    <div v-show="tab === 'novedades'" class="stack">
     <Card
       class="phase phase--novedad"
       icon="warning"
@@ -1361,6 +1450,7 @@ function assigneeName(orderId: string): string {
         hint="La novedad se reporta durante el paso 3, al entregar el vehículo: queda en el historial de esa orden."
       />
     </Card>
+    </div>
 
     <DeliveryModal
       v-if="delivering"
@@ -1843,7 +1933,9 @@ function assigneeName(orderId: string): string {
   border-radius: var(--radius-md);
   background: var(--surface-3);
   color: var(--text);
+  font-family: inherit;
   font-size: 0.76rem;
+  cursor: pointer;
   text-decoration: none;
 }
 
@@ -1901,7 +1993,8 @@ function assigneeName(orderId: string): string {
 
 /* Al imprimir solo sale el recibo: el resto de la pantalla es operacion. */
 @media print {
-  .stack > *:not(.receipt),
+  .stack > *:not(.receipt-scope),
+  .receipt-scope > *:not(.receipt),
   .receipt__actions {
     display: none !important;
   }
@@ -1916,5 +2009,69 @@ function assigneeName(orderId: string): string {
     flex: 0 0 auto;
     min-width: 15rem;
   }
+}
+/* Tabs de fase: mismo lenguaje que la consola de administracion. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.22rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tabs__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.2rem;
+  padding: 0 0.7rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tabs__btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.tabs__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tabs__btn--on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.tabs__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabs__btn--on .tabs__count {
+  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  color: var(--on-accent);
 }
 </style>

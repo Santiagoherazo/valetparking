@@ -12,5 +12,5 @@ export { flushQueue } from '@/lib/offline/sync';
 export { ensureCork, orderNumberForNewOrder } from '@/lib/offline/cork';
 export { kvGet, kvSet, kvDel, blobPut, blobGet } from '@/lib/offline/db';
 export { persistSnapshot, hydrateSnapshot, cachedAt, clearUserData } from '@/lib/offline/cache';
-export { addLocalUser, addLocalVehicle, listLocalUsers, listLocalVehicles, removeLocalRow } from '@/lib/offline/local';
+export { addLocalCustomer, addLocalVehicle, listLocalCustomers, listLocalVehicles, removeLocalRow } from '@/lib/offline/local';
 export type { PendingOp } from '@/lib/offline/queue';

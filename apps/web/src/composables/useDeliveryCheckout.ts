@@ -95,7 +95,7 @@ export function useDeliveryCheckout(run: Run) {
     vehicleId: string;
   }): DeliveryTarget {
     const order = dataset.value.orders.find((o) => o.id === op.orderId);
-    const user = dataset.value.users.find((u) => u.id === order?.userId);
+    const customer = dataset.value.customers.find((c) => c.id === order?.userId);
     const total = order?.total ?? 0;
     const paid = paidFor(op.orderId);
     return {
@@ -105,8 +105,8 @@ export function useDeliveryCheckout(run: Run) {
       vehicleId: op.vehicleId,
       orderNumber: order?.orderNumber ?? '—',
       plate: dataset.value.vehicles.find((v) => v.id === op.vehicleId)?.plate ?? '—',
-      client: user ? `${user.name} ${user.lastName}`.trim() : '—',
-      phone: user?.phone ?? '—',
+      client: customer ? `${customer.name} ${customer.lastName}`.trim() : '—',
+      phone: customer?.phone ?? '—',
       total,
       paid,
       due: Math.max(0, total - paid),

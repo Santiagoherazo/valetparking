@@ -169,6 +169,21 @@ const activeOperations = computed(() =>
     .sort((a, b) => (a.entryAt ?? '').localeCompare(b.entryAt ?? '')),
 );
 
+/** Busca por placa sin importar guiones, espacios ni mayusculas. */
+const search = ref('');
+const needle = computed(() => search.value.trim().toUpperCase().replace(/[\s.-]/g, ''));
+
+const matches = (plate: string) =>
+  needle.value === '' || plate.toUpperCase().replace(/[\s.-]/g, '').includes(needle.value);
+
+const parkableFiltered = computed(() => parkable.value.filter((row) => matches(row.plate)));
+
+const activeOperationsFiltered = computed(() =>
+  activeOperations.value.filter((op) =>
+    matches(vehicleOf(op.vehicleId)?.plate ?? op.ticketCode ?? ''),
+  ),
+);
+
 function openReceive(row: ParkRow): void {
   resetPhoto();
   modalError.value = null;
@@ -344,10 +359,22 @@ function elapsed(entryAt: string | null): string {
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
+    <label class="field search-field">
+      <span class="field__label"><Icon name="search" :size="13" /> Buscar por placa</span>
+      <input
+        v-model="search"
+        class="input"
+        type="search"
+        inputmode="text"
+        autocomplete="off"
+        placeholder="ABC123 (sin guiones)"
+      />
+    </label>
+
     <Card icon="circle-parking" title="Recibir y estacionar"
       :hint="`${availableSpaces.length} espacios libres`">
-      <ul v-if="parkable.length" class="job-list">
-        <li v-for="row in parkable" :key="row.itemId" class="job">
+      <ul v-if="parkableFiltered.length" class="job-list">
+        <li v-for="row in parkableFiltered" :key="row.itemId" class="job">
           <div class="job__top">
             <div class="job__ident">
               <p class="job__plate">{{ row.plate }}</p>
@@ -383,15 +410,15 @@ function elapsed(entryAt: string | null): string {
       </ul>
       <EmptyState
         v-else
-        title="No hay vehículos pendientes de estacionar."
-        hint="Cuando el valet entregue las llaves de un vehículo aparece aquí para asignarle espacio."
+        :title="needle ? 'Ningún vehículo coincide con la búsqueda.' : 'No hay vehículos pendientes de estacionar.'"
+        :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Cuando el valet entregue las llaves de un vehículo aparece aquí para asignarle espacio.'"
         icon="inbox"
       />
     </Card>
 
     <Card icon="qr" title="Patio · tickets de salida" hint="Organiza la salida y marca listo">
-      <ul v-if="activeOperations.length" class="job-list">
-        <li v-for="op in activeOperations" :key="op.id" class="job">
+      <ul v-if="activeOperationsFiltered.length" class="job-list">
+        <li v-for="op in activeOperationsFiltered" :key="op.id" class="job">
           <div class="job__top">
             <div class="job__ident">
               <p class="job__plate">{{ op.ticketCode ?? '—' }}</p>
@@ -435,8 +462,8 @@ function elapsed(entryAt: string | null): string {
       </ul>
       <EmptyState
         v-else
-        title="Sin vehículos en el parqueadero."
-        hint="Cuando el valet deje un vehículo en el patio aparece aquí su ticket de salida."
+        :title="needle ? 'Ningún ticket coincide con la búsqueda.' : 'Sin vehículos en el parqueadero.'"
+        :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Cuando el valet deje un vehículo en el patio aparece aquí su ticket de salida.'"
         icon="parking"
       />
     </Card>
@@ -518,6 +545,16 @@ function elapsed(entryAt: string | null): string {
   font-size: 0.72rem;
   color: var(--muted);
   margin-right: auto;
+}
+
+.search-field {
+  margin: 0;
+}
+
+.search-field .field__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .job-list {

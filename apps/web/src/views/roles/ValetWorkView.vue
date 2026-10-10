@@ -96,15 +96,15 @@ const pickups = computed<PickupRow[]>(() => {
       (i) => serviceOf(i.serviceId)?.serviceType === 'PARKING' && !used.has(i.id),
     );
     if (!item) continue;
-    const user = dataset.value.users.find((u) => u.id === order.userId);
+    const customer = dataset.value.customers.find((c) => c.id === order.userId);
     rows.push({
       orderId: order.id,
       orderNumber: order.orderNumber,
       itemId: item.id,
       vehicleId: order.vehicleId,
       plate: vehiclePlate(order.vehicleId),
-      client: user ? `${user.name} ${user.lastName}`.trim() : '—',
-      phone: user?.phone ?? '—',
+      client: customer ? `${customer.name} ${customer.lastName}`.trim() : '—',
+      phone: customer?.phone ?? '—',
     });
   }
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));

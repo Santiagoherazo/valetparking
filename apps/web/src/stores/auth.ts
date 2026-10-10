@@ -19,7 +19,7 @@ const PROFILE_CACHE_KEY = 'auth.profile';
 
 export interface AuthProfile {
   id: string;
-  role: RoleCode;
+  role: RoleCode | null;
   branchId: string | null;
   name: string;
   lastName: string;
@@ -124,7 +124,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     profile.value = {
       id: row.id,
-      role: row.roles?.code ?? 'CUSTOMER',
+      role: row.roles?.code ?? null,
       branchId: row.branch_id,
       name: row.name,
       lastName: row.last_name,
@@ -196,7 +196,7 @@ export const useAuthStore = defineStore('auth', () => {
         error.value = 'No pudimos cargar tu perfil. Intenta de nuevo.';
         return false;
       }
-      if (!STAFF_ROLES.includes(p.role)) {
+      if (!p.role || !STAFF_ROLES.includes(p.role)) {
         await signOut();
         error.value = 'Tu cuenta no tiene funciones asignadas en la plataforma.';
         return false;

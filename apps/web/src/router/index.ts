@@ -118,7 +118,7 @@ router.beforeEach(async (to) => {
   // despues del login) no accede al panel. `profile === null` durante un
   // fallo transitorio de red no cierra sesion para no perder el trabajo.
   const profile = auth.profile;
-  if (profile && (!STAFF_ROLES.includes(profile.role) || profile.status !== 'ACTIVE')) {
+  if (profile && (!profile.role || !STAFF_ROLES.includes(profile.role) || profile.status !== 'ACTIVE')) {
     await auth.signOut();
     auth.error = 'Tu cuenta está deshabilitada o no tiene funciones asignadas.';
     return { path: '/login' };

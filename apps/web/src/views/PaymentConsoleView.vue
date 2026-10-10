@@ -11,6 +11,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -49,6 +50,14 @@ function approvedPaid(orderId: string): number {
     .filter((p) => p.orderId === orderId && p.status === 'APPROVED')
     .reduce((sum, p) => sum + (p.amount - p.refundedAmount), 0);
 }
+
+const orderOptions = computed(() =>
+  openOrders.value.map((o) => ({
+    value: o.id,
+    label: o.orderNumber,
+    hint: `saldo ${money(Math.max(0, o.total - approvedPaid(o.id)))}`,
+  })),
+);
 
 watch(
   () => form.orderId,
@@ -187,12 +196,12 @@ async function doRefund(id: string): Promise<void> {
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderId') }">
             <span class="field__label">Orden</span>
-            <select v-model="form.orderId" class="input" required>
-              <option value="" disabled>Selecciona orden</option>
-              <option v-for="o in openOrders" :key="o.id" :value="o.id">
-                {{ o.orderNumber }} · saldo {{ money(Math.max(0, o.total - approvedPaid(o.id))) }}
-              </option>
-            </select>
+            <SearchSelect
+              v-model="form.orderId"
+              :options="orderOptions"
+              placeholder="Buscar orden…"
+              aria-label="Orden"
+            />
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('amount') }">
             <span class="field__label">Monto</span>

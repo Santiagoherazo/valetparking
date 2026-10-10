@@ -23,6 +23,7 @@ import type {
   DemoAssignment,
   DemoBranch,
   DemoCoupon,
+  DemoCustomer,
   DemoDataset,
   DemoInspection,
   DemoInspectionPhoto,
@@ -143,7 +144,6 @@ export function generateDataset(seed = 20260101): DemoDataset {
     { id: 'r-valet', code: 'VALET', name: 'Valet' },
     { id: 'r-banco', code: 'BANCO', name: 'Banco' },
     { id: 'r-key', code: 'KEY', name: 'Key' },
-    { id: 'r-customer', code: 'CUSTOMER', name: 'Cliente' },
   ];
 
   /* ------------------------------ Sedes --------------------------------- */
@@ -288,7 +288,6 @@ export function generateDataset(seed = 20260101): DemoDataset {
   ];
 
   /* ------------------------------ Usuarios ------------------------------- */
-  const users: DemoUser[] = [];
   const staff: DemoUser[] = [];
 
   const staffSpec: Array<{ role: DemoUser['role']; count: number }> = [
@@ -319,6 +318,8 @@ export function generateDataset(seed = 20260101): DemoDataset {
     }
   }
 
+  /* ------------------------------ Clientes ------------------------------- */
+  const customers: DemoCustomer[] = [];
   const clientCount = 180;
   for (let i = 0; i < clientCount; i += 1) {
     const first = rng.pick(FIRST_NAMES);
@@ -326,26 +327,24 @@ export function generateDataset(seed = 20260101): DemoDataset {
     // El 65% de los clientes se registro en los ultimos 90 dias: da forma a la
     // cohorte de clientes nuevos (KPI C01) y a la retencion.
     const daysAgo = rng.bool(0.65) ? rng.int(1, 90) : rng.int(91, 400);
-    users.push({
+    customers.push({
       id: `u-cli-${String(i + 1).padStart(4, '0')}`,
-      role: 'CUSTOMER',
       branchId: null,
       name: first,
       lastName: last,
       email: `${first.toLowerCase()}.${last.toLowerCase()}${i + 1}@correo.com`,
-      phone: rng.bool(0.85) ? `3${rng.int(10, 19)}${rng.int(1000000, 9999999)}` : null,
+      phone: `3${rng.int(10, 19)}${rng.int(1000000, 9999999)}`,
       documentType: 'CC',
       documentNumber: `${rng.int(10000000, 99999999)}`,
       status: rng.bool(0.97) ? 'ACTIVE' : 'SUSPENDED',
       createdAt: iso(new Date(now.getTime() - daysAgo * 86400000)),
-      lastLoginAt: null,
     });
   }
 
   /* ----------------------------- Vehiculos ------------------------------- */
   const vehicles: DemoVehicle[] = [];
   let vehicleCounter = 0;
-  for (const user of users) {
+  for (const customer of customers) {
     const count = rng.weighted([1, 1, 1, 2, 3], [46, 22, 12, 14, 6]);
     for (let v = 0; v < count; v += 1) {
       const brandModel = rng.pick(BRANDS);
@@ -353,7 +352,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       vehicleCounter += 1;
       vehicles.push({
         id: `v-${String(vehicleCounter).padStart(4, '0')}`,
-        userId: user.id,
+        userId: customer.id,
         plate: plateFromRng(rng, vehicleCounter),
         brand: brandModel[0],
         model: brandModel[1],
@@ -462,7 +461,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
         // Ordenes del futuro no existen.
         if (createdAt.getTime() > now.getTime()) continue;
 
-        const customer = rng.pick(users);
+        const customer = rng.pick(customers);
         const ownedVehicles = vehicles.filter((v) => v.userId === customer.id);
         if (ownedVehicles.length === 0) continue;
         const vehicle = rng.pick(ownedVehicles);
@@ -977,7 +976,8 @@ export function generateDataset(seed = 20260101): DemoDataset {
   return {
     roles,
     branches,
-    users: [...staff, ...users],
+    users: staff,
+    customers,
     vehicles,
     services,
     serviceRates,
