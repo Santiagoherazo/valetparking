@@ -47,4 +47,9 @@
          obligatoria para instalar. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!-- Notificaciones: en Android 13+ el permiso se pide en tiempo de
+         ejecucion. Debe estar declarado o el sistema lo niega al instante sin
+         mostrar el dialogo (el plugin no lo declara por su cuenta). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>
