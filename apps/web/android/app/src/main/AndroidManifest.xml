@@ -24,6 +24,13 @@
 
         </activity>
 
+        <!-- Canal por defecto de FCM: el mismo que crea la app (notifications.ts) y
+             que envia push-send. Sin esto los avisos usan el canal generico de
+             importancia baja y llegan sin sonido ni aviso emergente. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/default_notification_channel_id" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

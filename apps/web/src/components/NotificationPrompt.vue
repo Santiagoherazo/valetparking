@@ -7,21 +7,34 @@
  * dispositivo se registra solo, en segundo plano, sin mostrar el banner.
  */
 
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import { cameraPermission, requestLaunchPermissions } from '@/lib/native-permissions';
+import type { CameraPermission } from '@/lib/native-permissions';
 import {
   enablePushNotifications,
   isNative,
   isPushConfigured,
   notificationsSupported,
+  PUSH_OPEN_EVENT,
+  PUSH_RECEIVED_EVENT,
   pushPermission,
   storedPushToken,
+  type PushEventDetail,
   type PushPermission,
 } from '@/lib/notifications';
 
 const DISMISS_KEY = 'cp-push-dismissed';
+/** En la app nativa "Ahora no" solo silencia el aviso un dia: si el telefono sigue sin registrar, vuelve a ofrecerse. */
+const DISMISS_NATIVE_KEY = 'cp-push-dismissed-at';
+const DISMISS_NATIVE_MS = 24 * 60 * 60 * 1000;
 
 const auth = useAuthStore();
+const router = useRouter();
+const camera = ref<CameraPermission>('default');
+const toast = ref<PushEventDetail | null>(null);
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 const permission = ref<PushPermission>('unsupported');
 const dismissed = ref(false);
 const busy = ref(false);
@@ -48,6 +61,11 @@ const showBanner = computed(() => {
   if (isNative()) return !(registrado.value && permission.value === 'granted');
   return permission.value === 'default';
 });
+
+/** Camara bloqueada en el telefono: el escaner de placas no puede abrirse. */
+const cameraBlocked = computed(
+  () => isNative() && auth.requiresAuth && camera.value === 'denied' && !dismissed.value,
+);
 
 let registrando = false;
 
@@ -98,13 +116,55 @@ async function sincronizar(userId?: string): Promise<void> {
   }
 }
 
-onMounted(() => {
+function onPushReceived(event: Event): void {
+  toast.value = (event as CustomEvent<PushEventDetail>).detail;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.value = null), 6000);
+}
+
+function openToast(): void {
+  const target = toast.value?.url ?? '/';
+  toast.value = null;
+  void router.push(target).catch(() => undefined);
+}
+
+function onPushOpen(event: Event): void {
+  const detail = (event as CustomEvent<PushEventDetail>).detail;
+  void router.push(detail?.url ?? '/').catch(() => undefined);
+}
+
+onMounted(async () => {
   try {
-    dismissed.value = localStorage.getItem(DISMISS_KEY) === '1';
+    if (isNative()) {
+      const at = Number(localStorage.getItem(DISMISS_NATIVE_KEY) ?? 0);
+      dismissed.value = at > 0 && Date.now() - at < DISMISS_NATIVE_MS;
+    } else {
+      dismissed.value = localStorage.getItem(DISMISS_KEY) === '1';
+    }
   } catch {
     /* almacenamiento no disponible */
   }
+  window.addEventListener(PUSH_RECEIVED_EVENT, onPushReceived);
+  window.addEventListener(PUSH_OPEN_EVENT, onPushOpen);
+
+  // App nativa: al entrar se piden los permisos del sistema (notificaciones y
+  // camara), de a uno y una sola vez por instalacion. No espera a la sesion: el
+  // dialogo aparece nada mas abrir la app, como en una app nativa.
+  if (isNative()) {
+    try {
+      const result = await requestLaunchPermissions();
+      camera.value = result.camera === 'default' ? await cameraPermission() : result.camera;
+    } catch (cause) {
+      console.warn('[permisos] no se pudieron pedir al abrir', cause);
+    }
+  }
   void sincronizar(auth.profile?.id);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(PUSH_RECEIVED_EVENT, onPushReceived);
+  window.removeEventListener(PUSH_OPEN_EVENT, onPushOpen);
+  clearTimeout(toastTimer);
 });
 
 // Sin este watch el registro automatico solo corria en el montaje, cuando el
@@ -172,7 +232,8 @@ async function enable(): Promise<void> {
 function dismiss(): void {
   dismissed.value = true;
   try {
-    localStorage.setItem(DISMISS_KEY, '1');
+    if (isNative()) localStorage.setItem(DISMISS_NATIVE_KEY, String(Date.now()));
+    else localStorage.setItem(DISMISS_KEY, '1');
   } catch {
     /* sin persistencia: se volvera a ofrecer */
   }
@@ -180,6 +241,31 @@ function dismiss(): void {
 </script>
 
 <template>
+  <button
+    v-if="toast"
+    type="button"
+    class="push-toast"
+    role="status"
+    aria-live="polite"
+    @click="openToast"
+  >
+    <strong>{{ toast.title }}</strong>
+    <span v-if="toast.body">{{ toast.body }}</span>
+  </button>
+
+  <div v-if="cameraBlocked && !showBanner" class="push">
+    <div class="push__text">
+      <strong>La cámara está bloqueada</strong>
+      <span>
+        Para escanear placas, actívala en Ajustes del teléfono &gt; Apps &gt; ValetParking &gt;
+        Permisos.
+      </span>
+    </div>
+    <div class="push__actions">
+      <button type="button" class="btn btn--tiny" @click="dismiss">Entendido</button>
+    </div>
+  </div>
+
   <div v-if="showBanner" class="push">
     <div class="push__text">
       <strong>Activa las notificaciones</strong>
@@ -199,7 +285,7 @@ function dismiss(): void {
 .push {
   position: fixed;
   left: 50%;
-  bottom: 1rem;
+  bottom: calc(1rem + var(--safe-bottom, 0px) + var(--bottom-nav-h, 0px));
   transform: translateX(-50%);
   z-index: 900;
   display: flex;
@@ -207,9 +293,9 @@ function dismiss(): void {
   gap: 1rem;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 0.6rem 0.8rem;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-pop);
   max-width: min(560px, calc(100% - 2rem));
 }
 
@@ -232,5 +318,34 @@ function dismiss(): void {
   display: flex;
   gap: 0.4rem;
   margin-left: auto;
+}
+
+/* Aviso interno: con la app abierta Android no muestra la notificacion del sistema. */
+.push-toast {
+  position: fixed;
+  top: calc(0.75rem + var(--safe-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: min(420px, calc(100% - 1.5rem));
+  text-align: left;
+  font-family: inherit;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent, #d8231a);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.9rem;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+
+.push-toast span {
+  color: var(--text-2);
+  font-size: 0.8rem;
 }
 </style>

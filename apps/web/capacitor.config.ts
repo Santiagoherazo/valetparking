@@ -20,6 +20,10 @@ const config: CapacitorConfig = {
     allowNavigation: ['*.supabase.co'],
   },
   plugins: {
+    // iOS: mostrar la notificacion tambien con la app abierta.
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
     SplashScreen: {
       launchShowDuration: 1500,
       backgroundColor: '#0b0d12',

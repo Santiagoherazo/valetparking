@@ -85,6 +85,24 @@ function storePushToken(token: string | null): void {
 
 /* ------------------------------- Nativo ---------------------------------- */
 
+/**
+ * Canal de Android (8+) para los avisos operativos. Sin un canal propio FCM usa
+ * uno generico de importancia baja ("Miscelaneos"): la notificacion llega sin
+ * sonido ni aviso emergente. El mismo id viaja en `push-send` (channel_id) y en
+ * el AndroidManifest (default_notification_channel_id).
+ */
+export const NATIVE_CHANNEL_ID = 'valet_alerts';
+
+/** Eventos de ventana que la UI escucha (la capa de push no conoce el router). */
+export const PUSH_RECEIVED_EVENT = 'vp:push-received';
+export const PUSH_OPEN_EVENT = 'vp:push-open';
+
+export interface PushEventDetail {
+  title: string;
+  body: string;
+  url: string;
+}
+
 function platform(): string {
   const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
   return cap?.getPlatform?.() ?? 'android';
@@ -97,7 +115,8 @@ async function nativePlugin(): Promise<PushPlugin> {
   return mod.PushNotifications;
 }
 
-let listenersReady = false;
+let listenersPromise: Promise<void> | null = null;
+let listenerUserId: string | null = null;
 let pendingResolve: ((token: string | null) => void) | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 let nativeError: string | null = null;
@@ -112,78 +131,179 @@ function settle(token: string | null): void {
   resolve?.(token);
 }
 
+function detailOf(notification: {
+  title?: string;
+  body?: string;
+  data?: Record<string, unknown>;
+}): PushEventDetail {
+  const url = notification.data?.url;
+  return {
+    title: notification.title ?? (notification.data?.title as string | undefined) ?? 'ValetParking',
+    body: notification.body ?? (notification.data?.body as string | undefined) ?? '',
+    url: typeof url === 'string' && url.startsWith('/') ? url : '/',
+  };
+}
+
+/**
+ * Registra los listeners una sola vez. El `userId` va en una variable de modulo
+ * (no capturado en el cierre): si entra otro usuario en el mismo telefono el
+ * token se asocia al usuario actual, no al de la primera sesion.
+ *
+ * Si la preparacion falla (plugin ausente, etc.) se descarta la promesa para que
+ * el siguiente intento vuelva a probar en vez de quedar bloqueado para siempre.
+ */
 async function ensureListeners(userId: string): Promise<void> {
-  if (listenersReady) return;
-  listenersReady = true;
-  const push = await nativePlugin();
-  await push.addListener('registration', (token) => {
-    storePushToken(token.value);
-    void registerPushToken(userId, token.value, platform(), null).catch(() => undefined);
-    settle(token.value);
-  });
-  await push.addListener('registrationError', (error) => {
-    console.warn('[push] error de registro', error);
-    nativeError = error?.error ?? null;
-    settle(null);
-  });
+  listenerUserId = userId;
+  if (!listenersPromise) {
+    listenersPromise = (async () => {
+      const push = await nativePlugin();
+      await push.addListener('registration', (token) => {
+        storePushToken(token.value);
+        if (listenerUserId) {
+          void registerPushToken(listenerUserId, token.value, platform(), null).catch((cause) =>
+            console.warn('[push] no se pudo guardar el token', cause),
+          );
+        }
+        settle(token.value);
+      });
+      await push.addListener('registrationError', (error) => {
+        console.warn('[push] error de registro', error);
+        nativeError = error?.error ?? 'error desconocido';
+        settle(null);
+      });
+      // Con la app abierta Android NO muestra la notificacion del sistema: la UI
+      // la pinta como aviso interno.
+      await push.addListener('pushNotificationReceived', (notification) => {
+        window.dispatchEvent(new CustomEvent(PUSH_RECEIVED_EVENT, { detail: detailOf(notification) }));
+      });
+      // Tocar la notificacion del sistema abre la app en la pantalla indicada.
+      await push.addListener('pushNotificationActionPerformed', (action) => {
+        window.dispatchEvent(
+          new CustomEvent(PUSH_OPEN_EVENT, { detail: detailOf(action.notification) }),
+        );
+      });
+    })().catch((cause) => {
+      listenersPromise = null;
+      throw cause;
+    });
+  }
+  await listenersPromise;
+}
+
+async function ensureNativeChannel(push: PushPlugin): Promise<void> {
+  if (platform() !== 'android') return;
+  try {
+    await push.createChannel({
+      id: NATIVE_CHANNEL_ID,
+      name: 'Avisos de operación',
+      description: 'Retiros, entregas y novedades en tiempo real',
+      importance: 5, // alta: sonido y aviso emergente
+      visibility: 1,
+      vibration: true,
+    });
+  } catch (cause) {
+    console.warn('[push] no se pudo crear el canal', cause);
+  }
+}
+
+function mapNativePermission(receive: string): PushPermission {
+  if (receive === 'granted') return 'granted';
+  if (receive === 'denied') return 'denied';
+  return 'default';
 }
 
 async function nativePermission(): Promise<PushPermission> {
   try {
     const push = await nativePlugin();
     const status = await push.checkPermissions();
-    return status.receive === 'granted'
-      ? 'granted'
-      : status.receive === 'denied'
-        ? 'denied'
-        : 'default';
+    return mapNativePermission(status.receive);
   } catch {
     return 'unsupported';
   }
 }
 
-const REGISTER_ATTEMPTS = 3;
+/**
+ * Muestra el dialogo del sistema (Android 13+/iOS) si el permiso esta sin
+ * decidir. No necesita sesion, asi que se puede pedir nada mas abrir la app.
+ * Devuelve el estado final.
+ */
+export async function requestNativeNotificationPermission(): Promise<PushPermission> {
+  if (!isNative()) return 'unsupported';
+  try {
+    const push = await nativePlugin();
+    let status = await push.checkPermissions();
+    if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') {
+      status = await push.requestPermissions();
+    }
+    return mapNativePermission(status.receive);
+  } catch (cause) {
+    console.warn('[push] no se pudo pedir el permiso', cause);
+    return 'unsupported';
+  }
+}
+
+const REGISTER_ATTEMPTS = 2;
 const REGISTER_RETRY_DELAY_MS = 1500;
+const REGISTER_TIMEOUT_MS = 8000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Errores que reintentar no arregla: la app esta mal configurada. */
+function isConfigurationError(raw: string | null): boolean {
+  return /firebaseapp|google-services|not initialized|default firebase|invalid_sender|missing_instanceid/i.test(
+    raw ?? '',
+  );
 }
 
 async function awaitNativeToken(push: PushPlugin): Promise<string | null> {
   nativeError = null;
   const token = new Promise<string | null>((resolve) => {
     pendingResolve = resolve;
-    pendingTimer = setTimeout(() => settle(null), 8000);
+    pendingTimer = setTimeout(() => settle(null), REGISTER_TIMEOUT_MS);
   });
-  await push.register();
+  try {
+    await push.register();
+  } catch (cause) {
+    // Sin google-services.json el plugin falla al registrar: se corta ya en vez
+    // de esperar el tiempo limite completo.
+    nativeError = cause instanceof Error ? cause.message : String(cause);
+    settle(null);
+  }
   return token;
 }
 
 function nativeRegistrationMessage(raw: string | null): string {
-  const reason = (raw ?? '').toLowerCase();
-  if (reason) {
-    return `No se pudo registrar este teléfono para notificaciones. ${raw} Revisa que el teléfono tenga Google Play Services y conexión a internet, y vuelve a intentarlo.`;
+  if (isConfigurationError(raw)) {
+    return 'Las notificaciones no están configuradas en esta versión de la app (falta Firebase). Avisa al administrador.';
   }
-  return 'No se pudo registrar este teléfono para notificaciones. Revisa la conexión e inténtalo de nuevo.';
+  const detail = raw ? ` (${raw})` : '';
+  return `No se pudo registrar este teléfono para notificaciones${detail}. Revisa que tenga Google Play Services y conexión a internet, y vuelve a intentarlo.`;
 }
 
+/**
+ * Pide el permiso (si falta) y registra el dispositivo en FCM. Devuelve el token
+ * o `null` si el permiso no esta concedido; lanza con un mensaje legible si el
+ * registro falla.
+ */
 async function enableNative(userId: string): Promise<string | null> {
-  const push = await nativePlugin();
-  let status = await push.checkPermissions();
-  if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') {
-    status = await push.requestPermissions();
-  }
-  if (status.receive !== 'granted') return null;
+  const permission = await requestNativeNotificationPermission();
+  if (permission !== 'granted') return null;
 
+  const push = await nativePlugin();
   await ensureListeners(userId);
+  await ensureNativeChannel(push);
+
   // El registro de FCM puede fallar de forma transitoria (red, Google
-  // momentaneamente inalcanzable): un solo intento dejaba el push "roto" hasta
-  // que el usuario pulsara de nuevo. Se reintenta antes de rendirse.
+  // momentaneamente inalcanzable): se reintenta, salvo que sea un error de
+  // configuracion, que no se arregla esperando.
   let lastError: string | null = null;
   for (let attempt = 0; attempt < REGISTER_ATTEMPTS; attempt++) {
     const token = await awaitNativeToken(push);
     if (token) return token;
     lastError = nativeError;
+    if (isConfigurationError(lastError)) break;
     if (attempt < REGISTER_ATTEMPTS - 1) await sleep(REGISTER_RETRY_DELAY_MS);
   }
   throw new Error(nativeRegistrationMessage(lastError));
@@ -193,6 +313,7 @@ async function releaseNative(): Promise<string | null> {
   const previous = storedPushToken();
   storePushToken(null);
   settle(null);
+  listenerUserId = null;
   try {
     const push = await nativePlugin();
     await push.unregister();
@@ -200,7 +321,7 @@ async function releaseNative(): Promise<string | null> {
   } catch {
     /* sin listeners que quitar */
   }
-  listenersReady = false;
+  listenersPromise = null;
   return previous;
 }
 

@@ -4,4 +4,5 @@
     <string name="title_activity_main">ValetParking</string>
     <string name="package_name">com.valetparking.app</string>
     <string name="custom_url_scheme">com.valetparking.app</string>
+    <string name="default_notification_channel_id">valet_alerts</string>
 </resources>

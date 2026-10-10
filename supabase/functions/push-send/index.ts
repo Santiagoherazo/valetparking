@@ -121,6 +121,12 @@ async function sendToToken(
         token,
         notification: { title: message.title ?? 'Cars Parking', body: message.body ?? '' },
         data: { ...(message.data ?? {}), url: message.url ?? '/' },
+        // Android: prioridad alta y canal propio (creado por la app) para que el
+        // aviso suene y salga como emergente aun con el telefono en reposo.
+        android: {
+          priority: 'HIGH',
+          notification: { channel_id: 'valet_alerts', sound: 'default' },
+        },
         webpush: {
           fcm_options: { link: message.url ?? '/' },
           notification: { icon: '/icon-192.png', badge: '/icon-192.png' },
