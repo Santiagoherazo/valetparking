@@ -177,6 +177,51 @@ async function toggleAccount(id: string, email: string, status: string): Promise
   );
 }
 
+const editForm = reactive({
+  userId: '',
+  name: '',
+  lastName: '',
+  phone: '',
+  countryCode: '+57',
+  branchId: '',
+  roleCode: 'VALET' as string,
+});
+
+const editingUser = computed(() => users.value.find((u) => u.id === editForm.userId) ?? null);
+
+function openEdit(u: (typeof users.value)[number]): void {
+  const phone = u.phone ?? '';
+  const m = phone.match(/^(\+\d+)?\s*(\d.*)$/);
+  editForm.userId = u.id;
+  editForm.name = u.name;
+  editForm.lastName = u.lastName;
+  editForm.phone = m?.[2] ?? phone.replace(/^\+\d+/, '');
+  editForm.countryCode = m?.[1] ?? '+57';
+  editForm.branchId = u.branchId ?? '';
+  editForm.roleCode = u.role;
+}
+
+function closeEdit(): void {
+  editForm.userId = '';
+}
+
+async function saveEdit(): Promise<void> {
+  if (!editForm.userId) return;
+  const ok = await run(
+    () =>
+      adminUsers('update', {
+        user_id: editForm.userId,
+        name: editForm.name.trim() || undefined,
+        last_name: editForm.lastName.trim() || undefined,
+        phone: editForm.phone.trim() ? `${editForm.countryCode}${editForm.phone.trim()}` : null,
+        branch_id: editForm.branchId || null,
+        role_code: editForm.roleCode,
+      }),
+    'Cuenta actualizada',
+  );
+  if (ok !== undefined) closeEdit();
+}
+
 /* ---------------------- Asignacion de estaciones a usuarios ---------------- */
 
 const links = ref<Record<string, string[]>>({});
@@ -688,16 +733,28 @@ onMounted(async () => {
                     <span v-else class="cell-sub">—</span>
                   </td>
                   <td class="act">
-                    <UiButton
-                      size="xs"
-                      :variant="u.status === 'ACTIVE' ? 'outline' : 'primary'"
-                      :icon="u.status === 'ACTIVE' ? 'x' : 'check'"
-                      :disabled="busy"
-                      :aria-label="`${u.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} la cuenta ${u.email}`"
-                      @click="toggleAccount(u.id, u.email, u.status)"
-                    >
-                      {{ u.status === 'ACTIVE' ? 'Desactivar' : 'Activar' }}
-                    </UiButton>
+                    <div class="act-row">
+                      <UiButton
+                        size="xs"
+                        variant="outline"
+                        icon="user-cog"
+                        :disabled="busy"
+                        :aria-label="`Editar la cuenta ${u.email}`"
+                        @click="openEdit(u)"
+                      >
+                        Editar
+                      </UiButton>
+                      <UiButton
+                        size="xs"
+                        :variant="u.status === 'ACTIVE' ? 'outline' : 'primary'"
+                        :icon="u.status === 'ACTIVE' ? 'x' : 'check'"
+                        :disabled="busy"
+                        :aria-label="`${u.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} la cuenta ${u.email}`"
+                        @click="toggleAccount(u.id, u.email, u.status)"
+                      >
+                        {{ u.status === 'ACTIVE' ? 'Desactivar' : 'Activar' }}
+                      </UiButton>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -716,6 +773,66 @@ onMounted(async () => {
                 Crear la primera cuenta
               </a>
             </EmptyState>
+          </div>
+
+          <div v-if="editingUser" class="modal" @click.self="closeEdit">
+            <div class="modal__box">
+              <header class="modal__head">
+                <h3>Editar cuenta</h3>
+                <p class="modal__sub">
+                  {{ editingUser.email }} · {{ editingUser.role }}
+                </p>
+                <button type="button" class="modal__x" @click="closeEdit">×</button>
+              </header>
+              <form novalidate class="form form-grid" @submit.prevent="saveEdit">
+                <label class="field">
+                  <span class="field__label">Nombre</span>
+                  <input v-model="editForm.name" class="input" type="text" />
+                </label>
+                <label class="field">
+                  <span class="field__label">Apellidos</span>
+                  <input v-model="editForm.lastName" class="input" type="text" />
+                </label>
+                <label class="field">
+                  <span class="field__label">Teléfono</span>
+                  <div class="phone-row">
+                    <select v-model="editForm.countryCode" class="input input--code" aria-label="Codigo de pais">
+                      <option value="+57">+57 CO</option>
+                      <option value="+52">+52 MX</option>
+                      <option value="+56">+56 CL</option>
+                      <option value="+54">+54 AR</option>
+                      <option value="+51">+51 PE</option>
+                      <option value="+593">+593 EC</option>
+                      <option value="+1">+1 USA/CA</option>
+                      <option value="+34">+34 ES</option>
+                      <option value="+507">+507 PA</option>
+                    </select>
+                    <input v-model="editForm.phone" class="input" type="tel" placeholder="3001234567" />
+                  </div>
+                </label>
+                <label class="field">
+                  <span class="field__label">Rol</span>
+                  <select v-model="editForm.roleCode" class="input">
+                    <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field__label">Sede</span>
+                  <select v-model="editForm.branchId" class="input">
+                    <option value="">Todas las sedes</option>
+                    <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+                  </select>
+                </label>
+                <div class="field field--action">
+                  <UiButton type="submit" variant="primary" icon="save" :loading="busy">
+                    Guardar cambios
+                  </UiButton>
+                </div>
+              </form>
+              <footer class="modal__foot">
+                <UiButton variant="ghost" :disabled="busy" @click="closeEdit">Cancelar</UiButton>
+              </footer>
+            </div>
           </div>
         </Card>
       </div>
@@ -1331,6 +1448,94 @@ onMounted(async () => {
 .pill--off {
   color: var(--muted);
   background: var(--surface-3);
+}
+
+/* --------------------------------- Modal editar -------------------------------- */
+
+.act-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.phone-row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.input--code {
+  width: 7.5rem;
+  flex: none;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6vh 1rem 1rem;
+  overflow-y: auto;
+  background: var(--overlay, rgba(8, 10, 18, 0.6));
+  backdrop-filter: blur(2px);
+}
+
+.modal__box {
+  width: min(480px, 100%);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface-1, #fff);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.modal__head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 1rem 1.15rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal__head h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.3;
+}
+
+.modal__sub {
+  margin: 0;
+  grid-column: 1;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.modal__x {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.modal__x:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.modal__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.6rem 1.15rem 1.15rem;
 }
 </style>
 
