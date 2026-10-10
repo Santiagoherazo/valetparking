@@ -99,3 +99,5 @@ Tras `db push` se puede confirmar que la migración quedó registrada con:
 ```sh
 supabase migration list   # `20260101001500` debe aparecer como Local | Remote
 ```
+| `20260101004000` | `split_customers_from_users.sql`                             | Aplicada (remoto)   |
+| `20260101004100` | `dataset_load_customers.sql`                                 | Aplicada (remoto)   |
