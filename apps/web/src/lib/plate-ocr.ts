@@ -39,7 +39,15 @@ function getWorker(): Promise<Worker> {
     }).then(async (worker) => {
       // Modo esparcido: la placa puede aparecer en cualquier zona del encuadre
       // y rodeada de otros textos (todo terreno, lonas, publicidad).
-      await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+      //
+      // `user_defined_dpi` fija la resolucion: sin esto Tesseract estima un DPI
+      // disparatado sobre los canvas (imprime "Estimating resolution as NNNN"),
+      // reescala la imagen enana y devuelve texto vacio. Con 300 lee igual de
+      // bien una placa que ocupa todo el encuadre que una dentro de la escena.
+      await worker.setParameters({
+        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+        user_defined_dpi: '300',
+      });
       return worker;
     });
     workerPromise.catch(() => {
@@ -89,7 +97,7 @@ function prepareCanvas(source: HTMLImageElement | HTMLVideoElement): HTMLCanvasE
   const srcH = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
   if (!srcW || !srcH) throw new Error('No se pudo leer la imagen.');
 
-  const maxSide = 1600;
+  const maxSide = 1000;
   const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
   const w = Math.max(640, Math.round(srcW * scale));
   const h = Math.max(480, Math.round(srcH * scale));
@@ -200,6 +208,19 @@ async function recognizeCanvas(canvas: HTMLCanvasElement): Promise<PlateMatch | 
 export async function readPlateFromPhoto(file: Blob): Promise<PlateMatch | null> {
   const img = await loadImageEl(file);
   return recognizeCanvas(prepareCanvas(img));
+}
+
+/**
+ * Lee la placa del fotograma actual de un `<video>` en vivo (cámara).
+ *
+ * Devuelve null mientras el video aún no tiene un fotograma listo, para que el
+ * bucle de escaneo pueda reintentar sin tratarlo como error. El worker de
+ * Tesseract es un singleton: quien la llame debe evitar solapar llamadas
+ * (una lectura en vuelo a la vez).
+ */
+export async function readPlateFromLiveFrame(video: HTMLVideoElement): Promise<PlateMatch | null> {
+  if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return null;
+  return recognizeCanvas(prepareCanvas(video));
 }
 
 /** Lee una placa muestreando 3 momentos del video de evidencia. */
