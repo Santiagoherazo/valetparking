@@ -165,9 +165,16 @@ async function changePassword(): Promise<void> {
   if (ok !== undefined) pwdForm.password = '';
 }
 
-async function removeAccount(id: string, email: string): Promise<void> {
-  if (!window.confirm(`Eliminar la cuenta ${email}?`)) return;
-  await run(() => adminUsers('delete', { user_id: id }), 'Cuenta eliminada');
+async function toggleAccount(id: string, email: string, status: string): Promise<void> {
+  const isActive = status === 'ACTIVE';
+  const confirmMsg = isActive
+    ? `Desactivar la cuenta ${email}?`
+    : `Activar la cuenta ${email}?`;
+  if (!window.confirm(confirmMsg)) return;
+  await run(
+    () => adminUsers('toggle_status', { user_id: id }),
+    isActive ? 'Cuenta desactivada' : 'Cuenta activada',
+  );
 }
 
 /* ---------------------- Asignacion de estaciones a usuarios ---------------- */
@@ -683,13 +690,13 @@ onMounted(async () => {
                   <td class="act">
                     <UiButton
                       size="xs"
-                      variant="danger"
-                      icon="trash"
+                      :variant="u.status === 'ACTIVE' ? 'outline' : 'primary'"
+                      :icon="u.status === 'ACTIVE' ? 'x' : 'check'"
                       :disabled="busy"
-                      :aria-label="`Eliminar la cuenta ${u.email}`"
-                      @click="removeAccount(u.id, u.email)"
+                      :aria-label="`${u.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} la cuenta ${u.email}`"
+                      @click="toggleAccount(u.id, u.email, u.status)"
                     >
-                      Eliminar
+                      {{ u.status === 'ACTIVE' ? 'Desactivar' : 'Activar' }}
                     </UiButton>
                   </td>
                 </tr>

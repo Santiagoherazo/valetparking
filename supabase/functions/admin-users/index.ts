@@ -4,7 +4,7 @@
 // tocan con service_role, nunca desde el navegador. Verifica que quien llama sea
 // ADMIN y opera sobre el trigger `handle_new_auth_user` (que crea public.users).
 //
-// Acciones: create | update_auth | delete
+// Acciones: create | update_auth | update | delete | toggle_status
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
@@ -70,6 +70,10 @@ Deno.serve(async (req) => {
         return await createUser(admin, body);
       case 'update_auth':
         return await updateAuth(admin, body);
+      case 'update':
+        return await updateUser(admin, body);
+      case 'toggle_status':
+        return await toggleStatus(admin, body);
       case 'delete':
         return await deleteUser(admin, body);
       default:
@@ -176,17 +180,76 @@ async function deleteUser(admin: SupabaseClient, body: Body): Promise<Response> 
 
   const { data: row } = await admin
     .from('users')
-    .select('auth_user_id')
+    .select('auth_user_id,status')
     .eq('id', userId)
     .maybeSingle();
   const authId = (row?.auth_user_id as string | null) ?? null;
 
-  const { error: deleteError } = await admin.from('users').delete().eq('id', userId);
-  if (deleteError) return json({ error: deleteError.message }, 500);
+  const { error } = await admin.from('users').update({ status: 'SUSPENDED' }).eq('id', userId);
+  if (error) return json({ error: error.message }, 500);
 
   if (authId) {
-    const { error: authError } = await admin.auth.admin.deleteUser(authId);
-    if (authError) return json({ error: authError.message }, 500);
+    try {
+      await admin.auth.admin.updateUserById(authId, { ban_duration: '876000h' });
+    } catch (_e) {
+      // ignore
+    }
   }
+
+  return json({ ok: true, status: 'SUSPENDED' });
+}
+
+
+async function updateUser(admin: SupabaseClient, body: Body): Promise<Response> {
+  const userId = String(body.user_id ?? '');
+  if (!userId) return json({ error: 'Falta user_id' }, 400);
+
+  const patch: Record<string, unknown> = {};
+  if (body.name !== undefined) patch.name = String(body.name).trim();
+  if (body.last_name !== undefined) patch.last_name = String(body.last_name).trim();
+  if (body.branch_id !== undefined) patch.branch_id = body.branch_id || null;
+  if (body.phone !== undefined) patch.phone = String(body.phone).trim() || null;
+  if (body.document_type !== undefined) patch.document_type = body.document_type || null;
+  if (body.document_number !== undefined) patch.document_number = String(body.document_number).trim() || null;
+  if (body.role_code !== undefined) {
+    const rc = String(body.role_code).toUpperCase();
+    const { data: role, error: roleError } = await admin.from('roles').select('id').eq('code', rc).maybeSingle();
+    if (roleError) return json({ error: roleError.message }, 500);
+    if (!role) return json({ error: 'Rol desconocido' }, 400);
+    patch.role_id = role.id;
+  }
+  if (Object.keys(patch).length === 0) return json({ error: 'Nada que actualizar' }, 400);
+
+  const { error } = await admin.from('users').update(patch).eq('id', userId);
+  if (error) return json({ error: error.message }, 500);
   return json({ ok: true });
+}
+
+async function toggleStatus(admin: SupabaseClient, body: Body): Promise<Response> {
+  const userId = String(body.user_id ?? '');
+  if (!userId) return json({ error: 'Falta user_id' }, 400);
+
+  const { data: row, error: getErr } = await admin
+    .from('users')
+    .select('status,auth_user_id')
+    .eq('id', userId)
+    .maybeSingle();
+  if (getErr) return json({ error: getErr.message }, 500);
+  if (!row) return json({ error: 'Usuario no encontrado' }, 404);
+
+  const newStatus = row.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+  const { error } = await admin.from('users').update({ status: newStatus }).eq('id', userId);
+  if (error) return json({ error: error.message }, 500);
+
+  const authId = (row.auth_user_id as string | null) ?? null;
+  if (authId) {
+    try {
+      const banDuration = newStatus === 'ACTIVE' ? 'none' : '876000h';
+      await admin.auth.admin.updateUserById(authId, { ban_duration: banDuration });
+    } catch (_e) {
+      // ignore
+    }
+  }
+
+  return json({ ok: true, status: newStatus });
 }

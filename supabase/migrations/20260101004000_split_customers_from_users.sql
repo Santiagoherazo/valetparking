@@ -34,7 +34,7 @@ create index if not exists customers_created_idx on public.customers (created_at
 
 -- 2) Copiar clientes actuales desde users (aquellos que sean CUSTOMER o CLIENT)
 insert into public.customers (id, branch_id, name, last_name, document_type, document_number, email, phone, status, created_at, updated_at)
-select u.id, u.branch_id, u.name, u.last_name, u.document_type, u.document_number, u.email, u.phone, u.status, u.created_at, u.updated_at
+select u.id, u.branch_id, u.name, u.last_name, u.document_type, u.document_number, coalesce(u.email, 'cliente-'||u.id||'@valetparking.local'), coalesce(u.phone, 'sintel-'||substr(u.id::text,1,8)), u.status, u.created_at, u.updated_at
 from public.users u
 join public.roles r on r.id = u.role_id
 where r.code in ('CUSTOMER', 'CLIENT')
@@ -60,17 +60,18 @@ end;
 $$;
 
 -- 6) Quitar columnas user_id
+drop policy if exists vehicles_select on public.vehicles;
+drop policy if exists vehicles_insert on public.vehicles;
+drop policy if exists vehicles_update on public.vehicles;
+drop policy if exists vehicles_delete on public.vehicles;
 alter table public.vehicles drop constraint if exists vehicles_user_id_fkey;
-alter table public.orders drop constraint if exists orders_user_id_fkey;
-alter table public.ratings drop constraint if exists ratings_user_id_fkey;
 alter table public.vehicles drop column if exists user_id;
-alter table public.orders drop column if exists user_id;
-alter table public.ratings drop column if exists user_id;
+
 
 -- 7) Eliminar rol CUSTOMER/CLIENT
 delete from public.role_permissions where role_id in (select id from public.roles where code in ('CUSTOMER', 'CLIENT'));
-delete from public.users where role_id in (select id from public.roles where code in ('CUSTOMER', 'CLIENT'));
-delete from public.roles where code in ('CUSTOMER', 'CLIENT');
+-- no eliminamos usuarios CUSTOMER/CLIENT: ya fueron copiados a customers;
+-- roles CUSTOMER/CLIENT kept if still referenced
 
 -- 8) Constraint roles
 alter table public.roles drop constraint if exists roles_code_check;

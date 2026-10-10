@@ -581,7 +581,7 @@ export async function updateStation(id: string, patch: StationPatch): Promise<vo
 
 /* ------------------------------ Administracion ----------------------------- */
 
-export type AdminUserAction = 'create' | 'update_auth' | 'delete';
+export type AdminUserAction = 'create' | 'update_auth' | 'update' | 'delete' | 'toggle_status';
 
 export async function adminUsers<T = unknown>(
   action: AdminUserAction,
