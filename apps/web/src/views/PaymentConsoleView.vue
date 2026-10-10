@@ -3,7 +3,7 @@
  * Consola de pagos: registra pagos aprobados y reembolsa.
  */
 
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { PaymentMethod } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
@@ -16,11 +16,16 @@ import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createPayment, refundPayment } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
-import { required, requiredPositive } from '@/lib/validation';
+import { required, requiredPositive, rule } from '@/lib/validation';
+import { useAuthStore } from '@/stores/auth';
 
 const store = useDataStore();
+const auth = useAuthStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, invalidKeys, validate, run, clear } = useOpsAction();
+
+/** El reembolso es de tesorería: solo Banco y Administrador (permiso payments.refund). */
+const canRefund = auth.can(['ADMIN', 'BANCO']);
 
 const live = store.live;
 
@@ -80,8 +85,38 @@ async function submit(): Promise<void> {
   }
 }
 
-async function refund(id: string, amount: number): Promise<void> {
-  await run(() => refundPayment(id, amount), 'Pago reembolsado');
+/** Saldo que aun se puede devolver de un pago (a diferencia de amount, nunca
+ *  supera lo cobrado neto: un reembolso parcialmente aplicado lo descuenta). */
+function refundable(id: string): number {
+  const p = dataset.value.payments.find((x) => x.id === id);
+  return p ? Math.max(0, Math.round((p.amount - p.refundedAmount) * 100) / 100) : 0;
+}
+
+// Reembolso con monto, en dos toques (abrir formulario y confirmar): un toque
+// suelto devolvía todo el pago sin preguntar.
+const refundOpen = ref<string | null>(null);
+const refundAmount = ref(0);
+
+function openRefund(id: string): void {
+  refundOpen.value = id;
+  refundAmount.value = refundable(id);
+}
+
+function closeRefund(): void {
+  refundOpen.value = null;
+  refundAmount.value = 0;
+}
+
+async function doRefund(id: string): Promise<void> {
+  const amount = Number(refundAmount.value);
+  const max = refundable(id);
+  const ok = validate([
+    rule('refundAmount', 'Monto del reembolso', Number.isFinite(amount) && amount > 0, 'El monto debe ser mayor a cero.'),
+    rule('refundAmount', 'Monto del reembolso', Number.isFinite(max) && amount <= max + 0.01, `Supera el reembolsable (${money(max)}).`),
+  ]);
+  if (!ok) return;
+  await run(() => refundPayment(id, Math.round(amount * 100) / 100), 'Pago reembolsado');
+  closeRefund();
 }
 </script>
 
@@ -216,16 +251,40 @@ async function refund(id: string, amount: number): Promise<void> {
                 {{ p.paidAt?.slice(0, 16).replace('T', ' ') ?? '—' }}
               </td>
               <td>
-                <UiButton
-                  v-if="p.status === 'APPROVED'"
-                  variant="outline"
-                  size="sm"
-                  icon="refresh"
-                  :disabled="busy || !live"
-                  @click="refund(p.id, p.amount)"
-                >
-                  Reembolsar
-                </UiButton>
+                <template v-if="canRefund && p.status === 'APPROVED'">
+                  <div v-if="refundOpen === p.id" class="refund-form">
+                    <span class="refund-form__hint">
+                      Reembolsable {{ money(refundable(p.id)) }} de {{ money(p.amount) }}
+                    </span>
+                    <input
+                      v-model.number="refundAmount"
+                      class="input input--sm"
+                      type="number"
+                      min="0"
+                      step="100"
+                      :class="{ 'field--invalid': invalidKeys.includes('refundAmount') }"
+                    />
+                    <div class="refund-form__actions">
+                      <UiButton variant="danger" size="sm" icon="refresh" :disabled="busy || !live" @click="doRefund(p.id)">
+                        Confirmar
+                      </UiButton>
+                      <UiButton variant="ghost" size="sm" @click="closeRefund">Cancelar</UiButton>
+                    </div>
+                  </div>
+                  <UiButton
+                    v-else
+                    variant="outline"
+                    size="sm"
+                    icon="refresh"
+                    :disabled="busy || !live"
+                    @click="openRefund(p.id)"
+                  >
+                    Reembolsar
+                  </UiButton>
+                </template>
+                <span v-else-if="p.status === 'APPROVED'" class="idle" title="El permiso de reembolso es solo de tesorería y administración">
+                  Sin permiso
+                </span>
                 <span v-else class="idle">Sin acción</span>
               </td>
             </tr>
@@ -327,6 +386,31 @@ async function refund(id: string, amount: number): Promise<void> {
 .idle {
   font-size: 0.72rem;
   color: var(--muted);
+}
+
+.refund-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 190px;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.refund-form__hint {
+  font-size: 0.68rem;
+  color: var(--text-2);
+}
+
+.refund-form__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.refund-form__actions .btn-base {
+  flex: 1;
 }
 
 /* El total del libro va highlighted para no perderse en el scroll. */

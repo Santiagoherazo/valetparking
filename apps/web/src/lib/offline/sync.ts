@@ -180,6 +180,29 @@ async function applyUpdate(op: PendingOp): Promise<void> {
   markOnline();
 }
 
+/**
+ * Invoca un RPC encolado (p.ej. `refund_payment` tras un refill offline).
+ * Los errores de negocio del RPC bloqueban la operacion con su mensaje; si el
+ * RPC ya se aplico (respuesta perdida) la reconexion lo detecta como repetido
+ * y se da por sincronizado en vez de bloquear.
+ */
+async function applyRpc(op: PendingOp): Promise<void> {
+  const fnName = op.rpcName;
+  if (!fnName) return;
+  const { error } = await requireSupabase().rpc(fnName, op.payload as Record<string, unknown>);
+  if (error) {
+    if (isNetworkFailure(error)) throw Object.assign(error as Error, { defer: true });
+    if (fnName === 'refund_payment' && /saldo reembolsable/i.test(String(error.message ?? ''))) {
+      // El reembolso ya se aplico en un intento anterior (respuesta perdida).
+      return;
+    }
+    throw Object.assign(new Error(String(error.message ?? 'El RPC no pudo ejecutarse')), {
+      blocked: true,
+    });
+  }
+  markOnline();
+}
+
 /** La fila `order_media` o `vehicle_inspection_photos` de una orden offline. */
 async function applyMedia(op: PendingOp): Promise<void> {
   const client = requireSupabase();
@@ -266,6 +289,8 @@ async function applyOp(op: PendingOp): Promise<void> {
       return applyUpdate(op);
     case 'MEDIA':
       return applyMedia(op);
+    case 'RPC':
+      return applyRpc(op);
   }
 }
 

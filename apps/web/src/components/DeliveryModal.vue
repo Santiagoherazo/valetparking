@@ -12,6 +12,8 @@ export interface DeliveryPayload {
   amount: number;
   tip: number;
   collectedBy: string | null;
+  /** `true` si el vehículo sale con saldo pendiente (confirmado por el operario). */
+  deliverWithBalance: boolean;
   transferMedia: DeliveryMediaDraft[];
   incidentHas: boolean;
   incidentNote: string;
@@ -81,6 +83,8 @@ const method = ref<PaymentMethod>('CASH');
 const received = ref(props.due);
 const collectedBy = ref('');
 const hasIncident = ref(false);
+/** True = el operario confirma sacar el vehículo aunque quede saldo por cobrar. */
+const deliverWithBalance = ref(false);
 
 interface Draft {
   id: number;
@@ -168,6 +172,12 @@ function confirm(): void {
       method.value !== 'TRANSFER' || transferMedia.value.length > 0,
       'Adjunta el comprobante de la transferencia.',
     ),
+    rule(
+      'dueBalance',
+      'Entrega con saldo pendiente',
+      remaining.value <= 0 || deliverWithBalance.value,
+      'Confirma entregar el vehículo con saldo pendiente para continuar.',
+    ),
   ]);
   if (!result.ok) {
     invalidKeys.value = result.keys;
@@ -182,6 +192,7 @@ function confirm(): void {
     amount: charged.value,
     tip: tipValue.value,
     collectedBy: collectedBy.value || props.meId,
+    deliverWithBalance: remaining.value > 0 && deliverWithBalance.value,
     transferMedia: toPayload(transferMedia.value),
     incidentHas: hasIncident.value,
     incidentNote: incidentNote.value,
@@ -232,6 +243,18 @@ function confirm(): void {
         <p class="hint">
           Servicio {{ money(charged) }} · Propina {{ money(tipValue) }} · queda debiendo
           {{ money(remaining) }}
+        </p>
+        <label
+          v-if="remaining > 0"
+          class="field field--check"
+          :class="{ 'field--invalid': invalidKeys.includes('dueBalance') }"
+        >
+          <input v-model="deliverWithBalance" type="checkbox" />
+          <span>Entregar con saldo pendiente</span>
+        </label>
+        <p v-if="remaining > 0 && !deliverWithBalance" class="hint">
+          El vehículo saldrá y el saldo quedará pendiente de cobro. Marca la casilla
+          para confirmarlo.
         </p>
       </template>
 

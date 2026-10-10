@@ -16,12 +16,13 @@
 import { kvGet, kvSet } from '@/lib/offline/db';
 import { blockedCount, pendingCount } from '@/lib/offline/connectivity';
 
-export type PendingOpKind = 'CREATE' | 'UPDATE' | 'MEDIA';
+export type PendingOpKind = 'CREATE' | 'UPDATE' | 'MEDIA' | 'RPC';
 
 export interface PendingOp {
   /** UUID de la operacion; para los INSERT es tambien el id de la fila. */
   id: string;
   kind: PendingOpKind;
+  /** Tabla destino (CREATE/UPDATE/MEDIA). Los RPC no usan tabla. */
   table: string;
   /** Fila para INSERT o patch para UPDATE (siempre snake_case). */
   payload: Record<string, unknown>;
@@ -29,6 +30,8 @@ export interface PendingOp {
   rowId?: string;
   /** Clave del blob en `blobs` para las operaciones de media. */
   mediaId?: string;
+  /** Nombre del RPC a invocar (solo kind='RPC'). */
+  rpcName?: string;
   /** `true` si la orden entro con numero provisional y hay que renumerala al sincronizar. */
   needsRenumber?: boolean;
   createdAt: string;

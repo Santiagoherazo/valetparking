@@ -1228,25 +1228,38 @@ export async function createPayment(input: CreatePaymentInput): Promise<string> 
   }
 }
 
-export async function refundPayment(paymentId: string, amount: number): Promise<void> {
+export async function refundPayment(paymentId: string, amount: number): Promise<{ status: string; refundedAmount: number }> {
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error('El monto del reembolso debe ser mayor a cero');
   }
-  const patch: Record<string, unknown> = {
-    status: 'REFUNDED',
-    refunded_amount: amount,
-    refunded_at: new Date().toISOString(),
-  };
+  const sink = (data: unknown) =>
+    data as unknown as { status: string; refundedAmount: number };
   try {
-    const { error } = await requireSupabase()
-      .from('payments')
-      .update(patch)
-      .eq('id', paymentId);
+    // Unicamente el RPC refund_payment puede tocar los pagos: la politica de
+    // escritura de la tabla solo admite INSERT (validando payments.manage y el
+    // tope de sobrepago). El RPC valida el permiso payments.refund, el ambito
+    // de la sede y conserva APPROVED en los reembolsos parciales.
+    const { data, error } = await requireSupabase().rpc('refund_payment', {
+      payment_id: paymentId,
+      amount,
+    });
     if (error) throw new Error(describeError(error));
+    markOnline();
+    return sink(data);
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();
-    await queueUpdate('payments', paymentId, patch);
+    await enqueue({
+      id: clientId(),
+      kind: 'RPC',
+      rpcName: 'refund_payment',
+      table: '',
+      payload: { payment_id: paymentId, amount },
+      createdAt: new Date().toISOString(),
+    });
+    // El corte deja el pago como esta (APPROVED): el sync reaplicara el RPC
+    // y refrescara el dataset con el estado real.
+    return { status: 'APPROVED', refundedAmount: 0 };
   }
 }
 
