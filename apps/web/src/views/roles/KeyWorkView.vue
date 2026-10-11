@@ -33,6 +33,7 @@ import {
 } from '@/core/operations';
 import { required, validate, type Check } from '@/lib/validation';
 import { duration, time } from '@/lib/format';
+import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -281,6 +282,16 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
         staffId,
         assignmentRole: 'VALET',
       });
+      void notifyPush({
+        userIds: [staffId],
+        title: 'Te asignaron un vehículo',
+        body: `Te asignaron recibir/parquear ${row.plate} (orden ${row.orderNumber})`,
+        url: '/',
+      });
+    }
+    // Notificar a valets asignados o en general? También avisar a quien esté asignado si no se cambió
+    if (staffId && staffId === liveValetOf(row.itemId)) {
+      // no new assignment, but maybe notify if desired? skip
     }
     return true;
   }, 'Vehiculo recibido en parqueadero');
@@ -300,6 +311,20 @@ async function advance(op: { id: string; status: ParkingOperationStatus; orderIt
   }, `Parqueo: ${next}`);
   if (ok && next === 'COMPLETED') {
     await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio de parqueo completado');
+  }
+  if (ok && next === 'READY_FOR_DELIVERY') {
+    const order = dataset.value.orders.find((o) =>
+      o.items.some((it) => it.id === op.orderItemId),
+    );
+    const deliveryTo = order?.deliveryAssignedTo;
+    if (deliveryTo) {
+      void notifyPush({
+        userIds: [deliveryTo],
+        title: 'Vehículo listo para entrega',
+        body: `Tu retiro ${order?.orderNumber} está listo para ser entregado`,
+        url: '/',
+      });
+    }
   }
 }
 

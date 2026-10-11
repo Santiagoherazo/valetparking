@@ -38,6 +38,7 @@ import {
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
+import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -232,7 +233,19 @@ const retiros = computed<DeliveryTarget[]>(() =>
 async function advanceAssignment(id: string, current: AssignmentStatus): Promise<void> {
   const next = NEXT[current];
   if (!next) return;
-  await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
+  const ok = await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
+  if (ok && next === 'ACCEPTED') {
+    const a = mine.value.find((m) => m.id === id);
+    const order = a ? orderOf(a.orderId) : undefined;
+    if (auth.profile?.id) {
+      void notifyPush({
+        userIds: [auth.profile.id],
+        title: 'Asignación aceptada',
+        body: `Aceptaste ${order?.orderNumber ?? ''}`,
+        url: '/',
+      });
+    }
+  }
 }
 
 /* ------------------------------- Historial --------------------------------- */
