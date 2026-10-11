@@ -124,8 +124,10 @@ async function doRefund(id: string): Promise<void> {
     rule('refundAmount', 'Monto del reembolso', Number.isFinite(max) && amount <= max + 0.01, `Supera el reembolsable (${money(max)}).`),
   ]);
   if (!ok) return;
-  await run(() => refundPayment(id, Math.round(amount * 100) / 100), 'Pago reembolsado');
-  closeRefund();
+  const done = await run(() => refundPayment(id, Math.round(amount * 100) / 100), 'Pago reembolsado');
+  // Solo cerramos si el reembolso paso; si falla, el formulario queda abierto
+  // con el banner de error para reintentar.
+  if (done !== undefined) closeRefund();
 }
 </script>
 

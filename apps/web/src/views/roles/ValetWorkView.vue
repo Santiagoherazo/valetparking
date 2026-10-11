@@ -138,6 +138,8 @@ async function confirmTakeKeys(payload: {
 }): Promise<void> {
   const row = takingKeys.value;
   if (!row) return;
+  // Doble clic en "Confirmar" del modal crearia dos parqueos para el mismo item.
+  if (busy.value) return;
   const ok = await run(async () => {
     // La evidencia es opcional para el valet, pero cuando la hay se sube antes
     // de registrar el parqueo: si la subida falla (formato no admitido o

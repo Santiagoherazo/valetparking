@@ -30,7 +30,16 @@ const spaces = computed(() =>
     .filter((s) => typeFilter.value === 'all' || s.spaceType === typeFilter.value),
 );
 
-const spaceTypes = computed(() => [...new Set(dataset.value.spaces.map((s) => s.spaceType))].sort());
+// Los tipos del selector salen de la sede activa (no de todo el dataset), para
+// no ofrecer un tipo que esa sede no tiene. Se ignora `typeFilter` para que las
+// opciones no desaparezcan al elegir una.
+const spaceTypes = computed(() => [
+  ...new Set(
+    dataset.value.spaces
+      .filter((s) => !branchId.value || s.branchId === branchId.value)
+      .map((s) => s.spaceType),
+  ),
+].sort());
 
 /** Agrupa por zona para que el plano refleje la organizacion fisica. */
 const zones = computed(() => {

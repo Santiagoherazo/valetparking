@@ -15,7 +15,7 @@ import Card from '@/components/ui/Card.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import { useDataStore } from '@/stores/data';
 import { barOption, lineOption, pieOption } from '@/lib/chart-theme';
-import { count, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
+import { count, businessHour, businessWeekdayIndex, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
 
 /**
  * Indicadores de cabecera y si subir es bueno.
@@ -111,7 +111,8 @@ const hourOption = computed<EChartsOption>(() => {
   for (const order of dataset.value.orders) {
     if (order.createdAt < range.value.from || order.createdAt >= range.value.to) continue;
     if (branchId.value && order.branchId !== branchId.value) continue;
-    buckets[new Date(order.createdAt).getHours()] = (buckets[new Date(order.createdAt).getHours()] ?? 0) + 1;
+    const h = businessHour(order.createdAt);
+    buckets[h] = (buckets[h] ?? 0) + 1;
   }
   return barOption(
     buckets.map((_, h) => `${String(h).padStart(2, '0')}h`),
@@ -127,7 +128,8 @@ const weekdayOption = computed<EChartsOption>(() => {
   for (const item of dataset.value.orders) {
     if (item.createdAt < range.value.from || item.createdAt >= range.value.to) continue;
     if (branchId.value && item.branchId !== branchId.value) continue;
-    buckets[new Date(item.createdAt).getDay()] = (buckets[new Date(item.createdAt).getDay()] ?? 0) + 1;
+    const d = businessWeekdayIndex(item.createdAt);
+    buckets[d] = (buckets[d] ?? 0) + 1;
   }
   return barOption(
     order.map((d) => d),

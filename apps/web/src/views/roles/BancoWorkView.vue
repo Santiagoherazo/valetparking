@@ -127,11 +127,12 @@ const retiro = reactive({
  * tanto al montar como al reiniciar tras cada retiro, para que el conductor
  * del retiro anterior no se arrastre al siguiente en silencio.
  */
-function defaultRetiro(): { destinationStationId: string; sectorId: string } {
+function defaultRetiro(): { destinationStationId: string; sectorId: string; conductorId: string } {
   const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
   return {
     destinationStationId: single?.id ?? '',
     sectorId: assignedStation.value?.defaultSectorId ?? '',
+    conductorId: '',
   };
 }
 
@@ -294,7 +295,15 @@ function clearMessages(): void {
 async function lookup(): Promise<void> {
   if (!validate([required('phone', 'Celular', form.phone)])) return;
   const phone = `${form.countryCode}${form.phone.trim()}`;
-  const found = await findCustomerByPhone(phone);
+  // En modo demo `findCustomerByPhone` rechaza (adaptador no disponible): sin
+  // el try/catch quedaba un rechazo sin manejar y el boton parecia no responder.
+  let found: Awaited<ReturnType<typeof findCustomerByPhone>>;
+  try {
+    found = await findCustomerByPhone(phone);
+  } catch {
+    reject('No se pudo consultar el cliente en este momento.');
+    return;
+  }
   if (found) {
     form.name = found.name;
     form.lastName = found.lastName;
@@ -477,9 +486,10 @@ async function receive(): Promise<void> {
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
     };
+    return true;
   }, 'Vehiculo recibido');
 
-  if (ok !== undefined) resetForm();
+  if (ok) resetForm();
 }
 
 /* ------------------------------- Listados --------------------------------- */
@@ -619,10 +629,10 @@ function validRetiro(): boolean {
   ]);
 }
 
-async function requestExit(row: ExitRow): Promise<void> {
+async function requestExit(row: ExitRow): Promise<boolean> {
   // El destino (restaurante/sector) y el conductor que trae el vehiculo se
   // piden aqui, cuando el cliente solicita su carro, no al recibirlo.
-  if (!validRetiro()) return;
+  if (!validRetiro()) return false;
 
   const conductorId = retiro.conductorId || null;
 
@@ -646,12 +656,13 @@ async function requestExit(row: ExitRow): Promise<void> {
         url: '/',
       });
     }
+    return true;
   }, `Retiro solicitado · ${row.plate}`);
 
   // No dejar el conductor (ni el destino) pegados al siguiente retiro.
   if (ok) Object.assign(retiro, defaultRetiro());
 
-  return ok;
+  return ok === true;
 }
 
 /** Solicitud manual de retiro escribiendo la placa (cuando el cliente la pide). */

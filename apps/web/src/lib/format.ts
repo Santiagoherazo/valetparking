@@ -168,25 +168,66 @@ export function relative(iso: string | null | undefined, now = new Date()): stri
   return future ? `en ${d} d` : `hace ${d} d`;
 }
 
-/** Dia local en ISO corto, para agrupar series por fecha. */
+/**
+ * Dia en ISO corto para agrupar series por fecha, en la zona del negocio (no la
+ * del dispositivo), para que coincida con `dayLabel`/`time` y no se desfase el
+ * agrupamiento en un telefono con otra zona horaria.
+ */
+const DAY_KEY = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: BUSINESS_TIMEZONE,
+});
+
 export function dayKey(iso: string): string {
-  const d = new Date(iso);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
+  return DAY_KEY.format(new Date(iso));
 }
 
-/** Etiqueta corta de eje: "14 oct". */
-export function dayLabel(dayIso: string): string {
-  return DATE_SHORT.format(new Date(`${dayIso}T12:00:00`));
+/** Hora 0-23 en la zona del negocio, para agrupar por hora. */
+const HOUR_FMT = new Intl.DateTimeFormat('en-US', {
+  hour: 'numeric',
+  hour12: false,
+  timeZone: BUSINESS_TIMEZONE,
+});
+
+export function businessHour(iso: string): number {
+  return Number(HOUR_FMT.format(new Date(iso))) % 24;
 }
 
-/** Nombre del dia de la semana, capitalizado. */
+/** Nombres de dia de la semana (en espanol) segun la zona del negocio. */
 const WEEKDAY = new Intl.DateTimeFormat('es-CO', {
   weekday: 'long',
   timeZone: BUSINESS_TIMEZONE,
 });
 
+/** Indice de dia de la semana 0=domingo en la zona del negocio. */
+const WEEKDAY_INDEX: Record<string, number> = {
+  domingo: 0,
+  lunes: 1,
+  martes: 2,
+  miércoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sábado: 6,
+};
+
+export function businessWeekdayIndex(iso: string): number {
+  return WEEKDAY_INDEX[WEEKDAY.format(new Date(iso))] ?? 0;
+}
+
+/**
+ * Etiqueta corta de eje: "14 oct".
+ *
+ * El dia viene como `YYYY-MM-DD` (ya en zona del negocio); se ancla al mediodia
+ * de Bogota (UTC-5 fijo, sin horario de verano) para que el formateo no lo corra
+ * un dia en un dispositivo con otra zona.
+ */
+export function dayLabel(dayIso: string): string {
+  return DATE_SHORT.format(new Date(`${dayIso}T12:00:00-05:00`));
+}
+
+/** Nombre del dia de la semana, capitalizado. */
 export function weekday(iso: string): string {
   const label = WEEKDAY.format(new Date(iso));
   return label.charAt(0).toUpperCase() + label.slice(1);

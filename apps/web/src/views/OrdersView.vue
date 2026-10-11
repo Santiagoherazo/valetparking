@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Listado de ordenes con busqueda y filtro por estado. */
 
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
@@ -21,6 +21,12 @@ const page = ref(0);
 const PAGE_SIZE = 60;
 
 const STATUSES = ['all', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'CANCELLED'];
+
+// Al cambiar cualquier filtro se vuelve a la primera pagina: sino quedaba en una
+// pagina intermedia de la lista anterior y parecia que "Anterior" no hacia nada.
+watch([search, statusFilter, branchId, range], () => {
+  page.value = 0;
+});
 
 const orders = computed(() =>
   dataset.value.orders

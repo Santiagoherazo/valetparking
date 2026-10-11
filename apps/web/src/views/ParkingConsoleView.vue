@@ -47,10 +47,6 @@ const activeOperations = computed(() =>
   ),
 );
 
-const availableSpaces = computed(() =>
-  dataset.value.spaces.filter((s) => s.status === 'AVAILABLE'),
-);
-
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
 const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
 const spaceOf = (id: string | null) => (id ? dataset.value.spaces.find((s) => s.id === id) : undefined);
@@ -71,6 +67,9 @@ const parkableItems = computed(() => {
     for (const item of order.items) {
       const service = serviceOf(item.serviceId);
       if (service?.serviceType !== 'PARKING' || used.has(item.id)) continue;
+      // Un item cancelado o ya completado dentro de una orden abierta no debe
+      // aparecer como "por parquear".
+      if (item.status !== 'ACTIVE') continue;
       rows.push({
         itemId: item.id,
         orderId: order.id,
@@ -88,6 +87,18 @@ const form = reactive({
   parkingSpaceId: '',
   ticketCode: '',
 });
+
+/** Los espacios libres se limitan a la sede de la orden elegida. */
+const selectedBranchId = computed(() => {
+  const target = parkableItems.value.find((p) => p.itemId === form.orderItemId);
+  return target ? orderOf(target.orderId)?.branchId ?? null : null;
+});
+
+const availableSpaces = computed(() =>
+  dataset.value.spaces
+    .filter((s) => s.status === 'AVAILABLE')
+    .filter((s) => !selectedBranchId.value || s.branchId === selectedBranchId.value),
+);
 
 async function submit(): Promise<void> {
   if (!validate([required('orderItemId', 'Item de orden', form.orderItemId)])) return;

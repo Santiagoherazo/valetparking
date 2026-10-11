@@ -20,6 +20,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { useNow } from '@/composables/useNow';
 import {
   createAssignment,
   createParkingOperation,
@@ -290,15 +291,23 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
 async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
   const next = NEXT[op.status];
   if (!next) return;
-  const ok = await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`);
+  // `setParkingOperationStatus` no devuelve valor: sin envolver el callback,
+  // `run` resolvia `undefined` tambien en exito y el item nunca se marcaba
+  // COMPLETED.
+  const ok = await run(async () => {
+    await setParkingOperationStatus(op.id, next);
+    return true;
+  }, `Parqueo: ${next}`);
   if (ok && next === 'COMPLETED') {
     await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio de parqueo completado');
   }
 }
 
+const now = useNow();
+
 function elapsed(entryAt: string | null): string {
   if (!entryAt) return '—';
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(entryAt).getTime()) / 60000));
+  const minutes = Math.max(0, Math.round((now.value.getTime() - new Date(entryAt).getTime()) / 60000));
   return duration(minutes);
 }
 </script>

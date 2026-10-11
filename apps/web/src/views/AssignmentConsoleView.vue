@@ -62,8 +62,11 @@ const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id
 const assignableItems = computed(() => {
   const rows: { itemId: string; label: string }[] = [];
   for (const order of dataset.value.orders) {
-    if (order.status === 'CANCELLED') continue;
+    if (order.status === 'CANCELLED' || order.status === 'COMPLETED') continue;
     for (const item of order.items) {
+      // No se asignan items ya cancelados o completados dentro de una orden
+      // todavia abierta.
+      if (item.status !== 'ACTIVE') continue;
       const service = serviceOf(item.serviceId);
       rows.push({
         itemId: item.id,
