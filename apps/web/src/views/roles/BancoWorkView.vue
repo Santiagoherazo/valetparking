@@ -44,6 +44,7 @@ import {
   listSectors,
   listStations,
   listTrackingEvents,
+  listOrderMedia,
   saveSignature,
   setOrderDeliveryAssignment,
   setOrderDestination,
@@ -58,6 +59,7 @@ import {
   type StaffOption,
   type StationOption,
   type TrackingEventRecord,
+  type OrderMediaItem,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { required } from '@/lib/validation';
@@ -76,6 +78,11 @@ const sectors = ref<SectorOption[]>([]);
 const lots = ref<ParkingLotOption[]>([]);
 const tracking = ref<TrackingEventRecord[]>([]);
 const trackingBusy = ref(false);
+const selectedOrderId = ref<string | null>(null);
+const selectedOrderMedia = ref<OrderMediaItem[]>([]);
+const selectedOrderLoading = ref(false);
+const showOrderDetails = ref(false);
+
 const assignedStation = ref<StationOption | null>(null);
 const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
@@ -616,6 +623,23 @@ function orderNumberOf(orderId: string | null): string {
 function trackingEventLabel(type: TrackingEventRecord['eventType']): string {
   return type === 'ENTER' ? 'Dentro del parqueadero' : 'Fuera del parqueadero';
 }
+
+async function openOrderDetails(orderId: string): Promise<void> {
+  if (!orderId) return;
+  selectedOrderId.value = orderId;
+  selectedOrderMedia.value = [];
+  showOrderDetails.value = true;
+  selectedOrderLoading.value = true;
+  try {
+    selectedOrderMedia.value = await listOrderMedia(orderId);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    selectedOrderLoading.value = false;
+  }
+}
+
+
 
 function printReceipt(): void {
   window.print();
@@ -1266,6 +1290,7 @@ function assigneeName(orderId: string): string {
               <th>Vehículo</th>
               <th>Recibe</th>
               <th>Recibida</th>
+              <th>Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -1275,6 +1300,11 @@ function assigneeName(orderId: string): string {
               <td><span class="plate">{{ plateOf(o.id) }}</span></td>
               <td>{{ receiverName(o.receivedBy ?? null) }}</td>
               <td :title="dateTime(o.createdAt)">{{ dateTime(o.createdAt) }}</td>
+              <td>
+                <UiButton variant="ghost" size="xs" icon="file" @click="openOrderDetails(o.id)">
+                  Detalles
+                </UiButton>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -1633,6 +1663,21 @@ function assigneeName(orderId: string): string {
       @cancel="showPlateScanner = false"
     />
   </section>
+    <Card
+      v-if="showOrderDetails"
+      class="phase"
+      icon="file"
+      :title="`Detalles de la orden`"
+      :hint="selectedOrderId ? orderOfId(selectedOrderId)?.orderNumber || selectedOrderId : ''"
+      flush
+    >
+      <template #header-actions>
+        <UiButton variant="ghost" size="xs" icon="x" @click="showOrderDetails=false;selectedOrderId=null;selectedOrderMedia=[]">Cerrar</UiButton>
+      </template>
+      <div v-if="selectedOrderLoading" class="loading">Cargando evidencia...</div>
+      <EvidenceSections v-else :items="selectedOrderMedia" />
+    </Card>
+
 </template>
 
 <style scoped>
@@ -2306,4 +2351,15 @@ function assigneeName(orderId: string): string {
   background: color-mix(in srgb, var(--on-accent) 22%, transparent);
   color: var(--on-accent);
 }
+
+
+
+
+
+
+
+
+
 </style>
+
+    
