@@ -13,6 +13,12 @@ const config: CapacitorConfig = {
   appId: 'com.valetparking.app',
   appName: 'ValetParking',
   webDir: 'dist',
+  server: {
+    url: 'https://valetparking-plum.vercel.app',
+    cleartext: false,
+    // Permite abrir/descargar desde Supabase dentro del WebView (Storage).
+    allowNavigation: ['*.supabase.co'],
+  },
   plugins: {
     // iOS: mostrar la notificacion tambien con la app abierta.
     PushNotifications: {
