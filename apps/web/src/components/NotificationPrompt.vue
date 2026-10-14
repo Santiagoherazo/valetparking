@@ -172,6 +172,7 @@ onMounted(async () => {
       console.warn('[permisos] no se pudieron pedir al abrir', cause);
     }
   }
+  console.warn('[NotifPrompt] onMounted userId=', auth.profile?.id, 'perm=', permission.value);
   void sincronizar(auth.profile?.id);
 });
 

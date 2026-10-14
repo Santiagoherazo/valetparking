@@ -24,7 +24,7 @@ import { useAuthStore } from '@/stores/auth';
 import { isOffline } from '@/lib/offline/connectivity';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
-import { releasePushToken } from '@/lib/notifications';
+import { releasePushToken, enablePushNotifications, isNative, storedPushToken } from '@/lib/notifications';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo.png';
 
@@ -167,6 +167,9 @@ onMounted(() => {
   }, 30000);
   document.addEventListener('click', onDocumentClick);
   void loadMyStation();
+  if (isNative() && auth.profile?.id && !storedPushToken()) {
+    void enablePushNotifications(auth.profile.id).catch((e) => console.warn('[App] push auto-register failed', e));
+  }
 });
 
 onBeforeUnmount(() => {
