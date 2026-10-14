@@ -178,6 +178,10 @@ const statusPills = [
   { value: 'IN_PROGRESS', label: 'En progreso' },
 ] as const;
 
+const openIds = ref<Record<string, boolean>>({});
+function toggleOpen(id: string): void {
+  openIds.value = { ...openIds.value, [id]: !openIds.value[id] };
+}
 const orderLimit = ref(25);
 const filteredOrders = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -223,15 +227,37 @@ async function completeOrder(id: string): Promise<void> {
   await run(() => setOrderStatus(id, 'COMPLETED'), 'Orden completada');
 }
 
-async function cancelOrder(id: string): Promise<void> {
-  const reason = window.prompt('Motivo de cancelacion', 'Cancelada por el operador');
+const cancelTarget = ref<string | null>(null);
+const cancelReason = ref('');
+const cancelOpen = computed({
+  get: () => cancelTarget.value !== null,
+  set: (v: boolean) => {
+    if (!v) cancelTarget.value = null;
+  },
+});
+const QUICK_REASONS = [
+  'Cancelada por el operador',
+  'El cliente desistió',
+  'Vehículo no se presentó',
+  'Error al crear la orden',
+];
+
+function cancelOrder(id: string): void {
+  cancelReason.value = '';
+  cancelTarget.value = id;
+}
+
+async function confirmCancel(): Promise<void> {
+  const id = cancelTarget.value;
+  const reason = cancelReason.value.trim();
   // Cancelar sin motivo dejaba el historial con un registro vacio.
-  if (reason === null) return;
-  if (!reason.trim()) {
+  if (!id) return;
+  if (!reason) {
     reject('Escribe el motivo de la cancelación.');
     return;
   }
-  await run(() => setOrderStatus(id, 'CANCELLED', reason.trim()), 'Orden cancelada');
+  cancelTarget.value = null;
+  await run(() => setOrderStatus(id, 'CANCELLED', reason), 'Orden cancelada');
 }
 </script>
 
@@ -239,6 +265,7 @@ async function cancelOrder(id: string): Promise<void> {
   <section class="stack">
     <Card tone="ink" :level="1" icon="clipboard-check" title="Consola de órdenes" hint="Arranque de servicios y cierre.">
       <template #actions>
+        <UiButton variant="primary" size="sm" icon="plus" :disabled="!live" @click="showForm = true">Nueva orden</UiButton>
         <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
       </template>
       <div class="hero">
@@ -323,7 +350,12 @@ async function cancelOrder(id: string): Promise<void> {
               </div>
             </div>
 
-            <ul class="svc-list">
+            <button type="button" class="job__toggle" :aria-expanded="Boolean(openIds[order.id])" @click="toggleOpen(order.id)">
+              <span>{{ money(order.total) }} · {{ order.items.length }} servicio{{ order.items.length === 1 ? '' : 's' }} · pagado {{ money(approvedPaid(order.id)) }}</span>
+              <Icon :name="openIds[order.id] ? 'chevron-up' : 'chevron-down'" :size="16" />
+            </button>
+
+            <ul v-show="openIds[order.id]" class="svc-list">
               <li v-for="item in order.items" :key="item.id" class="svc">
                 <span class="svc__code">{{ serviceOf(item.serviceId)?.code }}</span>
                 <span :class="['svc__state', item.status === 'COMPLETED' ? 'svc__state--ok' : '']">
@@ -343,7 +375,7 @@ async function cancelOrder(id: string): Promise<void> {
               </li>
             </ul>
 
-            <dl class="facts">
+            <dl v-show="openIds[order.id]" class="facts">
               <div class="facts__item">
                 <dt class="facts__label">Total</dt>
                 <dd class="facts__value">{{ money(order.total) }}</dd>
@@ -424,10 +456,28 @@ async function cancelOrder(id: string): Promise<void> {
       />
     </div>
 
-    <button type="button" class="fab" :disabled="!live" @click="showForm = true">
-      <Icon name="plus" :size="18" />
-      Nueva orden
-    </button>
+
+    <BottomSheet v-model="cancelOpen" title="Cancelar orden">
+      <p class="cancel__hint">Elige o escribe el motivo. Queda registrado en el historial de la orden.</p>
+      <div class="cancel__chips">
+        <button
+          v-for="r in QUICK_REASONS"
+          :key="r"
+          type="button"
+          class="pill"
+          :class="{ 'pill--on': cancelReason === r }"
+          @click="cancelReason = r"
+        >
+          {{ r }}
+        </button>
+      </div>
+      <textarea v-model="cancelReason" class="input" rows="3" placeholder="Motivo de la cancelación" aria-label="Motivo de la cancelación" />
+      <template #footer>
+        <UiButton variant="danger" size="lg" full-width icon="circle-x" :disabled="busy || !cancelReason.trim()" @click="confirmCancel">
+          Confirmar cancelación
+        </UiButton>
+      </template>
+    </BottomSheet>
 
     <BottomSheet v-model="showForm" title="Nueva orden">
       <form class="form" novalidate @submit.prevent="submit">
@@ -754,8 +804,14 @@ async function cancelOrder(id: string): Promise<void> {
 
 .hero {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: 0.1rem 0.6rem;
+}
+
+.hero__num {
+  max-width: 100%;
+  font-size: clamp(1.9rem, 10vw, 2.6rem) !important;
 }
 
 .hero__num {
@@ -785,10 +841,10 @@ async function cancelOrder(id: string): Promise<void> {
 }
 
 .pills {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.4rem;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: visible;
 }
 
 .pills::-webkit-scrollbar {
@@ -831,36 +887,8 @@ async function cancelOrder(id: string): Promise<void> {
   color: var(--muted);
 }
 
-.fab {
-  position: fixed;
-  right: 1rem;
-  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 0.75rem);
-  z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: var(--control-h);
-  padding: 0 1.4rem;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: inherit;
-  font-weight: 800;
-  font-size: 0.95rem;
-  box-shadow: var(--shadow-pop);
-  cursor: pointer;
-}
 
-.fab:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
-.fab:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
 
 .job__side {
   display: flex;
@@ -879,5 +907,42 @@ async function cancelOrder(id: string): Promise<void> {
   .list {
     padding-bottom: 5rem;
   }
+}
+
+.job__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.cancel__hint {
+  margin: 0 0 0.8rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.cancel__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.8rem;
+}
+
+.cancel__chips .pill {
+  white-space: normal;
+  text-align: left;
 }
 </style>

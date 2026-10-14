@@ -39,7 +39,13 @@ const run = async (): Promise<void> => {
       if (m.status === 'recognizing text' && m.progress === 1) console.log('  OCR reconocio (una pasada)');
     },
   });
-  await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: '300' });
+  // Mismos parametros que `src/lib/plate-ocr.ts` (incluida la lista de caracteres):
+  // probar con otros daria un OK que no refleja lo que corre en produccion.
+  await worker.setParameters({
+    tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+    user_defined_dpi: '300',
+    tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+  });
   const { data } = await worker.recognize(imagePath, {}, { text: true });
   await worker.terminate();
   // El worker de node cachea el modelo en el cwd (eng.traineddata): se limpia
@@ -67,6 +73,20 @@ const run = async (): Promise<void> => {
     ['ABC-1234', null],
     ['sin placa visible', null],
     ['ABCD-123', null],
+    // Confusiones de OCR corregidas por posicion (casos reales medidos).
+    ['COLOMBIA KEMO18 BOGOTADC', 'KEM-018'], // O por 0 en la zona de digitos
+    ['DHV9OT', 'DHV-90T'], // O por 0, placa de moto (ultima letra)
+    ['ZK0975', 'ZKO-975'], // 0 por O en la zona de letras
+    ['BGZA23', 'BGZ-423'], // A por 4
+    ['ABC-12O', 'ABC-120'], // ultima posicion ambigua: se prefiere digito
+    ['BWC89K', 'BWC-89K'], // moto con letra no confundible
+    ['ABC 12 3', 'ABC-123'], // palabras sueltas contiguas
+    // No deben inventarse placas con otras palabras del encuadre.
+    ['BOGOTA', null],
+    ['BOGOTADC SOAT2026', null],
+    ['PARQUEADERO COLOMBIA', null],
+    ['SOAT 2026', null],
+    ['ABC1234', null],
   ];
   for (const [input, expected] of fixtures) {
     assert.equal(normalizePlate(input), expected, `normalizePlate("${input}")`);

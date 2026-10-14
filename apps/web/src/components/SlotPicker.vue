@@ -212,12 +212,12 @@ function clearSlot(): void {
   position: sticky;
   top: -0.25rem;
   z-index: 2;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.4rem;
-  overflow-x: auto;
+  overflow: visible;
   padding: 0.25rem 0 0.6rem;
   background: var(--surface);
-  scrollbar-width: none;
 }
 
 .tabs::-webkit-scrollbar {

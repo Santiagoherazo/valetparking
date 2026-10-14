@@ -469,13 +469,13 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
 
 /* Pestanas en pildora segmentada. */
 .seg {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.25rem;
   padding: 0.25rem;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   background: var(--surface-3);
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: visible;
 }
 
 .seg::-webkit-scrollbar {

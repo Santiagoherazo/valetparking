@@ -28,16 +28,16 @@ import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
+import { useGeoTracking } from '@/composables/useGeoTracking';
 import {
   createParkingOperation,
-  listParkingLots,
   listOrderMedia,
+  listParkingLots,
   setAssignmentStatus,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
 } from '@/core/operations';
-import { useGeoTracking } from '@/composables/useGeoTracking';
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
 
@@ -221,27 +221,6 @@ async function advanceAssignment(id: string, current: AssignmentStatus): Promise
   await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
 }
 
-/* ------------------------------- Historial --------------------------------- */
-
-const doneAssignments = computed(() =>
-  mine.value.filter((a) => a.status === 'COMPLETED' || a.status === 'CANCELLED'),
-);
-
-/* ------------------------------ UI: pestañas ------------------------------- */
-
-type TabId = 'keys' | 'deliveries' | 'pickups' | 'transfers' | 'history';
-const tab = ref<TabId>('keys');
-const tabs = computed(() => [
-  { id: 'keys' as TabId, label: 'Llaves', count: pickups.value.length },
-  { id: 'deliveries' as TabId, label: 'Entregas', count: delegated.value.length },
-  { id: 'pickups' as TabId, label: 'Retiros', count: retiros.value.length },
-  { id: 'transfers' as TabId, label: 'Traslados', count: openAssignments.value.length },
-  { id: 'history' as TabId, label: 'Historial', count: doneAssignments.value.length },
-]);
-const pendingTotal = computed(
-  () => pickups.value.length + delegated.value.length + retiros.value.length + openAssignments.value.length,
-);
-
 /* ------------------------ Rastreo GPS de las geocercas --------------------- */
 
 const lots = ref<ParkingLotOption[]>([]);
@@ -298,22 +277,31 @@ watch(
 );
 
 onMounted(loadLots);
+
+/* ------------------------------- Historial --------------------------------- */
+
+const doneAssignments = computed(() =>
+  mine.value.filter((a) => a.status === 'COMPLETED' || a.status === 'CANCELLED'),
+);
+
+/* ------------------------------ UI: pestañas ------------------------------- */
+
+type TabId = 'keys' | 'deliveries' | 'pickups' | 'transfers' | 'history';
+const tab = ref<TabId>('keys');
+const tabs = computed(() => [
+  { id: 'keys' as TabId, label: 'Llaves', count: pickups.value.length },
+  { id: 'deliveries' as TabId, label: 'Entregas', count: delegated.value.length },
+  { id: 'pickups' as TabId, label: 'Retiros', count: retiros.value.length },
+  { id: 'transfers' as TabId, label: 'Traslados', count: openAssignments.value.length },
+  { id: 'history' as TabId, label: 'Historial', count: doneAssignments.value.length },
+]);
+const pendingTotal = computed(
+  () => pickups.value.length + delegated.value.length + retiros.value.length + openAssignments.value.length,
+);
 </script>
 
 <template>
   <section class="stack">
-    <p v-if="store.live && geoActive" class="geo">
-      <Icon name="pin" :size="13" />
-      <span>Seguimiento GPS activo</span>
-      <span v-if="geoInsideLotId" class="geo__state">· dentro del parqueadero</span>
-      <span v-else-if="geoDistanceM != null" class="geo__state">
-        · a {{ geoDistanceM }} m del parqueadero
-      </span>
-    </p>
-    <p v-else-if="store.live && geoError" class="geo geo--warn">
-      <Icon name="pin" :size="13" />
-      <span>{{ geoError }} La bitácora del parqueadero no se registrará.</span>
-    </p>
     <header class="hero">
       <div class="hero__top">
         <div>
@@ -340,6 +328,18 @@ onMounted(loadLots);
 
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
+    </p>
+    <p v-if="store.live && geoActive" class="geo">
+      <Icon name="pin" :size="13" />
+      <span>Seguimiento GPS activo</span>
+      <span v-if="geoInsideLotId" class="geo__state">· dentro del parqueadero</span>
+      <span v-else-if="geoDistanceM != null" class="geo__state">
+        · a {{ geoDistanceM }} m del parqueadero
+      </span>
+    </p>
+    <p v-else-if="store.live && geoError" class="geo geo--warn">
+      <Icon name="pin" :size="13" />
+      <span>{{ geoError }} La bitácora del parqueadero no se registrará.</span>
     </p>
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
@@ -596,12 +596,12 @@ onMounted(loadLots);
 }
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.5rem;
-  overflow-x: auto;
+  overflow: visible;
   margin: 0 -1.2rem;
   padding: 0.15rem 1.2rem;
-  scrollbar-width: none;
 }
 
 .tabs::-webkit-scrollbar {
@@ -673,6 +673,7 @@ onMounted(loadLots);
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .job__car {

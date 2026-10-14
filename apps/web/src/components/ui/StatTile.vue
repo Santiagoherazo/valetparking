@@ -117,7 +117,7 @@ const props = withDefaults(
 }
 
 .stat__value {
-  font-size: clamp(1.05rem, 5.2vw, 1.35rem);
+  font-size: clamp(0.95rem, 4.2vw, 1.2rem);
   overflow-wrap: anywhere;
   font-weight: 800;
   letter-spacing: -0.02em;

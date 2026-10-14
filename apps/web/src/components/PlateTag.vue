@@ -39,8 +39,8 @@ withDefaults(defineProps<{ plate: string; size?: 'sm' | 'md' | 'lg' }>(), { size
 }
 
 .plate--lg {
-  font-size: 1.7rem;
-  padding: 0.45rem 1rem;
+  font-size: clamp(1.2rem, 6vw, 1.7rem);
+  padding: 0.4rem clamp(0.55rem, 2.8vw, 1rem);
   border-radius: 12px;
   border-width: 3px;
 }

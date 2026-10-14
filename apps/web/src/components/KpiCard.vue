@@ -75,7 +75,6 @@ const tooltip = computed(() => props.definition.formula);
       <span v-if="deltaPct !== null && deltaPct !== undefined" class="kpi__delta" :class="`kpi__delta--${tone}`">
         {{ delta(deltaPct) }}
       </span>
-      <span v-else class="kpi__delta kpi__delta--flat">sin comparación</span>
     </footer>
   </article>
 </template>
@@ -136,13 +135,14 @@ const tooltip = computed(() => props.definition.formula);
 }
 
 .kpi__value {
-  font-size: clamp(1.1rem, 5vw, 1.4rem);
+  font-size: clamp(0.95rem, 4.3vw, 1.4rem);
+  white-space: nowrap;
   font-weight: 800;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
   line-height: 1.1;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 
 .kpi--compact .kpi__value {
