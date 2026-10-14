@@ -14,11 +14,12 @@
 -- No sustituye a ADMIN: es un arquetipo mas del catalogo dinamico de roles.
 -- ============================================================================
 
--- 1) Permitir el codigo DEVELOPER (y conservar los vigentes).
+-- 1) Permitir el codigo DEVELOPER (y conservar los vigentes, incluidos
+--    CUSTOMER/CLIENT que la migracion 04000 mantiene como filas del catalogo).
 alter table public.roles drop constraint if exists roles_code_check;
 alter table public.roles
   add constraint roles_code_check
-  check (code in ('ADMIN', 'DEVELOPER', 'VALET', 'DRIVER', 'CASHIER', 'SUPERVISOR', 'KEY', 'BANCO'));
+  check (code in ('ADMIN', 'DEVELOPER', 'VALET', 'DRIVER', 'CASHIER', 'SUPERVISOR', 'KEY', 'BANCO', 'CUSTOMER', 'CLIENT'));
 
 -- 2) El alta de cuentas (auth.users -> public.users) tambien debe aceptarlo.
 create or replace function public.handle_new_auth_user()
@@ -51,7 +52,7 @@ begin
     raise exception 'Solo el staff puede tener una cuenta de acceso';
   end if;
   v_name := coalesce(new.raw_user_meta_data ->> 'name', split_part(coalesce(new.email, ''), '@', 1));
-  v_last_name := new.raw_user_meta_data ->> 'last_name';
+  v_last_name := coalesce(new.raw_user_meta_data ->> 'last_name', '');
   v_doc_number := new.raw_user_meta_data ->> 'document_number';
   if v_doc_number is not null and v_doc_number <> '' then
     begin

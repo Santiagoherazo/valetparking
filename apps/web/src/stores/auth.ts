@@ -349,6 +349,10 @@ export const useAuthStore = defineStore('auth', () => {
 
       session.value = null;
       profile.value = isLiveMode ? null : DEMO_PROFILE;
+      // Limpiar el rol activo: si queda, quien entre despues en el mismo equipo
+      // hereda el espacio de trabajo del usuario anterior.
+      activeRole.value = null;
+      writeActiveRole(null);
       error.value = null;
       loading.value = false;
       void kvDel(PROFILE_CACHE_KEY);

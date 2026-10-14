@@ -41,9 +41,17 @@ export function likelyOffline(): boolean {
   return isOffline.value || navigator.onLine === false;
 }
 
-/** Patrones de mensaje que delatan un fallo de transporte y no de negocio. */
+/**
+ * Patrones de mensaje que delatan un fallo de transporte y no de negocio.
+ *
+ * A proposito NO incluye `TypeError`: `fetch` lanza `TypeError: Failed to fetch`
+ * (cubierto por "Failed to fetch"), pero un `TypeError` de programacion
+ * (`Cannot read properties of undefined`) tambien lo es. Clasificar todo
+ * `TypeError` como fallo de red marcaria la app offline y encolaria la operacion,
+ * ocultando el bug real bajo un reintento que nunca funcionara.
+ */
 const NETWORK_PATTERNS =
-  /Failed to fetch|fetch failed|NetworkError|Load failed|network|socket|ECONN|ERR_|aborted|timed out|webSocket|TypeError/i;
+  /Failed to fetch|fetch failed|NetworkError|Load failed|Network request failed|network|socket|ECONN|ERR_|aborted|timed out|webSocket/i;
 
 /**
  * Errores del SERVIDOR que se parecen a un fallo de red pero no lo son.
@@ -71,8 +79,12 @@ export function isNetworkFailure(error: unknown): boolean {
   const candidate = error as {
     status?: number | string;
     code?: string | number;
+    name?: string;
     message?: string;
   };
+  // Un abort/timeout del propio `timedFetch` es transporte, aunque su mensaje
+  // venga en castellano ("La petición tardó demasiado").
+  if (candidate.name === 'TimeoutError' || candidate.name === 'AbortError') return true;
   const hasServerAnswer =
     (candidate.status !== undefined && candidate.status !== 0) ||
     (typeof candidate.code === 'string' && candidate.code.trim() !== '');

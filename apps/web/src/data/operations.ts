@@ -1044,21 +1044,27 @@ export interface CreatedOrder {
 
 export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder> {
   if (input.items.length === 0) throw new Error('La orden necesita al menos un servicio');
+  // El id se genera una sola vez y viaja por la via online y la offline: si el
+  // INSERT remoto llega al servidor pero la respuesta se pierde, el reintento
+  // (offline) usa el mismo id y la PK lo delata como ya sincronizado en lugar
+  // de crear una orden duplicada.
+  const id = clientId();
   try {
-    return await createOrderRemote(input);
+    return await createOrderRemote(input, id);
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();
-    return createOrderLocal(input);
+    return createOrderLocal(input, id);
   }
 }
 
-async function createOrderRemote(input: CreateOrderInput): Promise<CreatedOrder> {
+async function createOrderRemote(input: CreateOrderInput, id: string): Promise<CreatedOrder> {
   const orderNumber = await rpc<string>('next_order_number');
 
   const orderResult = await requireSupabase()
     .from('orders')
     .insert({
+      id,
       order_number: orderNumber,
       branch_id: input.branchId,
       customer_id: input.userId,
@@ -1104,14 +1110,14 @@ async function createOrderRemote(input: CreateOrderInput): Promise<CreatedOrder>
   return { id: order.id, orderNumber: order.order_number };
 }
 
-async function createOrderLocal(input: CreateOrderInput): Promise<CreatedOrder> {
+async function createOrderLocal(input: CreateOrderInput, id: string): Promise<CreatedOrder> {
   // Sin red la numeracion sale del cork reservado (numero real del dia) o de
   // un numero provisional que el sync renumera al recuperar conexion.
   const number = orderNumberForNewOrder();
-  const id = clientId();
   const now = new Date().toISOString();
   const needsRenumber = number.provisional;
   const orderPayload: Record<string, unknown> = {
+    id,
     order_number: number.number,
     branch_id: input.branchId,
     customer_id: input.userId,
@@ -1172,15 +1178,20 @@ export async function setOrderStatus(
  */
 export async function discardPendingOrder(orderId: string): Promise<void> {
   try {
-    await requireSupabase()
+    const { error } = await requireSupabase()
       .from('orders')
       .update({
         status: 'CANCELLED',
         cancel_reason: 'Ingreso incompleto: fallo la subida de la evidencia.',
       })
       .eq('id', orderId);
-  } catch {
+    // PostgREST devuelve el fallo en `error`, no lanzando: sin esto una
+    // cancelacion rechazada por RLS pasaba desapercibida y la orden quedaba
+    // PENDING (numero consumido) sin dejar rastro.
+    if (error) console.warn('[discardPendingOrder] no se pudo cancelar:', error.message);
+  } catch (cause) {
     // Best effort: el error original que provoco la cancelacion es el importante.
+    if (!isNetworkFailure(cause)) console.warn('[discardPendingOrder] fallo:', cause);
   }
 }
 

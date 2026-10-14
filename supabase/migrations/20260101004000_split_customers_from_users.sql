@@ -74,8 +74,11 @@ delete from public.role_permissions where role_id in (select id from public.role
 -- roles CUSTOMER/CLIENT kept if still referenced
 
 -- 8) Constraint roles
+-- CUSTOMER/CLIENT se conservan en la lista aunque ya no se usen para acceso:
+-- la migracion 00300 los inserta como filas reales y aqui solo se borran sus
+-- permisos, asi que una base creada desde cero fallaria al validar la constraint.
 alter table public.roles drop constraint if exists roles_code_check;
-alter table public.roles add constraint roles_code_check check (code in ('ADMIN','VALET','DRIVER','CASHIER','SUPERVISOR','KEY','BANCO'));
+alter table public.roles add constraint roles_code_check check (code in ('ADMIN','VALET','DRIVER','CASHIER','SUPERVISOR','KEY','BANCO','CUSTOMER','CLIENT'));
 
 -- 9) Trigger
 create or replace function public.handle_new_auth_user()

@@ -106,6 +106,23 @@ supabase migration list   # `20260101001500` debe aparecer como Local | Remote
 | `20260101004400` | `drop_order_customer_user_fk.sql`                             | Aplicada (remoto)   |
 | `20260101004500` | `parking_lots_and_tracking.sql`                               | Aplicada (remoto)   |
 | `20260101004600` | `station_geofence.sql`                                        | Aplicada (remoto)   |
+| `20260101004700` | `developer_role.sql`                                          | Aplicada (remoto)   |
+| `20260101004800` | `multirole.sql`                                              | Aplicada (remoto)   |
+| `20260101004900` | `customer_email_optional.sql`                                | Aplicada (remoto)   |
+| `20260101005000` | `enable_customers_rls.sql`                                   | Aplicada (remoto)   |
+| `20260101005100` | `fix_set_user_roles_order.sql`                               | Aplicada (remoto)   |
+
+`20260101005100` corrige `set_user_roles`: antes deduplicaba con
+`array_agg(distinct ...)`, que en PostgreSQL ordena alfabeticamente y hacia que
+el rol primario (`v_codes[1]`) fuera siempre el primero por alfabeto
+(ADMIN < BANCO < DEVELOPER < KEY < VALET) en vez del elegido. Ahora deduplica
+conservando el orden de primera aparicion con `WITH ORDINALITY`.
+
+`20260101004000` y `20260101004700` se ajustaron para incluir `CUSTOMER` y
+`CLIENT` en la constraint `roles_code_check`: la migracion `00300` inserta esas
+filas en `roles` y solo se borran sus permisos, asi que una base creada desde
+cero fallaba al validar la constraint. Tambien se restauro el
+`coalesce(..., '')` de `last_name` en el trigger `handle_new_auth_user` de la 47.
 
 `20260101004500` introduce `parking_lots` (parqueaderos por sede con geocerca
 lat/lng/radio), las relaciones `sectors.parking_lot_id` /

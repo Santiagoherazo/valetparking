@@ -30,6 +30,7 @@ import {
   listPending,
   removeOp,
   blockOp,
+  updateOpPayload,
   type PendingOp,
 } from '@/lib/offline/queue';
 import { removeLocalRow } from '@/lib/offline/local';
@@ -101,17 +102,25 @@ function isDeferrable(error: unknown): boolean {
   return ((error as { code?: string })?.code ?? '') === '23503';
 }
 
-/** Fija el numero real (reserva si hace falta) para una orden provisional. */
-async function renumberOrderPayload(payload: Record<string, unknown>): Promise<void> {
-  const fresh = orderNumberForNewOrder();
-  payload.order_number = fresh.number;
-  delete payload.needsRenumber;
+/**
+ * Fija el numero real (reserva si hace falta) para una orden provisional.
+ * Devuelve `false` si no se logro un numero real: en ese caso el llamador debe
+ * aplazar la operacion, porque una orden ya insertada no se renumera despues.
+ */
+async function renumberOrderPayload(payload: Record<string, unknown>): Promise<boolean> {
+  let fresh = orderNumberForNewOrder();
   if (fresh.provisional) {
-    // Reservar ya (estamos online, es el momento) y reintentar el numero.
+    // Reservar ahora (estamos online, es el momento) y reintentar el numero.
     await ensureCork();
-    const retry = orderNumberForNewOrder();
-    if (!retry.provisional) payload.order_number = retry.number;
+    fresh = orderNumberForNewOrder();
   }
+  payload.order_number = fresh.number;
+  if (fresh.provisional) {
+    payload.needsRenumber = true;
+    return false;
+  }
+  delete payload.needsRenumber;
+  return true;
 }
 
 /** Las filas que referencian un id local reconciliado pasan a usar el real. */
@@ -127,7 +136,15 @@ async function applyCreate(op: PendingOp): Promise<void> {
   const idMap = await loadIdMap();
 
   if (op.table === 'orders' && (payload as { needsRenumber?: boolean }).needsRenumber === true) {
-    await renumberOrderPayload(payload as Record<string, unknown>);
+    const gotReal = await renumberOrderPayload(payload as Record<string, unknown>);
+    if (!gotReal) {
+      // Sin numero real no se inserta: reintentar en el proximo flush evita
+      // dejar un numero provisional fijo en una orden ya sincronizada.
+      throw Object.assign(new Error('Reservando número de orden; se aplaza.'), { defer: true });
+    }
+    // El numero real debe quedar en la cola: si no, el reintento volveria a
+    // partir del numero (provisional) original.
+    await updateOpPayload(op.id, payload as Record<string, unknown>);
   }
   rewriteRefs(op.table, payload, idMap);
 
@@ -161,6 +178,22 @@ async function applyCreate(op: PendingOp): Promise<void> {
         if (existing) {
           return await rememberMapped(op, (existing as { id: string }).id);
         }
+      }
+      if (op.table === 'order_items' && /order_id|service_id|unique_service/i.test(conflictKey(error))) {
+        // Mismo (orden, servicio) ya insertado: la respuesta se perdio en un
+        // intento previo. Es un reintento, no un duplicado real de negocio.
+        return;
+      }
+      if (op.table === 'orders' && /order_number/.test(conflictKey(error))) {
+        // Otro dispositivo consumio ese numero: tomar el siguiente del cork y
+        // reintentar en el proximo flush (la fila aun no existe, no es duplicado).
+        // El numero nuevo se persiste en la cola: sin eso el reintento partiria
+        // del numero original en conflicto y quedaria en bucle.
+        await renumberOrderPayload(payload as Record<string, unknown>);
+        await updateOpPayload(op.id, payload as Record<string, unknown>);
+        throw Object.assign(new Error('Numero de orden ocupado; se asignara otro.'), {
+          defer: true,
+        });
       }
       throw Object.assign(new Error(conflictMessage(op.table, error)), { blocked: true });
     }
@@ -222,7 +255,9 @@ async function applyMedia(op: PendingOp): Promise<void> {
   };
 
   const ext = (payload.filename.split('.').pop()?.toLowerCase() ?? '') || 'jpg';
-  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  // Ruta determinista por el id de la operacion: un reintento reescribe el mismo
+  // objeto en vez de dejar copias huerfanas en Storage. `upsert: true` lo permite.
+  const token = op.id;
   // Las fotos de inspeccion viven en su propio bucket; la media de la orden en `media`.
   const bucket = op.table === 'vehicle_inspection_photos' ? 'inspection-photos' : 'media';
   const path =
@@ -238,7 +273,7 @@ async function applyMedia(op: PendingOp): Promise<void> {
     .from(bucket)
     .upload(path, new File([blob], payload.filename, { type: contentType }), {
       cacheControl: '31536000, immutable',
-      upsert: false,
+      upsert: true,
       contentType,
     });
   if (upload.error) {
@@ -248,17 +283,22 @@ async function applyMedia(op: PendingOp): Promise<void> {
 
   const url = client.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 
+  // El INSERT de la fila es idempotente: si ya existe (PK = op.id, respuesta
+  // perdida en un intento anterior) se da por sincronizada en vez de bloquear.
+  const insertRow = async (row: Record<string, unknown>): Promise<void> => {
+    const { error } = await client.from(op.table).insert(row);
+    if (error && !isPrimaryKeyConflict(error)) throw error as unknown;
+  };
+
   if (op.table === 'vehicle_inspection_photos') {
-    const row = {
+    await insertRow({
       id: op.id,
       inspection_id: payload.inspection_id,
       photo_type: payload.photo_type ?? 'STANDARD',
       photo_url: url,
-    };
-    const { error } = await client.from(op.table).insert(row);
-    if (error) throw error as unknown;
+    });
   } else if (op.table === 'order_media') {
-    const row = {
+    await insertRow({
       id: op.id,
       order_id: payload.order_id,
       inspection_id: payload.inspection_id ?? null,
@@ -266,15 +306,9 @@ async function applyMedia(op: PendingOp): Promise<void> {
       media_type: payload.media_type,
       storage_path: path,
       description: payload.description ?? null,
-    };
-    const { error } = await client.from(op.table).insert(row);
-    if (error) throw error as unknown;
-  } else {
-    const { error } = await client.from(op.table).insert({
-      ...payload,
-      id: op.id,
     });
-    if (error) throw error as unknown;
+  } else {
+    await insertRow({ ...payload, id: op.id });
   }
 
   await blobDel(mediaId);

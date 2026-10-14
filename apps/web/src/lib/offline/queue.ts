@@ -91,6 +91,16 @@ export async function blockOp(id: string, reason: string): Promise<void> {
   blockedCount.value = next.filter((r) => Boolean(r.blocked)).length;
 }
 
+/**
+ * Actualiza el payload persistido de una operacion (p. ej. el numero de orden
+ * reasignado tras un conflicto o una reconciliacion). Sin esto los ajustes que
+ * el sync hace sobre su copia en memoria se perderian al reintentar.
+ */
+export async function updateOpPayload(id: string, payload: Record<string, unknown>): Promise<void> {
+  const next = (await readAll()).map((op) => (op.id === id ? { ...op, payload } : op));
+  await kvSet(QUEUE_KEY, next);
+}
+
 export async function listBlocked(): Promise<PendingOp[]> {
   return (await readAll()).filter((op) => Boolean(op.blocked));
 }
