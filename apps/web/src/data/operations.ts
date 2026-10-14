@@ -1777,10 +1777,23 @@ async function uploadOrderMediaRemote(
  * Los canvas de firma exportan ya a JPEG: son trazos sobre blanco, y el PNG a
  * resolucion de pantalla pesaba varios cientos de KB sin verse mejor.
  */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const parts = dataUrl.split(',', 2);
+  const header = parts.length > 0 ? parts[0] : '';
+  const data = parts.length > 1 ? parts[1] : '';
+  const mimeMatch = header ? header.match(/:(.*?);/) : null;
+  const mime = mimeMatch?.[1] ?? 'image/jpeg';
+  const base64 = data ?? '';
+  const byteString = atob(base64);
+  const array = new Uint8Array(byteString.length);
+  for (let i = 0; i < byteString.length; i++) {
+    array[i] = byteString.charCodeAt(i);
+  }
+  return new Blob([array], { type: mime });
+}
+
 export async function saveSignature(orderId: string, dataUrl: string): Promise<string> {
-  const blob = await (await fetch(dataUrl)).blob();
-  // Los dos canvas ya exportan JPEG; el nombre lo sigue siendo porque el
-  // contentType lo decide el propio blob.
+  const blob = dataUrlToBlob(dataUrl);
   const file = new File([blob], `firma-${Date.now()}.jpg`, {
     type: blob.type || 'image/jpeg',
   });
@@ -1789,8 +1802,6 @@ export async function saveSignature(orderId: string, dataUrl: string): Promise<s
     file,
     kind: 'SIGNATURE',
     mediaType: 'PHOTO',
-    // La firma ya esta al tamano de su caja: solo se reescala si el canvas
-    // salio mayor (moviles de alta densidad).
     maxSize: 1200,
   });
 }
