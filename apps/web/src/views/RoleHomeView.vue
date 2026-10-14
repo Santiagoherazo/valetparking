@@ -43,6 +43,7 @@ const auth = useAuthStore();
 const workspace = computed(() => {
   switch (auth.role) {
     case 'ADMIN':
+    case 'DEVELOPER':
       return DashboardView;
     case 'VALET':
       return ValetWorkView;
@@ -59,6 +60,8 @@ const roleInfo = computed<RoleCard | null>(() => {
   switch (auth.role) {
     case 'ADMIN':
       return { label: 'Administrador', icon: 'dashboard', description: 'Panel completo del sistema' };
+    case 'DEVELOPER':
+      return { label: 'Desarrollador', icon: 'wrench', description: 'Superusuario de desarrollo' };
     case 'VALET':
       return { label: 'Valet', icon: 'car', description: 'Traslados y entregas' };
     case 'BANCO':

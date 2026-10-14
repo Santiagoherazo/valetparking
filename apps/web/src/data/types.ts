@@ -66,7 +66,7 @@ export interface DemoCustomer {
   branchId: string | null;
   name: string;
   lastName: string;
-  email: string;
+  email: string | null;
   phone: string;
   documentType: DocumentType | null;
   documentNumber: string | null;

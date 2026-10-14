@@ -29,7 +29,7 @@ const { dataset } = storeToRefs(store);
 const { busy, error, notice, invalidKeys, validate, run, clear } = useOpsAction();
 
 /** El reembolso es de tesorería: solo Banco y Administrador (permiso payments.refund). */
-const canRefund = auth.can(['ADMIN', 'BANCO']);
+const canRefund = auth.can(['ADMIN', 'DEVELOPER', 'BANCO']);
 
 const live = store.live;
 

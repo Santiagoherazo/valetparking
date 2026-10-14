@@ -22,7 +22,7 @@ export interface LocalCustomerRow {
   branch_id: string | null;
   name: string;
   last_name: string;
-  email: string;
+  email: string | null;
   phone: string;
   document_type: string | null;
   document_number: string | null;

@@ -305,7 +305,7 @@ export interface CustomerOption {
   lastName: string;
   phone: string | null;
   documentNumber: string | null;
-  email: string;
+  email: string | null;
 }
 
 export async function findCustomerByPhone(phone: string): Promise<CustomerOption | null> {
@@ -325,7 +325,7 @@ export async function findCustomerByPhone(phone: string): Promise<CustomerOption
       lastName: data.last_name as string,
       phone: data.phone as string | null,
       documentNumber: data.document_number as string | null,
-      email: data.email as string,
+      email: data.email as string | null,
     };
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
@@ -381,7 +381,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
         last_name: (input.lastName ?? '').trim(),
         document_type: input.documentNumber ? input.documentType ?? 'CC' : null,
         document_number: input.documentNumber?.trim() || null,
-        email: `cliente-${phone}@valetparking.local`,
+        email: null,
         phone,
         status: 'ACTIVE',
       })
@@ -394,7 +394,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
         last_name: string;
         phone: string | null;
         document_number: string | null;
-        email: string;
+        email: string | null;
       }>,
       'No se pudo crear el cliente',
     );
@@ -419,7 +419,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
       last_name: (input.lastName ?? '').trim(),
       document_type: input.documentNumber ? input.documentType ?? 'CC' : null,
       document_number: input.documentNumber?.trim() || null,
-      email: `cliente-${phone}@valetparking.local`,
+      email: null,
       phone,
       status: 'ACTIVE',
     };
@@ -428,7 +428,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
       branch_id: input.branchId ?? null,
       name: input.name.trim(),
       last_name: (input.lastName ?? '').trim(),
-      email: row.email as string,
+      email: null,
       phone,
       document_type: row.document_type as DocumentType | null,
       document_number: row.document_number as string | null,
@@ -441,7 +441,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
       lastName: (input.lastName ?? '').trim(),
       phone,
       documentNumber: input.documentNumber?.trim() || null,
-      email: `cliente-${phone}@valetparking.local`,
+      email: null,
     };
   }
 }
