@@ -369,25 +369,30 @@ function requestCancel(): void {
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.55);
-  display: grid;
-  place-items: center;
-  padding: 1rem;
+  background: var(--overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   z-index: 60;
 }
 
 .modal__box {
-  width: min(520px, 100%);
-  max-height: 92vh;
+  width: 100%;
+  max-width: 540px;
+  max-height: 92dvh;
   overflow-y: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1rem;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: 1.25rem 1.25rem 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+  gap: 0.7rem;
+  box-shadow: var(--shadow-pop);
+}
+
+:root[data-theme='dark'] .modal__box {
+  border: 1px solid var(--border);
+  border-bottom: none;
 }
 
 .modal__head {
@@ -399,68 +404,97 @@ function requestCancel(): void {
 
 .modal__head h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .modal__sub {
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   color: var(--muted);
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
 }
 
 .modal__x {
-  background: transparent;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--surface-2);
   border: 0;
-  color: var(--muted);
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
   cursor: pointer;
-  font-size: 1.3rem;
+  font-size: 1.4rem;
   line-height: 1;
 }
 
 .summary {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 0.4rem;
+  gap: 0.5rem;
   margin: 0.2rem 0;
 }
 
 .summary div {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.35rem 0.5rem;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.75rem;
+}
+
+/* El saldo es lo importante: tarjeta ink. */
+.summary div:last-child {
+  background: var(--ink);
+}
+
+.summary div:last-child dt {
+  color: var(--on-ink-muted);
+}
+
+.summary div:last-child dd {
+  color: var(--on-ink);
 }
 
 .summary dt {
-  font-size: 0.62rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
 .summary dd {
-  margin: 0;
+  margin: 0.15rem 0 0;
   font-family: var(--mono);
-  font-size: 0.9rem;
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .subhead {
-  font-size: 0.8rem;
-  color: var(--text-2);
-  margin: 0.5rem 0 0.2rem;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--text);
+  margin: 0.6rem 0 0.1rem;
 }
 
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.5rem;
+  gap: 0.7rem;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.72rem;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--text-2);
+}
+
+.modal__box .input {
+  min-height: var(--tap);
+  border-radius: var(--radius-pill);
 }
 
 .field--wide {
@@ -470,15 +504,40 @@ function requestCancel(): void {
 .field--check {
   flex-direction: row;
   align-items: center;
-  gap: 0.45rem;
-  margin: 0.4rem 0;
+  gap: 0.6rem;
+  min-height: var(--tap);
+  margin: 0.2rem 0;
+  font-size: 0.88rem;
+}
+
+.field--check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  accent-color: var(--accent);
 }
 
 .capture-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
   flex-wrap: wrap;
+}
+
+.capture-row .btn {
+  min-height: var(--tap);
+  padding: 0 1.1rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.capture-row .btn--primary {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .hidden-input {
@@ -488,16 +547,17 @@ function requestCancel(): void {
 .media-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
 }
 
 .media-row {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem;
+  border-radius: var(--radius-md);
+  padding: 0.7rem;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.5rem;
   background: var(--surface-2);
 }
 
@@ -508,17 +568,19 @@ function requestCancel(): void {
 }
 
 .media-row__tag {
-  font-size: 0.62rem;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  padding: 0.05rem 0.4rem;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  padding: 0.2rem 0.6rem;
 }
 
 .media-row__type {
-  font-size: 0.62rem;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
@@ -526,30 +588,68 @@ function requestCancel(): void {
 
 .media-row__head .btn {
   margin-left: auto;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border-radius: var(--radius-pill);
+}
+
+.media-row > .btn {
+  min-height: var(--tap);
+  border-radius: var(--radius-pill);
 }
 
 .thumb {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   object-fit: cover;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 
 .link {
-  font-size: 0.72rem;
-  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent-text);
 }
 
 .hint {
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 
 .modal__foot {
+  position: sticky;
+  bottom: 0;
   display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 0.4rem;
+  gap: 0.6rem;
+  margin: 0.4rem -1.25rem 0;
+  padding: 0.8rem 1.25rem calc(0.8rem + var(--safe-bottom));
+  background: var(--surface);
+}
+
+.modal__foot .btn {
+  flex: 1;
+  min-height: var(--control-h);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.modal__foot .btn--primary {
+  flex: 2;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+@media (min-width: 640px) {
+  .modal {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .modal__box {
+    border-radius: var(--radius-xl);
+  }
 }
 </style>

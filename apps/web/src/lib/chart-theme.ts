@@ -1,61 +1,111 @@
 /**
  * Estilo comun de las graficas.
  *
- * ECharts no lee variables CSS, asi que la paleta se duplica aqui como
- * constantes. Debe coincidir con `styles/main.css`.
+ * ECharts no lee variables CSS, asi que la paleta vive aqui, una por tema, y
+ * debe coincidir con `styles/tokens.css`. Cada funcion lee `currentTheme()`
+ * (un ref): al llamarlas dentro de un `computed` la grafica se redibuja sola
+ * cuando el usuario cambia de tema.
  */
 
 import type { EChartsOption } from 'echarts';
+import { currentTheme } from '@/lib/theme';
 
-export const CHART = {
-  text: '#b3bac7',
-  muted: '#79839a',
-  grid: '#2b313d',
-  surface: '#14171d',
-  accent: '#e1251b',
-  good: '#35c98c',
-  warn: '#f2b134',
-  bad: '#ff5d6c',
-  info: '#4f8dff',
-  series: ['#e1251b', '#4f8dff', '#35c98c', '#f2b134', '#a06bff', '#22c1c3', '#ff8fb1', '#8ab4ff'],
-} as const;
+interface Palette {
+  text: string;
+  muted: string;
+  grid: string;
+  surface: string;
+  accent: string;
+  good: string;
+  warn: string;
+  bad: string;
+  info: string;
+  shadow: string;
+  series: string[];
+}
 
-const TOOLTIP = {
-  backgroundColor: CHART.surface,
-  borderColor: CHART.grid,
-  borderWidth: 1,
-  padding: [8, 11] as [number, number],
-  textStyle: { color: CHART.text, fontSize: 12 },
-  extraCssText: 'box-shadow: 0 6px 20px rgba(0,0,0,0.45); border-radius: 8px;',
+const LIGHT: Palette = {
+  text: '#424a5a',
+  muted: '#5d6677',
+  grid: '#e6e8ed',
+  surface: '#ffffff',
+  accent: '#d91e18',
+  good: '#0b7a54',
+  warn: '#b8700a',
+  bad: '#c42030',
+  info: '#1f5fcc',
+  shadow: 'rgba(21,26,35,0.18)',
+  series: ['#d91e18', '#1f5fcc', '#0b9468', '#d9830a', '#7a4fd6', '#0e8f93', '#d6457a', '#5b7fbf'],
 };
 
-const AXIS_LABEL = { color: CHART.muted, fontSize: 11 };
-
-const CATEGORY_AXIS = {
-  type: 'category' as const,
-  axisLine: { lineStyle: { color: CHART.grid } },
-  axisTick: { show: false },
-  axisLabel: AXIS_LABEL,
+const DARK: Palette = {
+  text: '#cfd5e0',
+  muted: '#9aa3b4',
+  grid: '#2a303b',
+  surface: '#1f242c',
+  accent: '#ff6459',
+  good: '#4fdca6',
+  warn: '#f6c453',
+  bad: '#ff8590',
+  info: '#7aaeff',
+  shadow: 'rgba(0,0,0,0.5)',
+  series: ['#ff6459', '#7aaeff', '#4fdca6', '#f6c453', '#b794ff', '#4fd6d8', '#ff9ec0', '#a9c4ff'],
 };
 
-const VALUE_AXIS = {
-  type: 'value' as const,
-  splitLine: { lineStyle: { color: CHART.grid, type: 'dashed' as const } },
-  axisLabel: AXIS_LABEL,
-};
+/** Paleta del tema activo. */
+export function chartPalette(): Palette {
+  return currentTheme() === 'dark' ? DARK : LIGHT;
+}
+
+function tooltip() {
+  const c = chartPalette();
+  return {
+    backgroundColor: c.surface,
+    borderColor: c.grid,
+    borderWidth: 1,
+    padding: [8, 11] as [number, number],
+    textStyle: { color: c.text, fontSize: 12 },
+    extraCssText: `box-shadow: 0 6px 20px ${c.shadow}; border-radius: 10px;`,
+  };
+}
+
+function axisLabel() {
+  return { color: chartPalette().muted, fontSize: 12 };
+}
+
+function categoryAxis() {
+  const c = chartPalette();
+  return {
+    type: 'category' as const,
+    axisLine: { lineStyle: { color: c.grid } },
+    axisTick: { show: false },
+    axisLabel: axisLabel(),
+  };
+}
+
+function valueAxis() {
+  const c = chartPalette();
+  return {
+    type: 'value' as const,
+    splitLine: { lineStyle: { color: c.grid, type: 'dashed' as const } },
+    axisLabel: axisLabel(),
+  };
+}
+
+function legendText() {
+  return { color: chartPalette().text, fontSize: 12 };
+}
 
 /** Opciones base: sin titulo, ejes listos, tooltip oscuro. */
 export function baseOption(): EChartsOption {
   return {
-    color: [...CHART.series],
+    color: [...chartPalette().series],
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: 'Inter, Segoe UI, system-ui, sans-serif' },
-    tooltip: TOOLTIP,
+    textStyle: { fontFamily: "'Plus Jakarta Sans Variable', Inter, system-ui, sans-serif" },
+    tooltip: tooltip(),
     grid: { left: 8, right: 12, top: 26, bottom: 4, containLabel: true },
   };
 }
-
-export { TOOLTIP, AXIS_LABEL, CATEGORY_AXIS, VALUE_AXIS };
 
 /** Serie de barras simple con eje de categorias. */
 export function barOption(
@@ -67,21 +117,21 @@ export function barOption(
     ...baseOption(),
     legend:
       series.length > 1
-        ? { textStyle: { color: CHART.text, fontSize: 11 }, top: 0, itemHeight: 8, itemWidth: 12 }
+        ? { textStyle: legendText(), top: 0, itemHeight: 8, itemWidth: 12 }
         : { show: false },
-    xAxis: { ...CATEGORY_AXIS, data: [...labels] },
+    xAxis: { ...categoryAxis(), data: [...labels] },
     yAxis: {
-      ...VALUE_AXIS,
-      axisLabel: { ...AXIS_LABEL, formatter: (value: number) => formatValue(value) },
+      ...valueAxis(),
+      axisLabel: { ...axisLabel(), formatter: (value: number) => formatValue(value) },
     },
     series: series.map((s, i) => ({
       name: s.name,
       type: 'bar' as const,
       data: s.data,
-      barMaxWidth: 26,
+      barMaxWidth: 20,
       itemStyle: {
-        color: series.length === 1 ? CHART.accent : CHART.series[i % CHART.series.length],
-        borderRadius: [3, 3, 0, 0],
+        color: series.length === 1 ? chartPalette().accent : chartPalette().series[i % chartPalette().series.length],
+        borderRadius: [8, 8, 0, 0],
       },
     })),
   };
@@ -97,12 +147,12 @@ export function lineOption(
     ...baseOption(),
     legend:
       series.length > 1
-        ? { textStyle: { color: CHART.text, fontSize: 11 }, top: 0, itemHeight: 8, itemWidth: 12 }
+        ? { textStyle: legendText(), top: 0, itemHeight: 8, itemWidth: 12 }
         : { show: false },
-    xAxis: { ...CATEGORY_AXIS, data: [...labels], boundaryGap: false },
+    xAxis: { ...categoryAxis(), data: [...labels], boundaryGap: false },
     yAxis: {
-      ...VALUE_AXIS,
-      axisLabel: { ...AXIS_LABEL, formatter: (value: number) => formatValue(value) },
+      ...valueAxis(),
+      axisLabel: { ...axisLabel(), formatter: (value: number) => formatValue(value) },
     },
     series: series.map((s, i) => ({
       name: s.name,
@@ -112,8 +162,8 @@ export function lineOption(
       symbol: 'circle',
       symbolSize: 5,
       showSymbol: false,
-      lineStyle: { width: 2, color: CHART.series[i % CHART.series.length] },
-      itemStyle: { color: CHART.series[i % CHART.series.length] },
+      lineStyle: { width: 2, color: chartPalette().series[i % chartPalette().series.length] },
+      itemStyle: { color: chartPalette().series[i % chartPalette().series.length] },
       areaStyle:
         series.length === 1
           ? {
@@ -124,8 +174,8 @@ export function lineOption(
                 x2: 0,
                 y2: 1,
                 colorStops: [
-                  { offset: 0, color: `${CHART.series[i % CHART.series.length]}38` },
-                  { offset: 1, color: `${CHART.series[i % CHART.series.length]}00` },
+                  { offset: 0, color: `${chartPalette().series[i % chartPalette().series.length]}38` },
+                  { offset: 1, color: `${chartPalette().series[i % chartPalette().series.length]}00` },
                 ],
               },
             }
@@ -134,40 +184,81 @@ export function lineOption(
   };
 }
 
-/** Dona con leyenda lateral, para distribuciones por categoria. */
+/** Color por estado conocido: completado = verde, cancelado = rojo, etc. */
+function statusColor(name: string): string | undefined {
+  const c = chartPalette();
+  const key = name.toLowerCase().replace(/[\s-]+/g, '_');
+  const map: Record<string, string> = {
+    completed: c.good,
+    delivered: c.good,
+    approved: c.good,
+    paid: c.good,
+    available: c.good,
+    cancelled: c.bad,
+    rejected: c.bad,
+    refunded: c.bad,
+    maintenance: c.bad,
+    in_progress: c.info,
+    parked: c.info,
+    received: c.info,
+    pending: c.warn,
+    occupied: c.warn,
+    reserved: c.muted,
+  };
+  return map[key];
+}
+
+/** Dona para distribuciones por categoria; en movil la leyenda va debajo. */
 export function pieOption(
   pairs: readonly { name: string; value: number }[],
   unit = '',
 ): EChartsOption {
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
+  const series = chartPalette().series;
   return {
     ...baseOption(),
     grid: undefined,
     tooltip: {
-      ...TOOLTIP,
+      ...tooltip(),
       formatter: (params: unknown) => {
         const p = params as { name: string; value: number; percent: number };
         return `${p.name}<br/><b>${p.value.toLocaleString('es-CO')}${unit}</b> · ${p.percent}%`;
       },
     },
-    legend: {
-      orient: 'vertical' as const,
-      right: 4,
-      top: 'middle',
-      textStyle: { color: CHART.text, fontSize: 11 },
-      itemHeight: 8,
-      itemWidth: 10,
-      formatter: (name: string) => (name.length > 16 ? `${name.slice(0, 15)}…` : name),
-    },
+    legend: narrow
+      ? {
+          type: 'scroll' as const,
+          orient: 'horizontal' as const,
+          bottom: 0,
+          left: 'center',
+          textStyle: legendText(),
+          itemHeight: 8,
+          itemWidth: 10,
+          formatter: (name: string) => (name.length > 18 ? `${name.slice(0, 17)}…` : name),
+        }
+      : {
+          orient: 'vertical' as const,
+          right: 4,
+          top: 'middle',
+          textStyle: legendText(),
+          itemHeight: 8,
+          itemWidth: 10,
+          formatter: (name: string) => (name.length > 16 ? `${name.slice(0, 15)}…` : name),
+        },
     series: [
       {
         type: 'pie' as const,
-        radius: ['52%', '78%'],
-        center: ['34%', '50%'],
+        radius: narrow ? ['48%', '70%'] : ['52%', '78%'],
+        center: narrow ? ['50%', '40%'] : ['34%', '50%'],
         avoidLabelOverlap: true,
-        itemStyle: { borderColor: CHART.surface, borderWidth: 2 },
+        itemStyle: { borderColor: chartPalette().surface, borderWidth: 3, borderRadius: 6 },
         label: { show: false },
         labelLine: { show: false },
-        data: pairs.map((p) => ({ name: p.name, value: p.value })),
+        data: pairs.map((p, i) => ({
+          name: p.name,
+          value: p.value,
+          itemStyle: { color: statusColor(p.name) ?? series[i % series.length] },
+        })),
       },
     ],
   };

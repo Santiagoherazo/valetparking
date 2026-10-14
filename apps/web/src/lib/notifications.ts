@@ -158,7 +158,6 @@ async function ensureListeners(userId: string): Promise<void> {
     listenersPromise = (async () => {
       const push = await nativePlugin();
       await push.addListener('registration', (token) => {
-        console.warn('[push] EVENT registration recibido, len=', token.value?.length);
         storePushToken(token.value);
         if (listenerUserId) {
           void registerPushToken(listenerUserId, token.value, platform(), null).catch((cause) =>
@@ -168,7 +167,7 @@ async function ensureListeners(userId: string): Promise<void> {
         settle(token.value);
       });
       await push.addListener('registrationError', (error) => {
-        console.error('[push] EVENT registrationError', error);
+        console.warn('[push] error de registro', error);
         nativeError = error?.error ?? 'error desconocido';
         settle(null);
       });
@@ -289,9 +288,7 @@ function nativeRegistrationMessage(raw: string | null): string {
  * registro falla.
  */
 async function enableNative(userId: string): Promise<string | null> {
-  console.warn('[push] enableNative userId=', userId);
   const permission = await requestNativeNotificationPermission();
-  console.warn('[push] permission=', permission);
   if (permission !== 'granted') return null;
 
   const push = await nativePlugin();
@@ -304,7 +301,6 @@ async function enableNative(userId: string): Promise<string | null> {
   let lastError: string | null = null;
   for (let attempt = 0; attempt < REGISTER_ATTEMPTS; attempt++) {
     const token = await awaitNativeToken(push);
-    console.warn('[push] intento', attempt, 'token=', token, 'error=', nativeError);
     if (token) return token;
     lastError = nativeError;
     if (isConfigurationError(lastError)) break;

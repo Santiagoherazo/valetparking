@@ -83,18 +83,18 @@ const tooltip = computed(() => props.definition.formula);
 <style scoped>
 .kpi {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.85rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  padding: 0.9rem 0.95rem;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
   min-width: 0;
-  transition: border-color 0.15s ease;
 }
 
-.kpi:hover {
-  border-color: var(--border-strong);
+:global(:root[data-theme='dark']) .kpi {
+  border-color: var(--border);
 }
 
 .kpi__head {
@@ -106,12 +106,13 @@ const tooltip = computed(() => props.definition.formula);
 
 .kpi__id {
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-pill);
 }
 
 .kpi__freq {
@@ -122,7 +123,8 @@ const tooltip = computed(() => props.definition.formula);
 }
 
 .kpi__name {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
+  font-weight: 600;
   color: var(--text-2);
   line-height: 1.3;
   min-height: 2rem;
@@ -134,16 +136,17 @@ const tooltip = computed(() => props.definition.formula);
 }
 
 .kpi__value {
-  font-family: var(--mono);
-  font-size: 1.32rem;
-  font-weight: 600;
+  font-size: clamp(1.1rem, 5vw, 1.4rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   line-height: 1.1;
   overflow-wrap: anywhere;
 }
 
 .kpi--compact .kpi__value {
-  font-size: 1.12rem;
+  font-size: 1.2rem;
 }
 
 .kpi__value--nil {
@@ -158,23 +161,30 @@ const tooltip = computed(() => props.definition.formula);
 
 .kpi__foot {
   margin-top: auto;
-  padding-top: 0.15rem;
+  padding-top: 0.2rem;
 }
 
 .kpi__delta {
-  font-family: var(--mono);
-  font-size: 0.72rem;
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-pill);
 }
 
 .kpi__delta--up {
   color: var(--good);
+  background: var(--good-soft);
 }
 
 .kpi__delta--down {
   color: var(--bad);
+  background: var(--bad-soft);
 }
 
 .kpi__delta--flat {
   color: var(--muted);
+  background: var(--surface-2);
 }
 </style>

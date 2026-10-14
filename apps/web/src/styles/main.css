@@ -15,7 +15,12 @@
 html,
 body,
 #app {
-  height: 100%;
+  min-height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -25,7 +30,18 @@ body {
   font-family: var(--sans);
   font-size: 14px;
   line-height: 1.5;
+  font-feature-settings: 'ss01', 'cv11';
   -webkit-font-smoothing: antialiased;
+  /* Evita el rebote que arrastra la pagina entera al hacer scroll en el movil. */
+  overscroll-behavior-y: none;
+}
+
+/* Cambio de tema suave, solo en los fondos principales (no en cada hijo). */
+body,
+.card {
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 h1,
@@ -33,12 +49,12 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 h2 {
-  font-size: 1.02rem;
+  font-size: 1.1rem;
 }
 
 h3 {
@@ -50,7 +66,7 @@ p {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -67,7 +83,7 @@ button {
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
@@ -123,9 +139,14 @@ th.num {
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  padding: 1.1rem 1.2rem;
+  box-shadow: var(--shadow-soft);
+}
+
+:root[data-theme='dark'] .card {
+  border-color: var(--border);
 }
 
 .card__head {
@@ -249,26 +270,34 @@ select.input,
 textarea.input {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--text);
-  font-size: 0.82rem;
-  padding: 0.42rem 0.55rem;
+  font-size: 0.88rem;
+  padding: 0.62rem 0.85rem;
   font-family: inherit;
   width: 100%;
 }
 
+.input::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
 .input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-line);
   outline-offset: 1px;
+  border-color: var(--accent);
+  background: var(--surface);
 }
 
 .btn {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   color: var(--text);
-  font-size: 0.76rem;
-  padding: 0.42rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.45rem 0.9rem;
   cursor: pointer;
 }
 
@@ -311,9 +340,9 @@ textarea.input {
 }
 
 .banner {
-  border-radius: 6px;
-  padding: 0.5rem 0.7rem;
-  font-size: 0.78rem;
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.85rem;
+  font-size: 0.8rem;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
@@ -345,7 +374,7 @@ textarea.input {
 
 .item-card {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 0.5rem 0.6rem;
   margin-bottom: 0.45rem;
   background: var(--surface-2);
@@ -372,9 +401,168 @@ textarea.input {
   background: transparent;
 }
 
+/* ------------------------------ Movil / tactil ------------------------------ */
+
+/*
+ * Pantallas tactiles: objetivos de 44px y campos a 16px. Por debajo de 16px
+ * iOS hace zoom al enfocar un campo y descuadra toda la pantalla.
+ */
+@media (pointer: coarse) {
+  .input,
+  select.input,
+  textarea.input {
+    font-size: 16px;
+    min-height: var(--control-h);
+  }
+
+  .btn {
+    min-height: var(--tap);
+    font-size: 0.88rem;
+    padding: 0.5rem 0.9rem;
+  }
+
+  .btn--tiny {
+    min-height: 36px;
+    font-size: 0.78rem;
+  }
+
+  select,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
+
+@media (max-width: 600px) {
+  body {
+    font-size: 15px;
+  }
+
+  .card {
+    padding: 1rem 1rem;
+  }
+
+  /* Una columna: los minimos de la rejilla de escritorio desbordan a 360px. */
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .field__label {
+    font-size: 0.72rem;
+  }
+
+  table {
+    font-size: 0.86rem;
+  }
+
+  thead th {
+    font-size: 0.7rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+}
+/* ---------------------- Tablas apiladas (movil) ----------------------
+ * `lib/stack-tables.ts` pone `.stack` y `data-label` en cada tabla. */
+@media (max-width: 700px) {
+  .table-wrap:has(table.stack) {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  table.stack {
+    min-width: 0 !important;
+  }
+
+  table.stack,
+  table.stack tbody,
+  table.stack tr,
+  table.stack td {
+    display: block;
+    width: 100%;
+  }
+
+  table.stack thead {
+    display: none;
+  }
+
+  table.stack tbody tr {
+    background: var(--surface-2);
+    border-radius: var(--radius-md);
+    padding: 0.55rem 0.85rem;
+    margin-bottom: 0.55rem;
+  }
+
+  table.stack tbody tr:hover td {
+    background: transparent;
+  }
+
+  table.stack td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  table.stack td::before {
+    content: attr(data-label);
+    flex: none;
+    max-width: 42%;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: left;
+  }
+
+  table.stack td.act {
+    display: block;
+    text-align: left;
+    padding-top: 0.55rem;
+  }
+
+  table.stack td.act::before {
+    display: none;
+  }
+
+  table.stack .act-row,
+  table.stack .assign {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  table.stack .assign select {
+    flex: 1 1 100%;
+  }
+
+  table.stack td:empty {
+    display: none;
+  }
+
+  .scroll-hint {
+    display: none !important;
   }
 }

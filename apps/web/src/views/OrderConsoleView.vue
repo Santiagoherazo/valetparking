@@ -6,16 +6,20 @@
  * tras cada accion el store recarga el dataset.
  */
 
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { OrderSource } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
+import PlateTag from '@/components/PlateTag.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
+import CarTop from '@/components/CarTop.vue';
 import { useDataStore } from '@/stores/data';
 import { useAuthStore } from '@/stores/auth';
 import { useOpsAction } from '@/composables/useOpsAction';
@@ -154,6 +158,7 @@ async function submit(): Promise<void> {
     'Orden creada',
   );
   if (created) {
+    showForm.value = false;
     form.userId = '';
     form.vehicleId = '';
     form.items = [{ service_id: '', quantity: 1, unitPrice: 0 }];
@@ -163,6 +168,30 @@ async function submit(): Promise<void> {
 const recentOrders = computed(() =>
   [...dataset.value.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
 );
+
+const showForm = ref(false);
+const query = ref('');
+const statusFilter = ref<'ALL' | 'PENDING' | 'IN_PROGRESS'>('ALL');
+const statusPills = [
+  { value: 'ALL', label: 'Todas' },
+  { value: 'PENDING', label: 'En cola' },
+  { value: 'IN_PROGRESS', label: 'En progreso' },
+] as const;
+
+const orderLimit = ref(25);
+const filteredOrders = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  return recentOrders.value.filter((o) => {
+    if (statusFilter.value !== 'ALL' && o.status !== statusFilter.value) return false;
+    if (!q) return true;
+    const plate = dataset.value.vehicles.find((v) => v.id === o.vehicleId)?.plate ?? '';
+    const c = dataset.value.customers.find((x) => x.id === o.userId);
+    return `${plate} ${o.orderNumber} ${c?.name ?? ''} ${c?.lastName ?? ''}`.toLowerCase().includes(q);
+  });
+});
+const visibleOrders = computed(() => filteredOrders.value.slice(0, orderLimit.value));
+
+const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
 
 const customerOf = (id: string) => dataset.value.customers.find((c) => c.id === id);
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
@@ -208,44 +237,39 @@ async function cancelOrder(id: string): Promise<void> {
 
 <template>
   <section class="stack">
-    <Card
-      :level="1"
-      icon="clipboard-check"
-      title="Consola de órdenes"
-      hint="Alta de órdenes, arranque de servicios y cierre."
-    >
-      <div class="stats">
+    <Card tone="ink" :level="1" icon="clipboard-check" title="Consola de órdenes" hint="Arranque de servicios y cierre.">
+      <template #actions>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
+      </template>
+      <div class="hero">
+        <p class="hero__num">{{ recentOrders.filter((o) => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length }}</p>
+        <p class="hero__label">órdenes activas</p>
+      </div>
+      <StatRail>
         <StatTile
           label="En cola"
           :value="recentOrders.filter((o) => o.status === 'PENDING').length"
           icon="inbox"
           tone="warn"
-          hint="Pendientes de iniciar"
         />
         <StatTile
           label="En progreso"
           :value="recentOrders.filter((o) => o.status === 'IN_PROGRESS').length"
           icon="timer"
           tone="accent"
-          hint="Servicios en ejecución"
         />
         <StatTile
           label="Listas para cerrar"
           :value="recentOrders.filter((o) => o.status === 'IN_PROGRESS' && canComplete(o)).length"
           icon="circle-check"
           tone="good"
-          hint="Servicios, pago e inspección EXIT"
         />
         <StatTile
           label="Cobrado en la cola"
           :value="money(recentOrders.reduce((sum, o) => sum + approvedPaid(o.id), 0))"
           icon="circle-dollar"
-          hint="Pagos aprobados"
         />
-      </div>
-      <template #actions>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
-      </template>
+      </StatRail>
     </Card>
 
     <p v-if="!live" class="banner banner--info">
@@ -261,9 +285,152 @@ async function cancelOrder(id: string): Promise<void> {
       {{ notice }}
     </p>
 
-    <div class="grid grid-2">
-      <Card icon="plus" title="Nueva orden" hint="El total se calcula solo (trigger)">
-        <form class="form" novalidate @submit.prevent="submit">
+    <div class="filters">
+      <input v-model="query" class="input filters__search" type="search" placeholder="Buscar placa, orden o cliente…" aria-label="Buscar órdenes" />
+      <div class="pills" role="group" aria-label="Filtrar por estado">
+        <button
+          v-for="p in statusPills"
+          :key="p.value"
+          type="button"
+          class="pill"
+          :class="{ 'pill--on': statusFilter === p.value }"
+          @click="statusFilter = p.value"
+        >
+          {{ p.label }}
+        </button>
+      </div>
+    </div>
+
+    <div class="list">
+      <p class="list__count">{{ filteredOrders.length }} de {{ recentOrders.length }} órdenes</p>
+      <ul v-if="filteredOrders.length" class="job-list">
+          <li v-for="order in visibleOrders" :key="order.id" class="job">
+            <div class="job__top">
+              <div class="job__ident">
+                <PlateTag
+                  class="job__plate"
+                  size="lg"
+                  :plate="vehicleOf(order.vehicleId)?.plate ?? '—'"
+                />
+                <p class="job__order">
+                  <span class="mono">{{ order.orderNumber }}</span> ·
+                  {{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}
+                </p>
+              </div>
+              <div class="job__side">
+                <CarTop class="job__car" />
+                <StatusBadge :status="order.status" />
+              </div>
+            </div>
+
+            <ul class="svc-list">
+              <li v-for="item in order.items" :key="item.id" class="svc">
+                <span class="svc__code">{{ serviceOf(item.serviceId)?.code }}</span>
+                <span :class="['svc__state', item.status === 'COMPLETED' ? 'svc__state--ok' : '']">
+                  <Icon :name="item.status === 'COMPLETED' ? 'circle-check' : 'clock'" :size="12" />
+                  {{ item.status }}
+                </span>
+                <UiButton
+                  v-if="order.status === 'IN_PROGRESS' && item.status !== 'COMPLETED'"
+                  variant="outline"
+                  size="xs"
+                  icon="check"
+                  :disabled="busy || !live"
+                  @click="completeItem(item.id)"
+                >
+                  Completar
+                </UiButton>
+              </li>
+            </ul>
+
+            <dl class="facts">
+              <div class="facts__item">
+                <dt class="facts__label">Total</dt>
+                <dd class="facts__value">{{ money(order.total) }}</dd>
+              </div>
+              <div class="facts__item">
+                <dt class="facts__label">Pagado</dt>
+                <dd class="facts__value">{{ money(approvedPaid(order.id)) }}</dd>
+              </div>
+              <div class="facts__item">
+                <dt class="facts__label">Creada</dt>
+                <dd class="facts__value" :title="dateTime(order.createdAt)">
+                  {{ order.createdAt.slice(0, 16).replace('T', ' ') }}
+                </dd>
+              </div>
+            </dl>
+
+            <p v-if="order.status === 'IN_PROGRESS' && !canComplete(order)" class="job__note">
+              <Icon name="info" :size="13" />
+              Requiere servicios completados, pago total e inspección EXIT
+            </p>
+
+            <div class="job__actions">
+              <UiButton
+                v-if="order.status === 'PENDING'"
+                class="tap"
+                variant="primary"
+                size="lg" full-width
+                icon="play"
+                :disabled="busy || !live"
+                @click="startOrder(order.id)"
+              >
+                Iniciar
+              </UiButton>
+              <UiButton
+                v-else-if="order.status === 'IN_PROGRESS'"
+                class="tap"
+                variant="primary"
+                size="lg" full-width
+                icon="circle-check"
+                :disabled="busy || !live || !canComplete(order)"
+                :title="
+                  canComplete(order)
+                    ? ''
+                    : 'Requiere servicios completados, pago total e inspección EXIT'
+                "
+                @click="completeOrder(order.id)"
+              >
+                Completar
+              </UiButton>
+              <UiButton
+                v-if="order.status === 'PENDING' || order.status === 'IN_PROGRESS'"
+                variant="ghost"
+                size="sm"
+                icon="circle-x"
+                :disabled="busy || !live"
+                @click="cancelOrder(order.id)"
+              >
+                Cancelar
+              </UiButton>
+              <p v-else class="job__idle">Sin acción pendiente</p>
+            </div>
+          </li>
+        </ul>
+      <UiButton
+        v-if="filteredOrders.length > orderLimit"
+        variant="outline"
+        full-width
+        @click="orderLimit += 25"
+      >
+        Ver más ({{ filteredOrders.length - orderLimit }} restantes)
+      </UiButton>
+      <EmptyState
+        v-if="!filteredOrders.length"
+        :title="recentOrders.length ? 'Ninguna orden coincide.' : 'Sin órdenes todavía.'"
+        :hint="recentOrders.length ? 'Prueba con otra búsqueda o filtro.' : 'Crea la primera orden con el botón Nueva orden.'"
+        icon="inbox"
+        tone="info"
+      />
+    </div>
+
+    <button type="button" class="fab" :disabled="!live" @click="showForm = true">
+      <Icon name="plus" :size="18" />
+      Nueva orden
+    </button>
+
+    <BottomSheet v-model="showForm" title="Nueva orden">
+      <form class="form" novalidate @submit.prevent="submit">
           <div class="form-grid">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchId') }">
               <span class="field__label">Sede</span>
@@ -358,134 +525,13 @@ async function cancelOrder(id: string): Promise<void> {
               </div>
             </div>
           </div>
-
-          <UiButton
-            type="submit"
-            variant="primary"
-            size="lg"
-            icon="receipt"
-            :loading="busy"
-            :disabled="!live"
-          >
-            {{ busy ? 'Guardando...' : `Crear orden · ${money(itemsTotal)}` }}
-          </UiButton>
         </form>
-      </Card>
-
-      <Card icon="clipboard" title="Cola de órdenes" :hint="`${recentOrders.length} órdenes recientes`">
-        <ul v-if="recentOrders.length" class="job-list">
-          <li v-for="order in recentOrders" :key="order.id" class="job">
-            <div class="job__top">
-              <div class="job__ident">
-                <p class="job__plate">
-                  {{ dataset.vehicles.find((v) => v.id === order.vehicleId)?.plate ?? '—' }}
-                </p>
-                <p class="job__order">
-                  <span class="mono">{{ order.orderNumber }}</span> ·
-                  {{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}
-                </p>
-              </div>
-              <StatusBadge :status="order.status" />
-            </div>
-
-            <ul class="svc-list">
-              <li v-for="item in order.items" :key="item.id" class="svc">
-                <span class="svc__code">{{ serviceOf(item.serviceId)?.code }}</span>
-                <span :class="['svc__state', item.status === 'COMPLETED' ? 'svc__state--ok' : '']">
-                  <Icon :name="item.status === 'COMPLETED' ? 'circle-check' : 'clock'" :size="12" />
-                  {{ item.status }}
-                </span>
-                <UiButton
-                  v-if="order.status === 'IN_PROGRESS' && item.status !== 'COMPLETED'"
-                  variant="outline"
-                  size="xs"
-                  icon="check"
-                  :disabled="busy || !live"
-                  @click="completeItem(item.id)"
-                >
-                  Completar
-                </UiButton>
-              </li>
-            </ul>
-
-            <dl class="facts">
-              <div class="facts__item">
-                <dt class="facts__label">Total</dt>
-                <dd class="facts__value">{{ money(order.total) }}</dd>
-              </div>
-              <div class="facts__item">
-                <dt class="facts__label">Pagado</dt>
-                <dd class="facts__value">{{ money(approvedPaid(order.id)) }}</dd>
-              </div>
-              <div class="facts__item">
-                <dt class="facts__label">Creada</dt>
-                <dd class="facts__value" :title="dateTime(order.createdAt)">
-                  {{ order.createdAt.slice(0, 16).replace('T', ' ') }}
-                </dd>
-              </div>
-            </dl>
-
-            <p v-if="order.status === 'IN_PROGRESS' && !canComplete(order)" class="job__note">
-              <Icon name="info" :size="13" />
-              Requiere servicios completados, pago total e inspección EXIT
-            </p>
-
-            <div class="job__actions">
-              <UiButton
-                v-if="order.status === 'PENDING'"
-                class="tap"
-                variant="primary"
-                size="lg"
-                icon="play"
-                :disabled="busy || !live"
-                @click="startOrder(order.id)"
-              >
-                Iniciar
-              </UiButton>
-              <UiButton
-                v-else-if="order.status === 'IN_PROGRESS'"
-                class="tap"
-                variant="primary"
-                size="lg"
-                icon="circle-check"
-                :disabled="busy || !live || !canComplete(order)"
-                :title="
-                  canComplete(order)
-                    ? ''
-                    : 'Requiere servicios completados, pago total e inspección EXIT'
-                "
-                @click="completeOrder(order.id)"
-              >
-                Completar
-              </UiButton>
-              <UiButton
-                v-if="order.status === 'PENDING' || order.status === 'IN_PROGRESS'"
-                variant="ghost"
-                size="sm"
-                icon="circle-x"
-                :disabled="busy || !live"
-                @click="cancelOrder(order.id)"
-              >
-                Cancelar
-              </UiButton>
-              <p v-else class="job__idle">Sin acción pendiente</p>
-            </div>
-          </li>
-        </ul>
-
-        <EmptyState
-          v-else
-          title="Sin órdenes todavía."
-          hint="Registra la primera orden en el formulario para empezar a operarla."
-          icon="inbox"
-          tone="info"
-        >
-          <UiButton variant="primary" size="sm" icon="plus" :disabled="busy || !live" @click="submit">
-            Crear orden
-          </UiButton>
-        </EmptyState>
-      </Card>
-    </div>
+      <template #footer>
+        <UiButton variant="primary" size="lg" icon="receipt" full-width :loading="busy" :disabled="!live" @click="submit">
+          {{ busy ? 'Guardando...' : `Crear orden · ${money(itemsTotal)}` }}
+        </UiButton>
+      </template>
+    </BottomSheet>
   </section>
 </template>
 
@@ -493,7 +539,7 @@ async function cancelOrder(id: string): Promise<void> {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .stats {
@@ -506,13 +552,51 @@ async function cancelOrder(id: string): Promise<void> {
 .banner {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
+  border-radius: var(--radius-lg);
+  border-color: transparent;
+  padding: 0.75rem 1rem;
+}
+
+:root[data-theme='dark'] .banner--error,
+:root[data-theme='dark'] .banner--ok,
+:root[data-theme='dark'] .banner--info,
+:root[data-theme='dark'] .banner--warn {
+  border-color: var(--border);
+}
+
+.hint-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* Fila "suave": relleno gris sobre la tarjeta blanca, sin borde duro. */
+.facts__label,
+.task__label {
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
+.tap {
+  min-height: var(--tap);
+  min-width: var(--tap);
+}
+
+@media (max-width: 600px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
 }
 
 .items {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
 }
 
 .items__head {
@@ -535,17 +619,21 @@ async function cancelOrder(id: string): Promise<void> {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.65rem;
 }
 
 .job {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.7rem 0.75rem;
-  border: 1px solid var(--border);
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+}
+
+:root[data-theme='dark'] .job {
+  border-color: var(--border);
 }
 
 .job__top {
@@ -559,23 +647,13 @@ async function cancelOrder(id: string): Promise<void> {
   min-width: 0;
 }
 
-/* La placa es el dato que se compara con el papel: mono y con peso. */
 .job__plate {
   display: inline-block;
-  font-family: var(--mono);
-  font-size: 1.1rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-sm);
-  padding: 0.08rem 0.45rem;
 }
 
 .job__order {
-  margin-top: 0.25rem;
-  font-size: 0.76rem;
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
   color: var(--text-2);
 }
 
@@ -585,22 +663,26 @@ async function cancelOrder(id: string): Promise<void> {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.4rem;
 }
 
 .svc {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.4rem;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  gap: 0.4rem;
+  padding: 0.3rem 0.7rem;
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+}
+
+:root[data-theme='dark'] .svc {
+  border-color: var(--border);
 }
 
 .svc__code {
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   color: var(--text);
 }
 
@@ -608,7 +690,7 @@ async function cancelOrder(id: string): Promise<void> {
   display: inline-flex;
   align-items: center;
   gap: 0.18rem;
-  font-size: 0.64rem;
+  font-size: 0.68rem;
   color: var(--muted);
 }
 
@@ -619,7 +701,7 @@ async function cancelOrder(id: string): Promise<void> {
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 0.5rem;
+  gap: 0.6rem;
   margin: 0;
 }
 
@@ -630,17 +712,10 @@ async function cancelOrder(id: string): Promise<void> {
   min-width: 0;
 }
 
-.facts__label {
-  font-size: 0.63rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
 .facts__value {
   margin: 0;
   font-family: var(--mono);
-  font-size: 0.8rem;
+  font-size: 0.84rem;
   color: var(--text);
 }
 
@@ -648,12 +723,12 @@ async function cancelOrder(id: string): Promise<void> {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.7rem;
+  font-size: 0.76rem;
   color: var(--warn);
 }
 
 .job__idle {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--muted);
 }
 
@@ -662,12 +737,6 @@ async function cancelOrder(id: string): Promise<void> {
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-}
-
-/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
-.tap {
-  min-height: 44px;
-  min-width: 44px;
 }
 
 @media (max-width: 640px) {
@@ -679,6 +748,136 @@ async function cancelOrder(id: string): Promise<void> {
 @media (min-width: 48rem) {
   .job__actions {
     justify-content: flex-end;
+  }
+}
+/* ------------------------- Consola movil: hero, filtros, FAB ------------------------- */
+
+.hero {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.hero__num {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-ink);
+}
+
+.hero__label {
+  font-size: 0.85rem;
+  color: var(--on-ink-muted);
+}
+
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.filters__search {
+  width: 100%;
+  border-radius: var(--radius-pill);
+  min-height: var(--tap);
+}
+
+.pills {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pills::-webkit-scrollbar {
+  display: none;
+}
+
+.pill {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:root[data-theme='dark'] .pill {
+  border-color: var(--border);
+}
+
+.pill--on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 4.5rem);
+}
+
+.list__count {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 0.75rem);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: var(--control-h);
+  padding: 0 1.4rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.95rem;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+
+.fab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fab:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.job__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  flex: none;
+}
+
+.job__car {
+  width: 22px;
+  height: auto;
+}
+
+@media (min-width: 700px) {
+  .list {
+    padding-bottom: 5rem;
   }
 }
 </style>

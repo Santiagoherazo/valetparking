@@ -138,49 +138,63 @@ onBeforeUnmount(revoke);
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(15, 23, 42, 0.62);
-  display: grid;
-  place-items: center;
-  padding: 1rem;
+  background: var(--overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
 }
 
 .card {
-  width: min(420px, 100%);
+  width: 100%;
+  max-width: 480px;
+  max-height: 92dvh;
+  overflow-y: auto;
   background: var(--surface);
-  border-radius: 12px;
-  padding: 1rem;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-pop);
+  padding: 1.25rem 1.25rem calc(1.25rem + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.9rem;
+}
+
+:root[data-theme='dark'] .card {
+  border: 1px solid var(--border);
+  border-bottom: none;
 }
 
 .card h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .sub {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  font-size: 0.78rem;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--text-2);
 }
 
 .field input {
-  font-size: 0.85rem;
+  font-size: 0.95rem;
+  min-height: var(--tap);
+  border-radius: var(--radius-md);
 }
 
 .field__error {
   margin: 0;
-  font-size: 0.75rem;
-  color: var(--danger, #b42318);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--bad);
 }
 
 .preview img,
@@ -188,13 +202,44 @@ onBeforeUnmount(revoke);
   width: 100%;
   max-height: 260px;
   object-fit: contain;
-  border-radius: 8px;
-  background: #000;
+  border-radius: var(--radius-md);
+  background: var(--ink);
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: 0.6rem;
+}
+
+.actions .btn {
+  min-height: var(--control-h);
+  padding: 0 1.4rem;
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+
+.actions .btn.ghost {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.actions .btn:disabled {
+  opacity: 0.5;
+}
+
+@media (min-width: 640px) {
+  .overlay {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .card {
+    border-radius: var(--radius-xl);
+    padding-bottom: 1.25rem;
+  }
 }
 </style>

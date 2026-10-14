@@ -85,19 +85,30 @@ const KIND_LABEL: Record<string, string> = {
 <style scoped>
 .gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
-  gap: 0.4rem;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 0.5rem;
 }
 
 .tile {
   position: relative;
   aspect-ratio: 1;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   overflow: hidden;
   padding: 0;
-  background: var(--surface-2);
+  background: var(--surface-3);
   cursor: pointer;
+  min-width: var(--tap);
+  min-height: var(--tap);
+}
+
+:root[data-theme='dark'] .tile {
+  border-color: var(--border);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .tile img {
@@ -112,20 +123,22 @@ const KIND_LABEL: Record<string, string> = {
   place-items: center;
   width: 100%;
   height: 100%;
-  font-size: 1.4rem;
-  color: var(--accent);
+  font-size: 1.5rem;
+  color: var(--accent-text);
 }
 
 .tile__tag {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  font-size: 0.56rem;
+  left: 0.3rem;
+  right: 0.3rem;
+  bottom: 0.3rem;
+  font-size: 0.6rem;
+  font-weight: 600;
   text-align: center;
-  padding: 0.1rem 0.2rem;
-  background: rgba(15, 23, 42, 0.6);
-  color: #fff;
+  padding: 0.12rem 0.3rem;
+  border-radius: var(--radius-pill);
+  background: var(--overlay);
+  color: var(--on-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -135,52 +148,74 @@ const KIND_LABEL: Record<string, string> = {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(15, 23, 42, 0.75);
+  background: var(--overlay);
   display: grid;
-  place-items: center;
-  padding: 1rem;
+  place-items: end center;
+  padding: 0;
 }
 
 .lightbox__box {
   width: min(640px, 100%);
-  max-height: 92vh;
+  max-height: 92dvh;
   overflow: auto;
   background: var(--surface);
-  border-radius: 12px;
-  padding: 0.6rem;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: 0.9rem 1rem calc(1rem + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
+  box-shadow: var(--shadow-pop);
 }
 
 .lightbox__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.82rem;
-  color: var(--text-2);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .lightbox__x {
-  background: transparent;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--surface-2);
   border: 0;
-  font-size: 1.3rem;
+  border-radius: var(--radius-pill);
+  font-size: 1.4rem;
   line-height: 1;
-  color: var(--muted);
+  color: var(--text-2);
   cursor: pointer;
+}
+
+.lightbox__x:hover {
+  background: var(--surface-3);
 }
 
 .lightbox__box img,
 .lightbox__box video {
   width: 100%;
-  max-height: 74vh;
+  max-height: 70dvh;
   object-fit: contain;
-  border-radius: 8px;
-  background: #000;
+  border-radius: var(--radius-md);
+  background: var(--ink);
 }
 
 .lightbox__note {
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   color: var(--muted);
+}
+
+@media (min-width: 700px) {
+  .lightbox {
+    place-items: center;
+    padding: 1rem;
+  }
+
+  .lightbox__box {
+    border-radius: var(--radius-xl);
+  }
 }
 </style>

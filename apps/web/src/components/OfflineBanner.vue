@@ -42,13 +42,18 @@ const message = computed<string>(() => {
 .offline-banner {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  background: var(--warning-soft, #fff7e6);
-  border: 1px solid var(--warning-line, #edd9a8);
-  color: var(--warning, #8a6116);
-  padding: 0.45rem 0.9rem;
-  font-size: 0.76rem;
-  border-radius: var(--radius-md);
+  gap: 0.6rem;
+  background: var(--warn-soft);
+  color: var(--warn);
+  padding: 0.6rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+}
+
+:root[data-theme='dark'] .offline-banner {
+  border-color: var(--warn-line);
 }
 
 .offline-banner__dot {
@@ -56,7 +61,7 @@ const message = computed<string>(() => {
   height: 8px;
   flex: none;
   border-radius: 50%;
-  background: var(--warning, #d9a13b);
+  background: var(--warn);
   animation: offline-pulse 1.6s ease-in-out infinite;
 }
 

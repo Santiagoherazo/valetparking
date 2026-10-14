@@ -44,7 +44,7 @@ const props = withDefaults(
   gap: 0.5rem;
   text-align: center;
   padding: 2rem 1rem;
-  border: 1px dashed var(--border);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
@@ -58,17 +58,22 @@ const props = withDefaults(
 .state__icon {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   flex: none;
-  border-radius: 50%;
-  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
   color: var(--muted);
 }
 
 .state--compact .state__icon {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+}
+
+:global(:root[data-theme='dark']) .state {
+  border: 1px solid var(--border);
 }
 
 .state--bad .state__icon {
@@ -95,8 +100,8 @@ const props = withDefaults(
 }
 
 .state__title {
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .state__hint {

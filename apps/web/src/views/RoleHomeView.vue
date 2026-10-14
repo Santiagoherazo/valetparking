@@ -142,10 +142,11 @@ const actions = computed<ActionCard[]>(() => {
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  background: linear-gradient(180deg, var(--surface) 0%, transparent 100%);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  padding: 1.1rem 1.25rem;
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  padding: 1.25rem;
 }
 
 .home__identity {
@@ -157,30 +158,31 @@ const actions = computed<ActionCard[]>(() => {
 .home__avatar {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  color: var(--accent);
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  flex: none;
 }
 
 .home__eyebrow {
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  color: var(--text-2);
+  color: var(--on-ink-muted);
 }
 
 .home__title {
   font-size: 1.4rem;
-  font-weight: 600;
+  font-weight: 800;
   margin: 0.15rem 0;
+  color: var(--on-ink);
 }
 
 .home__sub {
   font-size: 0.88rem;
-  color: var(--muted);
+  color: var(--on-ink-muted);
 }
 
 .home__meta {
@@ -192,13 +194,13 @@ const actions = computed<ActionCard[]>(() => {
 .home__pill {
   display: inline-flex;
   align-items: center;
-  height: 1.9rem;
-  padding: 0 0.8rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
+  min-height: 2rem;
+  padding: 0 0.9rem;
+  border-radius: var(--radius-pill);
+  background: var(--ink-2);
   font-size: 0.78rem;
-  color: var(--text-2);
+  font-weight: 700;
+  color: var(--on-ink);
 }
 
 .home__grid {
@@ -211,18 +213,17 @@ const actions = computed<ActionCard[]>(() => {
   display: flex;
   align-items: center;
   gap: 0.8rem;
+  min-height: var(--control-h);
   padding: 0.9rem 1rem;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
   background: var(--surface-2);
   color: inherit;
   text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
 .home__card:hover {
   background: var(--surface-3);
-  border-color: var(--border-strong);
 }
 
 .home__card:active {
@@ -237,12 +238,11 @@ const actions = computed<ActionCard[]>(() => {
 .home__card-icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-md);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  color: var(--accent);
+  color: var(--accent-text);
   flex: none;
 }
 
@@ -255,17 +255,21 @@ const actions = computed<ActionCard[]>(() => {
 
 .home__card-title {
   font-size: 0.95rem;
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .home__card-hint {
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 
 .home__card-arrow {
   margin-left: auto;
   color: var(--muted);
+}
+
+:root[data-theme='dark'] .home__header {
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 640px) {

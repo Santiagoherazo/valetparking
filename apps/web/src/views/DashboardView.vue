@@ -6,16 +6,20 @@
  * el periodo anterior y cuatro graficas que explican de donde sale el numero.
  */
 
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { EChartsOption } from 'echarts';
 import EChart from '@/components/EChart.vue';
-import KpiCard from '@/components/KpiCard.vue';
+import { RouterLink } from 'vue-router';
+import Icon from '@/components/Icon.vue';
+import type { IconName } from '@/components/Icon.vue';
 import Card from '@/components/ui/Card.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
 import { barOption, lineOption, pieOption } from '@/lib/chart-theme';
-import { count, businessHour, businessWeekdayIndex, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
+import { ACTIVE_OPERATION_STATUSES } from '@/data/types';
+import { count, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
 
 /**
  * Indicadores de cabecera y si subir es bueno.
@@ -111,8 +115,7 @@ const hourOption = computed<EChartsOption>(() => {
   for (const order of dataset.value.orders) {
     if (order.createdAt < range.value.from || order.createdAt >= range.value.to) continue;
     if (branchId.value && order.branchId !== branchId.value) continue;
-    const h = businessHour(order.createdAt);
-    buckets[h] = (buckets[h] ?? 0) + 1;
+    buckets[new Date(order.createdAt).getHours()] = (buckets[new Date(order.createdAt).getHours()] ?? 0) + 1;
   }
   return barOption(
     buckets.map((_, h) => `${String(h).padStart(2, '0')}h`),
@@ -128,8 +131,7 @@ const weekdayOption = computed<EChartsOption>(() => {
   for (const item of dataset.value.orders) {
     if (item.createdAt < range.value.from || item.createdAt >= range.value.to) continue;
     if (branchId.value && item.branchId !== branchId.value) continue;
-    const d = businessWeekdayIndex(item.createdAt);
-    buckets[d] = (buckets[d] ?? 0) + 1;
+    buckets[new Date(item.createdAt).getDay()] = (buckets[new Date(item.createdAt).getDay()] ?? 0) + 1;
   }
   return barOption(
     order.map((d) => d),
@@ -171,68 +173,157 @@ const statusBreakdown = computed(() => {
 });
 
 const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.value));
+
+/* ------------------------ Hero y accesos rapidos ------------------------ */
+
+const revenue = computed(() => headline.value.find((h) => h.id === 'F02'));
+const revenueDelta = computed(() => revenue.value?.deltaPct ?? null);
+
+const orderBranch = (orderId: string): string | undefined =>
+  dataset.value.orders.find((o) => o.id === orderId)?.branchId;
+
+const counts = computed(() => {
+  const inBranch = (b: string | undefined) => !branchId.value || b === branchId.value;
+  const orders = dataset.value.orders.filter(
+    (o) => (o.status === 'PENDING' || o.status === 'IN_PROGRESS') && inBranch(o.branchId),
+  ).length;
+  const parked = dataset.value.parkingOperations.filter(
+    (op) => ACTIVE_OPERATION_STATUSES.includes(op.status) && inBranch(orderBranch(op.orderId)),
+  ).length;
+  const payments = dataset.value.payments.filter(
+    (p) => p.status === 'PENDING' && inBranch(orderBranch(p.orderId)),
+  ).length;
+  const assignments = dataset.value.assignments.filter(
+    (a) => a.status !== 'COMPLETED' && a.status !== 'CANCELLED',
+  ).length;
+  const freeSpaces = dataset.value.spaces.filter(
+    (s) => inBranch(s.branchId) && s.status !== 'OCCUPIED',
+  ).length;
+  return { orders, parked, payments, assignments, freeSpaces };
+});
+
+interface QuickLink {
+  to: string;
+  label: string;
+  icon: IconName;
+  count: number | null;
+}
+
+const quickLinks = computed<QuickLink[]>(() => [
+  { to: '/operar/ordenes', label: 'Órdenes', icon: 'receipt', count: counts.value.orders },
+  { to: '/operar/parqueo', label: 'Parqueo', icon: 'car', count: counts.value.parked },
+  { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', count: counts.value.payments },
+  { to: '/operar/inspecciones', label: 'Inspecciones', icon: 'clipboard-check', count: null },
+  { to: '/operar/asignaciones', label: 'Asignaciones', icon: 'users', count: counts.value.assignments },
+  { to: '/espacios', label: 'Espacios', icon: 'parking', count: counts.value.freeSpaces },
+  { to: '/kpis', label: 'KPIs', icon: 'gauge', count: null },
+  { to: '/admin', label: 'Administración', icon: 'settings', count: null },
+]);
+
+const TABS = [
+  { id: 'revenue', label: 'Ingresos' },
+  { id: 'orders', label: 'Órdenes' },
+  { id: 'hours', label: 'Horas' },
+  { id: 'services', label: 'Servicios' },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+const tab = ref<TabId>('revenue');
+
+const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx: number) =>
+  idx === 0
+    ? 'ink'
+    : item.deltaPct === null
+      ? 'neutral'
+      : item.higherIsBetter
+        ? item.deltaPct >= 0 ? 'good' : 'bad'
+        : item.deltaPct <= 0 ? 'good' : 'bad';
 </script>
 
 <template>
   <section class="stack">
-    <!-- 1) KPIs cabecera -->
-    <Card :level="1" title="Resumen ejecutivo" icon="dashboard" hint="Cómo va el negocio">
-      <div class="stat-tiles">
+    <!-- Hero -->
+    <Card :level="1" tone="ink" title="Ingreso neto" icon="dollar" :hint="store.rangeLabel" class="hero">
+      <p class="hero__value">{{ revenue?.value == null ? 'n/d' : compact(revenue.value) }}</p>
+      <p v-if="revenueDelta !== null" class="hero__delta" :class="revenueDelta >= 0 ? 'hero__delta--up' : 'hero__delta--down'">
+        <Icon name="trending-up" :size="14" />
+        {{ revenueDelta > 0 ? '+' : '' }}{{ revenueDelta }}% vs período anterior
+      </p>
+      <p v-else class="hero__delta">Sin comparación con el período anterior</p>
+    </Card>
+
+    <!-- Accesos rapidos -->
+    <section class="block" aria-labelledby="qa-title">
+      <h2 id="qa-title" class="block__title">Accesos rápidos</h2>
+      <div class="quick">
+        <RouterLink v-for="q in quickLinks" :key="q.to" :to="q.to" class="tile">
+          <span class="tile__icon"><Icon :name="q.icon" :size="20" /></span>
+          <span class="tile__label">{{ q.label }}</span>
+          <span v-if="q.count !== null" class="tile__count">{{ count(q.count) }}</span>
+        </RouterLink>
+      </div>
+    </section>
+
+    <!-- Resumen -->
+    <section class="block" aria-labelledby="rs-title">
+      <h2 id="rs-title" class="block__title">Resumen</h2>
+      <StatRail>
         <StatTile
-          v-for="item in headline.slice(0, 5)"
+          v-for="(item, idx) in headline"
           :key="item.id"
           :label="item.label"
           :value="item.value === null ? 'n/d' : count(item.value)"
           :hint="item.deltaPct === null ? 'sin comparación' : (item.deltaPct > 0 ? '+' : '') + item.deltaPct + '% vs período anterior'"
-          :tone="item.deltaPct === null ? 'neutral' : (item.higherIsBetter ? (item.deltaPct >= 0 ? 'good' : 'bad') : (item.deltaPct <= 0 ? 'good' : 'bad'))"
+          :tone="tone(item, idx)"
         />
+      </StatRail>
+      <RouterLink to="/kpis" class="more">
+        Ver todos los KPIs
+        <Icon name="chevron-right" :size="16" />
+      </RouterLink>
+    </section>
+
+    <!-- Graficas -->
+    <Card title="Tendencias" icon="activity" :hint="store.rangeLabel">
+      <div class="seg" role="tablist" aria-label="Gráficas">
+        <button
+          v-for="t in TABS"
+          :key="t.id"
+          type="button"
+          role="tab"
+          class="seg__btn"
+          :class="{ 'seg__btn--on': tab === t.id }"
+          :aria-selected="tab === t.id"
+          @click="tab = t.id"
+        >{{ t.label }}</button>
       </div>
-    </Card>
 
-    <div class="grid kpi-grid">
-      <KpiCard
-        v-for="item in headline"
-        :key="item.id"
-        :definition="item.definition!"
-        :value="item.value"
-        :unit="item.unit"
-        :previous="item.previous"
-        :delta-pct="item.deltaPct"
-        :higher-is-better="item.higherIsBetter"
-      />
-    </div>
-
-    <!-- 2) Estado de operación -->
-    <Card :level="2" title="Estado de operación" icon="activity" hint="Estado actual del negocio">
-      <div class="grid grid-2">
-        <Card title="Ingreso neto por día" hint="Cobrado menos reembolsos" icon="dollar">
-          <EChart :option="revenueOption" height="240px" />
-        </Card>
-
-        <Card title="Órdenes por día" hint="Creadas en el período" icon="receipt">
+      <div v-if="tab === 'revenue'">
+        <p class="chart-title">Ingreso neto por día</p>
+        <EChart :option="revenueOption" height="260px" />
+      </div>
+      <div v-else-if="tab === 'orders'" class="chart-pair">
+        <div>
+          <p class="chart-title">Órdenes por día</p>
           <EChart :option="ordersByDayOption" height="240px" />
-        </Card>
-
-        <Card title="Estado de las órdenes" :hint="count(statusBreakdown.reduce((a, b) => a + b.value, 0)) + ' en total'" icon="circle-alert">
+        </div>
+        <div>
+          <p class="chart-title">Estado de las órdenes · {{ count(statusBreakdown.reduce((a, b) => a + b.value, 0)) }} en total</p>
           <EChart :option="statusOption" height="240px" />
-        </Card>
-
-        <Card title="Llegadas por hora" hint="Picos de mañana y tarde" icon="clock">
-          <EChart :option="hourOption" height="240px" />
-        </Card>
+        </div>
       </div>
-    </Card>
-
-    <!-- 3) Detalle -->
-    <Card :level="2" title="Detalle" icon="trending-up" hint="Descomposicion para analisis">
-      <div class="grid grid-2">
-        <Card title="Ingreso por servicio" :hint="store.rangeLabel" icon="circle-dollar">
-          <EChart :option="serviceOption" height="240px" />
-        </Card>
-
-        <Card title="Órdenes por día de la semana" :hint="store.rangeLabel" icon="calendar">
+      <div v-else-if="tab === 'hours'" class="chart-pair">
+        <div>
+          <p class="chart-title">Llegadas por hora</p>
+          <EChart :option="hourOption" height="240px" />
+        </div>
+        <div>
+          <p class="chart-title">Órdenes por día de la semana</p>
           <EChart :option="weekdayOption" height="240px" />
-        </Card>
+        </div>
+      </div>
+      <div v-else>
+        <p class="chart-title">Ingreso por servicio</p>
+        <EChart :option="serviceOption" height="260px" />
       </div>
     </Card>
   </section>
@@ -242,12 +333,199 @@ const statusOption = computed<EChartsOption>(() => pieOption(statusBreakdown.val
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1.1rem;
+  min-width: 0;
 }
 
-.stat-tiles {
+.hero__value {
+  font-size: clamp(2.2rem, 11vw, 3rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-ink);
+}
+
+.hero__delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  align-self: flex-start;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--ink-2);
+  color: var(--on-ink-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.hero__delta--up {
+  color: var(--good);
+}
+
+.hero__delta--down {
+  color: var(--bad);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.block__title {
+  font-size: 1rem;
+  font-weight: 700;
+  padding: 0 0.2rem;
+}
+
+.quick {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.7rem;
+  min-height: 7rem;
+  padding: 0.95rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  color: var(--text);
+  text-decoration: none;
+  transition: transform 0.15s ease;
+}
+
+.tile:active {
+  transform: scale(0.97);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:global(:root[data-theme='dark']) .tile {
+  border: 1px solid var(--border);
+}
+
+.tile__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.tile__label {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.tile__count {
+  position: absolute;
+  top: 0.85rem;
+  right: 0.85rem;
+  min-width: 1.7rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  align-self: stretch;
+  min-height: var(--tap);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  color: var(--accent-text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Pestanas en pildora segmentada. */
+.seg {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.seg::-webkit-scrollbar {
+  display: none;
+}
+
+.seg__btn {
+  flex: 1 0 auto;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seg__btn--on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.seg__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chart-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.chart-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 760px) {
+  .quick {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .chart-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

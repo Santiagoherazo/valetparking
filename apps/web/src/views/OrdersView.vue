@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Listado de ordenes con busqueda y filtro por estado. */
 
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
@@ -9,8 +9,16 @@ import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
 import { count, dateTime, money, relative } from '@/lib/format';
+
+const STATUS_ES: Record<string, string> = {
+  COMPLETED: 'Completadas',
+  IN_PROGRESS: 'En curso',
+  PENDING: 'Pendientes',
+  CANCELLED: 'Canceladas',
+};
 
 const store = useDataStore();
 const { dataset, range, branchId } = storeToRefs(store);
@@ -21,12 +29,6 @@ const page = ref(0);
 const PAGE_SIZE = 60;
 
 const STATUSES = ['all', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'CANCELLED'];
-
-// Al cambiar cualquier filtro se vuelve a la primera pagina: sino quedaba en una
-// pagina intermedia de la lista anterior y parecia que "Anterior" no hacia nada.
-watch([search, statusFilter, branchId, range], () => {
-  page.value = 0;
-});
 
 const orders = computed(() =>
   dataset.value.orders
@@ -97,12 +99,12 @@ function exportCsv(): void {
       icon="receipt"
       :hint="`${store.rangeLabel} · ${store.activeBranch?.name ?? 'Todas las sedes'}`"
     >
-      <div class="stat-tiles">
+      <StatRail>
         <StatTile
           label="Órdenes filtradas"
           :value="count(orders.length)"
           icon="receipt"
-          tone="accent"
+          tone="ink"
           :hint="store.rangeLabel"
         />
         <StatTile
@@ -128,7 +130,7 @@ function exportCsv(): void {
           :value="money(orders.reduce((total, o) => total + o.total, 0))"
           icon="dollar"
         />
-      </div>
+      </StatRail>
       <template #actions>
         <UiButton icon="download" size="sm" @click="exportCsv">Exportar CSV</UiButton>
       </template>
@@ -159,10 +161,34 @@ function exportCsv(): void {
             @click="statusFilter = s"
           >
             <Icon v-if="statusFilter === s" name="check" :size="13" />
-            <span>{{ s === 'all' ? 'Todas' : s.toLowerCase() }}</span>
+            <span>{{ s === 'all' ? 'Todas' : (STATUS_ES[s] ?? s.toLowerCase()) }}</span>
           </button>
         </div>
       </div>
+
+      <ul v-if="visible.length > 0" class="ocards">
+        <li v-for="order in visible" :key="order.id" class="ocard">
+          <div class="ocard__top">
+            <span class="ocard__num mono">{{ order.orderNumber }}</span>
+            <StatusBadge :status="order.status" />
+          </div>
+          <p class="ocard__who">
+            {{ customerOf(order.userId)?.name }} {{ customerOf(order.userId)?.lastName }}
+            <span class="cell-sub mono">{{ customerOf(order.userId)?.documentNumber }}</span>
+          </p>
+          <p class="ocard__chips">
+            <span v-for="item in order.items" :key="item.id" class="chip">
+              {{ dataset.services.find((x) => x.id === item.serviceId)?.code }}<template v-if="item.quantity > 1"> ×{{ item.quantity }}</template>
+            </span>
+          </p>
+          <div class="ocard__foot">
+            <span class="ocard__total">{{ money(order.total) }}</span>
+            <span class="ocard__meta">
+              {{ branchOf(order.branchId)?.code ?? '—' }} · {{ relative(order.createdAt) }}
+            </span>
+          </div>
+        </li>
+      </ul>
 
       <div v-if="visible.length > 0" class="table-wrap orders-scroll">
         <table class="orders-table">
@@ -267,22 +293,37 @@ function exportCsv(): void {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1rem;
+  min-width: 0;
 }
 
+/* Tiles: 2 columnas siempre; el primero (ink) ocupa las 2. */
 .stat-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
-  gap: 0.7rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.stat-tiles > :first-child {
+  grid-column: span 2;
+}
+
+.stat-tiles > :first-child :deep(.stat__value) {
+  font-size: 2rem;
+}
+
+@media (min-width: 760px) {
+  .stat-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* ------------------------------- Filtros ------------------------------- */
 
 .filters {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
+  flex-direction: column;
+  gap: 0.65rem;
   padding: 0.9rem 1.05rem 0;
 }
 
@@ -290,13 +331,13 @@ function exportCsv(): void {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 260px;
+  width: 100%;
   min-width: 0;
 }
 
 .search__icon {
   position: absolute;
-  left: 0.55rem;
+  left: 0.9rem;
   display: flex;
   color: var(--muted);
   pointer-events: none;
@@ -304,36 +345,45 @@ function exportCsv(): void {
 
 /* El icono va dentro del campo: el texto no puede pisarlo. */
 .search__input {
-  padding-left: 1.85rem;
-  height: 2.2rem;
+  padding-left: 2.4rem;
+  height: var(--tap);
+  border-radius: var(--radius-pill);
+  width: 100%;
 }
 
 .search__input::-webkit-search-cancel-button {
   filter: invert(0.6);
 }
 
+/* Pildoras desplazables en horizontal dentro de su fila. */
 .segmented {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem;
-  padding: 0.22rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 0.1rem 0;
+  scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+  display: none;
 }
 
 .segmented__btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  min-height: 2rem;
-  padding: 0 0.6rem;
-  background: transparent;
+  flex: none;
+  gap: 0.3rem;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  background: var(--surface-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   color: var(--text-2);
   font-family: inherit;
-  font-size: 0.74rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   text-transform: capitalize;
   cursor: pointer;
   transition:
@@ -356,18 +406,36 @@ function exportCsv(): void {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* -------------------------------- Tabla -------------------------------- */
 
+/* El scroll horizontal queda dentro de .table-wrap: la pagina no se desborda. */
 .orders-scroll {
-  margin: 0 1.05rem;
+  margin: 0.2rem 1.05rem 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  max-width: 100%;
 }
 
-/* Ancho minimo para que el scroll horizontal sea el recurso y no un corte. */
 .orders-table {
   min-width: 1060px;
+}
+
+.orders-table thead th {
+  background: var(--surface-3);
+  border-bottom: 0;
+}
+
+.orders-table tbody td {
+  border-bottom: 1px solid var(--surface-3);
+}
+
+.orders-table td.num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .scroll-hint {
@@ -375,7 +443,7 @@ function exportCsv(): void {
   align-items: center;
   gap: 0.35rem;
   padding: 0.5rem 1.05rem 1rem;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   color: var(--muted);
 }
 
@@ -391,7 +459,7 @@ function exportCsv(): void {
 }
 
 .cell-order .mono {
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .cell-source {
@@ -403,7 +471,7 @@ function exportCsv(): void {
 
 .cell-strong {
   color: var(--text);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .cell-sub {
@@ -414,17 +482,18 @@ function exportCsv(): void {
 
 .cell-total {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 800;
 }
 
 .chip {
   display: inline-block;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.05rem 0.32rem;
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: 0.12rem 0.55rem;
   margin: 0.05rem 0.14rem 0.05rem 0;
-  font-size: 0.66rem;
+  font-size: 0.68rem;
+  font-weight: 600;
   font-family: var(--mono);
   color: var(--text-2);
 }
@@ -446,14 +515,16 @@ function exportCsv(): void {
 }
 
 .pager__range {
-  font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .pager__label {
-  font-family: var(--mono);
   font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -461,6 +532,82 @@ function exportCsv(): void {
 @media (max-width: 640px) {
   .pager__range {
     width: 100%;
+  }
+}
+
+/* Movil: cada orden es una tarjeta; la tabla ancha queda para pantallas grandes. */
+.ocards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: none;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.ocard {
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ocard__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ocard__num {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ocard__who {
+  font-size: 0.98rem;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+}
+
+.ocard__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.ocard__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.ocard__total {
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ocard__meta {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+@media (max-width: 700px) {
+  .ocards {
+    display: flex;
+  }
+
+  .orders-scroll,
+  .scroll-hint {
+    display: none;
   }
 }
 </style>

@@ -17,14 +17,16 @@ const props = withDefaults(
     level?: 1 | 2 | '1' | '2';
     /** Sin padding interno: util cuando el cuerpo es una tabla a sangre. */
     flush?: boolean;
+    /** `ink`: tarjeta oscura de enfasis (dato principal de la pantalla). */
+    tone?: 'default' | 'ink';
     class?: string;
   }>(),
-  { title: undefined, hint: undefined, icon: undefined, level: 2, flush: false, class: undefined },
+  { title: undefined, hint: undefined, icon: undefined, level: 2, flush: false, tone: 'default', class: undefined },
 );
 </script>
 
 <template>
-  <section class="card" :class="[props.class, { 'card--flush': props.flush }]">
+  <section class="card" :class="[props.class, { 'card--flush': props.flush, 'card--ink': props.tone === 'ink' }]">
     <header v-if="props.title || $slots.actions" class="card__head">
       <div class="card__heading">
         <span v-if="props.icon" class="card__icon">
@@ -54,9 +56,10 @@ const props = withDefaults(
 <style scoped>
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  padding: 1rem 1.1rem;
+  box-shadow: var(--shadow-soft);
+  padding: 1.15rem 1.2rem;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
@@ -99,10 +102,47 @@ const props = withDefaults(
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  color: var(--accent);
+  color: var(--accent-text);
+}
+
+:global(:root[data-theme='dark']) .card {
+  border-color: var(--border);
+}
+
+.card--ink {
+  background: var(--ink);
+  border-color: transparent;
+  color: var(--on-ink);
+}
+
+.card--ink .card__title {
+  color: var(--on-ink);
+}
+
+.card--ink .card__hint {
+  color: var(--on-ink-muted);
+}
+
+.card--ink :deep(.btn-base--outline),
+.card--ink :deep(.btn-base--ghost),
+.card--ink :deep(.btn-base--secondary) {
+  color: var(--on-ink);
+  border-color: color-mix(in srgb, var(--on-ink) 28%, transparent);
+  background: transparent;
+}
+
+.card--ink :deep(.btn-base--outline:hover:not(:disabled)),
+.card--ink :deep(.btn-base--ghost:hover:not(:disabled)),
+.card--ink :deep(.btn-base--secondary:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--on-ink) 12%, transparent);
+  color: var(--on-ink);
+}
+
+.card--ink .card__icon {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .card__titles {
@@ -110,8 +150,8 @@ const props = withDefaults(
 }
 
 .card__title {
-  font-size: 0.95rem;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 700;
   line-height: 1.3;
 }
 
@@ -122,6 +162,8 @@ const props = withDefaults(
 }
 
 .card__actions {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -141,7 +183,7 @@ const props = withDefaults(
 
 .card__foot {
   border-top: 1px solid var(--border);
-  padding-top: 0.75rem;
+  padding-top: 0.85rem;
   display: flex;
   align-items: center;
   gap: 0.6rem;

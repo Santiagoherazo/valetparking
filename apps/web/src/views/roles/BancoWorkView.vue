@@ -22,13 +22,15 @@ import DeliveryModal from '@/components/DeliveryModal.vue';
 import PlateScannerModal from '@/components/PlateScannerModal.vue';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import PlateTag from '@/components/PlateTag.vue';
+import CarTop from '@/components/CarTop.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
-import { VEHICLE_BRANDS, VEHICLE_MODELS_BY_BRAND, VEHICLE_COLORS } from '@/lib/vehicle-catalog';
 import {
   createCustomer,
   createInspection,
@@ -40,11 +42,10 @@ import {
   listServiceOptions,
   listStaffOptions,
   listUserStations,
-  listParkingLots,
   listSectors,
   listStations,
+  listParkingLots,
   listTrackingEvents,
-  listOrderMedia,
   saveSignature,
   setOrderDeliveryAssignment,
   setOrderDestination,
@@ -53,15 +54,14 @@ import {
   setParkingOperationStatus,
   uploadOrderMedia,
   type MediaType,
-  type ParkingLotOption,
   type SectorOption,
   type ServiceOption,
   type StaffOption,
   type StationOption,
   type TrackingEventRecord,
-  type OrderMediaItem,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { VEHICLE_BRANDS, VEHICLE_MODELS_BY_BRAND, VEHICLE_COLORS } from '@/lib/vehicle-catalog';
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
@@ -75,14 +75,6 @@ const services = ref<ServiceOption[]>([]);
 const staff = ref<StaffOption[]>([]);
 const stations = ref<StationOption[]>([]);
 const sectors = ref<SectorOption[]>([]);
-const lots = ref<ParkingLotOption[]>([]);
-const tracking = ref<TrackingEventRecord[]>([]);
-const trackingBusy = ref(false);
-const selectedOrderId = ref<string | null>(null);
-const selectedOrderMedia = ref<OrderMediaItem[]>([]);
-const selectedOrderLoading = ref(false);
-const showOrderDetails = ref(false);
-
 const assignedStation = ref<StationOption | null>(null);
 const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
@@ -108,6 +100,27 @@ const form = reactive({
   observations: '',
 });
 
+/** Modelos del catalogo para la marca elegida (`otro` = texto libre). */
+const modelOptions = computed(() => {
+  const bid = form.brandId;
+  if (!bid || bid === 'otro') return [] as string[];
+  return (VEHICLE_MODELS_BY_BRAND[bid] as string[]) ?? ([] as string[]);
+});
+
+watch(
+  () => form.brandId,
+  (bid) => {
+    const b = VEHICLE_BRANDS.find((x) => x.id === bid);
+    form.brandName = b?.name ?? '';
+    if (bid !== 'otro') {
+      const opts = modelOptions.value;
+      if (opts.length > 0 && !opts.includes(form.model)) form.model = '';
+    } else {
+      form.model = '';
+    }
+  },
+);
+
 /** Escáner de placa en vivo: lee la placa desde la cámara, sin tomar foto. */
 const showPlateScanner = ref(false);
 
@@ -123,29 +136,6 @@ function onPlateDetected(plate: string): void {
   showPlateScanner.value = false;
 }
 
-const modelOptions = computed(() => {
-  const bid = form.brandId;
-  if (!bid || bid === 'otro') return [] as string[];
-  return (VEHICLE_MODELS_BY_BRAND[bid] as string[]) ?? ([] as string[]);
-});
-
-watch(
-  () => form.brandId,
-  (bid) => {
-    const b = VEHICLE_BRANDS.find((x) => x.id === bid);
-    form.brandName = b?.name ?? '';
-    if (bid !== 'otro') {
-      const opts = modelOptions.value;
-      if (opts.length > 0 && !opts.includes(form.model)) {
-        form.model = '';
-      }
-    } else {
-      form.model = '';
-    }
-  },
-);
-
-
 /** Destino (restaurante/sector) y conductor: se piden al solicitar el retiro, no al recibir. */
 const retiro = reactive({
   destinationStationId: '',
@@ -159,17 +149,93 @@ const retiro = reactive({
  * tanto al montar como al reiniciar tras cada retiro, para que el conductor
  * del retiro anterior no se arrastre al siguiente en silencio.
  */
-function defaultRetiro(): { destinationStationId: string; sectorId: string; conductorId: string } {
+function defaultRetiro(): { destinationStationId: string; sectorId: string } {
   const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
   return {
     destinationStationId: single?.id ?? '',
     sectorId: assignedStation.value?.defaultSectorId ?? '',
-    conductorId: '',
   };
 }
 
 /** Cambio de fase visible: recibe, pide retiro, entrega o revisa novedades. */
 const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades' | 'bitacora'>('recibir');
+
+/**
+ * Bitácora cronológica de seguimiento: entradas y salidas de parqueadero que
+ * capturan los valets por GPS. La RLS ya limita los eventos a la sede del
+ * banco, asi que no hace falta filtrar aqui.
+ */
+const tracking = ref<TrackingEventRecord[]>([]);
+const trackingBusy = ref(false);
+const lots = ref<{ id: string; name: string }[]>([]);
+
+/** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
+const STEPS = [
+  { n: 1, title: 'Cliente', hint: 'Quién entrega el vehículo' },
+  { n: 2, title: 'Vehículo', hint: 'Placa, servicio y objetos de valor' },
+  { n: 3, title: 'Evidencia', hint: 'Video del estado de ingreso' },
+  { n: 4, title: 'Firma', hint: 'Conformidad del cliente' },
+] as const;
+const step = ref(1);
+const lastStep = STEPS.length;
+const currentStep = computed(() => STEPS[step.value - 1] ?? STEPS[0]);
+
+/** Paso al que pertenece cada campo validado, para saltar al primero invalido. */
+const STEP_OF_KEY: Record<string, number> = {
+  name: 1,
+  phone: 1,
+  plate: 2,
+  serviceId: 2,
+  vehicleMedia: 3,
+  signature: 4,
+};
+
+watch(
+  () => [...invalidKeys.value],
+  (keys) => {
+    const steps = keys.map((k) => STEP_OF_KEY[k]).filter((n): n is number => n !== undefined);
+    if (steps.length) step.value = Math.min(...steps);
+  },
+);
+
+function goStep(n: number): void {
+  step.value = Math.min(Math.max(n, 1), lastStep);
+}
+
+function nextStep(): void {
+  // Solo se validan los obligatorios del paso actual; el envio final valida el resto.
+  if (step.value === 1) {
+    if (
+      !validate([
+        required('name', 'Nombre', form.name),
+        required('phone', 'Celular', form.phone),
+      ])
+    ) {
+      return;
+    }
+  } else if (step.value === 2) {
+    if (
+      !validate([
+        required('plate', 'Placa', form.plate),
+        required('serviceId', 'Servicio', form.serviceId),
+      ])
+    ) {
+      return;
+    }
+  } else if (step.value === 3) {
+    if (!vehicleMedia.value.some((v) => v.file && v.mediaType === 'VIDEO')) {
+      reject('El video del vehículo es obligatorio.', 'vehicleMedia');
+      return;
+    }
+  }
+  clear();
+  goStep(step.value + 1);
+}
+
+function prevStep(): void {
+  clear();
+  goStep(step.value - 1);
+}
 
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
@@ -255,32 +321,6 @@ function captureVehicleMedia(event: Event, kind: 'PHOTO' | 'VIDEO'): void {
   const file = input.files?.[0] ?? null;
   input.value = '';
   if (!file) return;
-  if (kind === 'VIDEO' && file.type.startsWith('video/')) {
-    const v = document.createElement('video');
-    v.preload = 'metadata';
-    const url = URL.createObjectURL(file);
-    v.src = url;
-    v.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      const dur = v.duration;
-      if (isFinite(dur) && (dur < 1 || dur > 120)) {
-        reject('El video debe tener entre 1 y 120 segundos.');
-        return;
-      }
-      vehicleMedia.value.push({
-        id: seq++,
-        description: '',
-        mediaType: 'VIDEO',
-        file,
-        previewUrl: URL.createObjectURL(file),
-      });
-    };
-    v.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject('No se pudo leer el video. Selecciona otro archivo.');
-    };
-    return;
-  }
   vehicleMedia.value.push({
     id: seq++,
     description: '',
@@ -337,7 +377,6 @@ function resetForm(): void {
   form.plate = '';
   form.brandId = '';
   form.brandName = '';
-  (form as any).brand = '';
   form.model = '';
   form.color = '';
   form.hasDamage = false;
@@ -355,15 +394,7 @@ function clearMessages(): void {
 async function lookup(): Promise<void> {
   if (!validate([required('phone', 'Celular', form.phone)])) return;
   const phone = `${form.countryCode}${form.phone.trim()}`;
-  // En modo demo `findCustomerByPhone` rechaza (adaptador no disponible): sin
-  // el try/catch quedaba un rechazo sin manejar y el boton parecia no responder.
-  let found: Awaited<ReturnType<typeof findCustomerByPhone>>;
-  try {
-    found = await findCustomerByPhone(phone);
-  } catch {
-    reject('No se pudo consultar el cliente en este momento.');
-    return;
-  }
+  const found = await findCustomerByPhone(phone);
   if (found) {
     form.name = found.name;
     form.lastName = found.lastName;
@@ -429,12 +460,6 @@ async function receive(): Promise<void> {
     reject('El video del vehículo es obligatorio.', 'vehicleMedia');
     return;
   }
-  if (form.hasDamage) {
-    if (vehicleItems.length === 0) {
-      reject('Si hay daños visibles, debes adjuntar al menos una foto o video del daño.', 'vehicleMedia');
-      return;
-    }
-  }
 
   const valuableItems = hasValuables.value ? valuables.value.filter((v) => v.file) : [];
 
@@ -467,7 +492,7 @@ async function receive(): Promise<void> {
       const vehicleId = await createVehicle({
         userId: customer.id,
         plate: form.plate,
-        brand: form.brandName || (form as any).brand || undefined,
+        brand: form.brandName || undefined,
         model: form.model || undefined,
         color: form.color || undefined,
         vehicleType: 'CAR',
@@ -552,10 +577,12 @@ async function receive(): Promise<void> {
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
     };
-    return true;
   }, 'Vehiculo recibido');
 
-  if (ok) resetForm();
+  if (ok !== undefined) {
+    resetForm();
+    step.value = 1;
+  }
 }
 
 /* ------------------------------- Listados --------------------------------- */
@@ -585,13 +612,16 @@ function clientOf(orderId: string): string {
   return customer ? `${customer.name} ${customer.lastName}`.trim() : '—';
 }
 
-/* ------------------------------ Bitácora ---------------------------------- */
+function printReceipt(): void {
+  window.print();
+}
 
-/**
- * Bitácora cronológica de seguimiento: entradas y salidas de parqueadero que
- * capturan los valets por GPS. La RLS ya limita los eventos a la sede del
- * banco, asi que no hace falta filtrar aqui.
- */
+/* --------------------------- 4. Retiro y entrega --------------------------- */
+
+function orderOfId(orderId: string) {
+  return dataset.value.orders.find((o) => o.id === orderId);
+}
+
 async function loadTracking(): Promise<void> {
   trackingBusy.value = true;
   try {
@@ -622,33 +652,6 @@ function orderNumberOf(orderId: string | null): string {
 
 function trackingEventLabel(type: TrackingEventRecord['eventType']): string {
   return type === 'ENTER' ? 'Dentro del parqueadero' : 'Fuera del parqueadero';
-}
-
-async function openOrderDetails(orderId: string): Promise<void> {
-  if (!orderId) return;
-  selectedOrderId.value = orderId;
-  selectedOrderMedia.value = [];
-  showOrderDetails.value = true;
-  selectedOrderLoading.value = true;
-  try {
-    selectedOrderMedia.value = await listOrderMedia(orderId);
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    selectedOrderLoading.value = false;
-  }
-}
-
-
-
-function printReceipt(): void {
-  window.print();
-}
-
-/* --------------------------- 4. Retiro y entrega --------------------------- */
-
-function orderOfId(orderId: string) {
-  return dataset.value.orders.find((o) => o.id === orderId);
 }
 
 function vehiclePlateOf(vehicleId: string): string {
@@ -712,10 +715,10 @@ function validRetiro(): boolean {
   ]);
 }
 
-async function requestExit(row: ExitRow): Promise<boolean> {
+async function requestExit(row: ExitRow): Promise<void> {
   // El destino (restaurante/sector) y el conductor que trae el vehiculo se
   // piden aqui, cuando el cliente solicita su carro, no al recibirlo.
-  if (!validRetiro()) return false;
+  if (!validRetiro()) return;
 
   const conductorId = retiro.conductorId || null;
 
@@ -739,13 +742,12 @@ async function requestExit(row: ExitRow): Promise<boolean> {
         url: '/',
       });
     }
-    return true;
   }, `Retiro solicitado · ${row.plate}`);
 
   // No dejar el conductor (ni el destino) pegados al siguiente retiro.
   if (ok) Object.assign(retiro, defaultRetiro());
 
-  return ok === true;
+  return ok;
 }
 
 /** Solicitud manual de retiro escribiendo la placa (cuando el cliente la pide). */
@@ -827,67 +829,53 @@ function assigneeName(orderId: string): string {
 </script>
 <template>
   <section class="stack">
-    <Card
-      :level="1"
-      icon="dashboard"
-      title="Recepción de vehículos"
-      :hint="`${assignedStation?.name ?? branchName} · ${assignedStation ? 'tu estación asignada' : 'sin estación asignada'}`"
-    >
-      <template #title><span class="role-tag">Banco</span></template>
-
-      <!-- Efecto del turno: solo datos que la vista ya trae cargados. -->
-      <div class="grid stats">
-        <StatTile
-          label="En operación"
-          :value="receivedList.length"
-          icon="clipboard-check"
-          tone="accent"
-          hint="Recibidos en tu estación"
-        />
+    <header class="hero">
+      <div class="hero__top">
+        <span class="hero__eyebrow">Banco · {{ assignedStation?.name ?? branchName }}</span>
+        <UiButton variant="ghost" size="sm" icon="x" class="hero__clear" @click="clearMessages">
+          Limpiar
+        </UiButton>
+      </div>
+      <h1 class="hero__title">
+        <span class="hero__count">{{ receivedList.length }}</span>
+        {{ receivedList.length === 1 ? 'vehículo en operación' : 'vehículos en operación' }}
+      </h1>
+      <p class="hero__line">
+        {{ assignedStation ? 'Tu estación asignada' : 'Sin estación asignada' }} · se recibe, se entrega y se cobra aquí
+      </p>
+      <StatRail>
         <StatTile
           label="Estacionados"
           :value="parkedOps.length"
           icon="parking"
           :tone="parkedOps.length ? 'warn' : 'neutral'"
-          hint="Sin retiro solicitado"
         />
         <StatTile
           label="Retiros avisados"
           :value="waitingExit.length"
           icon="send"
           :tone="waitingExit.length ? 'warn' : 'neutral'"
-          hint="Esperando que queden listos"
         />
         <StatTile
           label="Listos para entregar"
           :value="deliverable.length"
           icon="circle-check"
           :tone="deliverable.length ? 'good' : 'neutral'"
-          hint="Ya están en recepción"
         />
         <StatTile
           label="Cobrado"
           :value="money(deliverable.reduce((sum, row) => sum + row.paid, 0))"
           icon="banknote"
           tone="good"
-          hint="Abonado en órdenes por entregar"
         />
         <StatTile
           label="Por cobrar"
           :value="money(deliverable.reduce((sum, row) => sum + row.due, 0))"
           icon="circle-dollar"
           :tone="deliverable.reduce((sum, row) => sum + row.due, 0) > 0 ? 'bad' : 'neutral'"
-          hint="Saldo pendiente de entrega"
         />
-      </div>
-
-      <template #footer>
-        <p class="foot-note">Turno del banco · se recibe, se entrega y se cobra en esta pantalla</p>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clearMessages">
-          Limpiar mensajes
-        </UiButton>
-      </template>
-    </Card>
+      </StatRail>
+    </header>
 
     <div class="tabs" role="tablist" aria-label="Fases del turno del banco">
       <button
@@ -962,7 +950,7 @@ function assigneeName(orderId: string): string {
       <dl class="receipt__grid">
         <div><dt>Cliente</dt><dd>{{ receipt.client }}</dd></div>
         <div><dt>Celular</dt><dd class="mono">{{ receipt.phone }}</dd></div>
-        <div><dt>Placa</dt><dd class="plate">{{ receipt.plate }}</dd></div>
+        <div><dt>Placa</dt><dd><PlateTag :plate="receipt.plate" size="md" /></dd></div>
         <div><dt>Servicio</dt><dd>{{ receipt.service }}</dd></div>
         <div><dt>Total</dt><dd class="mono">{{ money(receipt.total) }}</dd></div>
         <div><dt>Estación</dt><dd>{{ receipt.station }}</dd></div>
@@ -990,14 +978,35 @@ function assigneeName(orderId: string): string {
       </template>
     </Card>
 
-    <Card
-      v-else
-      class="phase phase--recepcion"
-      icon="inbox"
-      title="Recibir vehículo"
-      hint="Paso 1 · Registra, evidencia y firma en un solo paso"
-    >
-      <div class="block">
+    <section v-else class="wizard" aria-label="Recibir vehículo">
+      <div class="wizard__head">
+        <ol class="progress" aria-label="Progreso de la recepción">
+          <li
+            v-for="st in STEPS"
+            :key="st.n"
+            class="progress__step"
+            :class="{ 'progress__step--on': step === st.n, 'progress__step--done': step > st.n }"
+            :aria-current="step === st.n ? 'step' : undefined"
+          >
+            <button
+              type="button"
+              class="progress__dot"
+              :disabled="st.n > step"
+              :aria-label="`Paso ${st.n}: ${st.title}`"
+              @click="goStep(st.n)"
+            >
+              <Icon v-if="step > st.n" name="check" :size="14" />
+              <template v-else>{{ st.n }}</template>
+            </button>
+            <span class="progress__label">{{ st.title }}</span>
+          </li>
+        </ol>
+        <p class="wizard__count">Paso {{ step }} de {{ lastStep }}</p>
+        <h2 class="wizard__title">{{ currentStep.title }}</h2>
+        <p class="wizard__hint">{{ currentStep.hint }}</p>
+      </div>
+
+      <div v-show="step === 1" class="block">
         <h3 class="subhead"><Icon name="user" :size="14" /> Cliente</h3>
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
@@ -1012,16 +1021,16 @@ function assigneeName(orderId: string): string {
             <span class="field__label">Celular *</span>
             <div class="field__row">
               <select v-model="form.countryCode" class="input input--code" aria-label="Indicativo de país">
-                <option value="+57">+57 Colombia</option>
-                <option value="+54">+54 Argentina</option>
-                <option value="+51">+51 Perú</option>
-                <option value="+593">+593 Ecuador</option>
-                <option value="+52">+52 México</option>
-                <option value="+58">+58 Venezuela</option>
-                <option value="+55">+55 Brasil</option>
-                <option value="+56">+56 Chile</option>
-                <option value="+507">+507 Panamá</option>
-                <option value="+1">+1 EE. UU./Canadá</option>
+                <option value="+57">+57 CO</option>
+                <option value="+54">+54 AR</option>
+                <option value="+51">+51 PE</option>
+                <option value="+593">+593 EC</option>
+                <option value="+52">+52 MX</option>
+                <option value="+58">+58 VE</option>
+                <option value="+55">+55 BR</option>
+                <option value="+56">+56 CL</option>
+                <option value="+507">+507 PA</option>
+                <option value="+1">+1 US/CA</option>
                 <option value="+34">+34 España</option>
                 <option value="+44">+44 Reino Unido</option>
                 <option value="+49">+49 Alemania</option>
@@ -1065,6 +1074,12 @@ function assigneeName(orderId: string): string {
               </UiButton>
             </div>
           </label>
+        </div>
+      </div>
+
+      <div v-show="step === 2" class="block">
+        <h3 class="subhead"><Icon name="car" :size="14" /> Vehículo y servicio</h3>
+        <div class="form-grid">
           <div class="plate-control">
             <label class="field field--grow" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
               <span class="field__label">Placa *</span>
@@ -1095,12 +1110,23 @@ function assigneeName(orderId: string): string {
           </label>
           <label class="field">
             <span class="field__label">Modelo</span>
-            <select v-model="form.model" class="input" :disabled="!form.brandId || (form.brandId !== 'otro' && modelOptions.length === 0)">
+            <select
+              v-model="form.model"
+              class="input"
+              :disabled="!form.brandId || (form.brandId !== 'otro' && modelOptions.length === 0)"
+            >
               <option value="">Seleccione modelo</option>
               <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
               <option v-if="form.brandId === 'otro'" value="Otro">Otro</option>
             </select>
-            <input v-if="form.brandId === 'otro'" v-model="form.model" class="input" type="text" placeholder="Especifique modelo" style="margin-top:8px" />
+            <input
+              v-if="form.brandId === 'otro'"
+              v-model="form.model"
+              class="input"
+              type="text"
+              placeholder="Especifique modelo"
+              style="margin-top: 8px"
+            />
           </label>
           <label class="field">
             <span class="field__label">Color</span>
@@ -1108,7 +1134,14 @@ function assigneeName(orderId: string): string {
               <option value="">Seleccione color</option>
               <option v-for="c in VEHICLE_COLORS" :key="c" :value="c">{{ c }}</option>
             </select>
-            <input v-if="form.color === 'Otro'" v-model="form.color" class="input" type="text" placeholder="Especifique color" style="margin-top:8px" />
+            <input
+              v-if="form.color === 'Otro'"
+              v-model="form.color"
+              class="input"
+              type="text"
+              placeholder="Especifique color"
+              style="margin-top: 8px"
+            />
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('serviceId') }">
             <span class="field__label">Servicio *</span>
@@ -1121,7 +1154,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block">
+      <div v-show="step === 2" class="block">
         <h3 class="subhead"><Icon name="package" :size="14" /> Objetos de valor</h3>
         <label class="field field--check">
           <input v-model="hasValuables" type="checkbox" />
@@ -1174,7 +1207,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
+      <div v-show="step === 3" class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
         <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehículo</h3>
         <div class="capture-row">
           <label class="pick pick--primary">
@@ -1197,7 +1230,7 @@ function assigneeName(orderId: string): string {
               @change="captureVehicleMedia($event, 'PHOTO')"
             />
           </label>
-          <span class="hint">El video del vehículo es obligatorio (1–120 s). La foto es opcional y para enfocar algo puntual.</span>
+          <span class="hint">El video del vehículo es obligatorio; la foto es para enfocar algo puntual.</span>
         </div>
         <div v-if="vehicleMedia.length" class="media-list">
           <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
@@ -1232,8 +1265,8 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block">
-        <h3 class="subhead"><Icon name="file" :size="14" /> Estado del vehículo al recibir</h3>
+      <div v-show="step === 3" class="block">
+        <h3 class="subhead"><Icon name="file" :size="14" /> Estado del ingreso</h3>
         <div class="form-grid">
           <label class="field field--span">
             <span class="field__label">Comentarios / observaciones</span>
@@ -1247,20 +1280,48 @@ function assigneeName(orderId: string): string {
         </div>
         <label class="field field--check">
           <input v-model="form.hasDamage" type="checkbox" />
-          <span>Presenta daños visibles (si activas esto, adjunta foto/video del daño)</span>
+          <span>Presenta daños visibles</span>
         </label>
       </div>
 
-      <div class="block">
+      <div v-if="step === 4" class="block">
         <h3 class="subhead"><Icon name="signature" :size="14" /> Firma del cliente</h3>
+        <p class="hint">
+          {{ `${form.name} ${form.lastName}`.trim() || 'Cliente' }} · {{ form.plate.toUpperCase() || 'sin placa' }}
+          · {{ selectedService?.name ?? 'sin servicio' }}
+        </p>
         <SignaturePad
           ref="signaturePad"
           :class="{ 'field--invalid': invalidKeys.includes('signature') }"
         />
       </div>
 
-      <template #footer>
+      <div class="wizard__bar">
         <UiButton
+          v-if="step > 1"
+          class="wizard__back"
+          variant="outline"
+          size="lg"
+          icon="chevron-left"
+          :disabled="busy"
+          @click="prevStep"
+        >
+          Atrás
+        </UiButton>
+        <UiButton
+          v-if="step < lastStep"
+          class="wizard__next"
+          variant="primary"
+          size="lg"
+          icon="chevron-right"
+          icon-position="right"
+          @click="nextStep"
+        >
+          Siguiente
+        </UiButton>
+        <UiButton
+          v-else
+          class="wizard__next"
           variant="primary"
           size="lg"
           icon="check"
@@ -1270,54 +1331,45 @@ function assigneeName(orderId: string): string {
         >
           Recibir vehículo
         </UiButton>
-        <p class="foot-note">Nombre, celular, placa, video y firma son obligatorios.</p>
-      </template>
-    </Card>
-
-    <Card
-      class="phase phase--recepcion"
-      icon="clipboard-check"
-      title="Vehículos recibidos"
-      hint="Paso 1 · En operación en tu estación"
-      flush
-    >
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Cliente</th>
-              <th>Vehículo</th>
-              <th>Recibe</th>
-              <th>Recibida</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="o in receivedList" :key="o.id">
-              <td class="mono">{{ o.orderNumber }}</td>
-              <td>{{ clientOf(o.id) }}</td>
-              <td><span class="plate">{{ plateOf(o.id) }}</span></td>
-              <td>{{ receiverName(o.receivedBy ?? null) }}</td>
-              <td :title="dateTime(o.createdAt)">{{ dateTime(o.createdAt) }}</td>
-              <td>
-                <UiButton variant="ghost" size="xs" icon="file" @click="openOrderDetails(o.id)">
-                  Detalles
-                </UiButton>
-              </td>
-            </tr>
-          </tbody>
-        </table>
       </div>
+    </section>
+
+    <section class="list-section">
+      <h2 class="list-title">Vehículos recibidos <span class="list-title__n">{{ receivedList.length }}</span></h2>
+      <ul v-if="receivedList.length" class="task-list">
+        <li v-for="o in receivedList" :key="o.id" class="task">
+          <div class="task__top">
+            <div class="task__car"><CarTop /></div>
+            <div class="task__ident">
+              <PlateTag :plate="plateOf(o.id)" size="lg" />
+              <p class="task__sub">Orden {{ o.orderNumber }}</p>
+            </div>
+            <StatusBadge status="IN_PROGRESS" label="En operación" />
+          </div>
+          <dl class="facts">
+            <div class="facts__item">
+              <dt class="facts__label">Cliente</dt>
+              <dd class="facts__value">{{ clientOf(o.id) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Recibe</dt>
+              <dd class="facts__value">{{ receiverName(o.receivedBy ?? null) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Recibida</dt>
+              <dd class="facts__value">{{ dateTime(o.createdAt) }}</dd>
+            </div>
+          </dl>
+        </li>
+      </ul>
       <EmptyState
-        v-if="receivedList.length === 0"
-        class="flush-state"
+        v-else
         compact
         icon="inbox"
         title="Aún no hay vehículos recibidos."
-        hint="Registra el vehículo en el paso 1 y aparece aquí con su placa y hora de ingreso."
+        hint="Registra el vehículo arriba y aparece aquí con su placa y hora de ingreso."
       />
-    </Card>
+    </section>
     </div>
 
     <div v-show="tab === 'retiros'" class="stack">
@@ -1390,47 +1442,44 @@ function assigneeName(orderId: string): string {
         </label>
       </form>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Vehículo</th>
-              <th>Parqueado</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in parkedOps" :key="row.opId">
-              <td class="mono">{{ row.orderNumber }}</td>
-              <td><span class="plate">{{ row.plate }}</span></td>
-              <td :title="dateTime(row.since)">{{ dateTime(row.since) }}</td>
-              <td>
-                <div class="row-actions">
-                  <UiButton
-                    variant="primary"
-                    size="md"
-                    icon="send"
-                    :disabled="busy || !store.live"
-                    @click="requestExit(row)"
-                  >
-                    Solicitar retiro
-                  </UiButton>
-                  <a
-                    class="wa"
-                    :href="waLink(waMessage(row))"
-                    target="_blank"
-                    rel="noopener"
-                    :aria-label="`Avisar al encargado por WhatsApp el retiro de ${row.plate}`"
-                  >
-                    <Icon name="phone" :size="14" /> WhatsApp
-                  </a>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <ul v-if="parkedOps.length" class="task-list">
+        <li v-for="row in parkedOps" :key="row.opId" class="task">
+          <div class="task__top">
+            <div class="task__car"><CarTop /></div>
+            <div class="task__ident">
+              <PlateTag :plate="row.plate" size="lg" />
+              <p class="task__sub">Orden {{ row.orderNumber }}</p>
+            </div>
+            <StatusBadge status="PARKED" />
+          </div>
+          <dl class="facts">
+            <div class="facts__item">
+              <dt class="facts__label">Parqueado</dt>
+              <dd class="facts__value">{{ dateTime(row.since) }}</dd>
+            </div>
+          </dl>
+          <UiButton
+            class="task__cta"
+            variant="primary"
+            size="lg"
+            icon="send"
+            full-width
+            :disabled="busy || !store.live"
+            @click="requestExit(row)"
+          >
+            Solicitar retiro
+          </UiButton>
+          <a
+            class="wa"
+            :href="waLink(waMessage(row))"
+            target="_blank"
+            rel="noopener"
+            :aria-label="`Avisar al encargado por WhatsApp el retiro de ${row.plate}`"
+          >
+            <Icon name="phone" :size="14" /> Avisar por WhatsApp
+          </a>
+        </li>
+      </ul>
 
       <EmptyState
         v-if="parkedOps.length === 0"
@@ -1469,10 +1518,11 @@ function assigneeName(orderId: string): string {
       </p>
 
       <ul v-if="deliverable.length" class="job-list">
-        <li v-for="row in deliverable" :key="row.opId" class="job">
+        <li v-for="row in deliverable" :key="row.opId" class="job task">
           <div class="job__top">
+            <div class="task__car"><CarTop /></div>
             <div class="job__ident">
-              <p class="plate plate--lg">{{ row.plate }}</p>
+              <PlateTag :plate="row.plate" size="lg" />
               <p class="job__order">Orden {{ row.orderNumber }} · {{ row.client }}</p>
             </div>
             <div class="job__money">
@@ -1516,6 +1566,7 @@ function assigneeName(orderId: string): string {
             <UiButton
               class="tap"
               variant="primary"
+              full-width
               size="lg"
               icon="circle-check"
               :disabled="busy || !store.live || !!delivering"
@@ -1547,9 +1598,10 @@ function assigneeName(orderId: string): string {
       hint="Paso 4 · Daños reportados en entregas de tu estación"
     >
       <ul v-if="dataset.damageClaims.filter(opInScope).length" class="claim-list">
-        <li v-for="claim in dataset.damageClaims.filter(opInScope)" :key="claim.id" class="claim">
+        <li v-for="claim in dataset.damageClaims.filter(opInScope)" :key="claim.id" class="claim task">
           <div class="claim__top">
-            <span class="plate">{{ plateOf(claim.orderId) }}</span>
+            <div class="task__car"><CarTop /></div>
+            <PlateTag :plate="plateOf(claim.orderId)" size="lg" />
             <StatusBadge
               :status="claim.status"
               :label="
@@ -1663,28 +1715,13 @@ function assigneeName(orderId: string): string {
       @cancel="showPlateScanner = false"
     />
   </section>
-    <Card
-      v-if="showOrderDetails"
-      class="phase"
-      icon="file"
-      :title="`Detalles de la orden`"
-      :hint="selectedOrderId ? orderOfId(selectedOrderId)?.orderNumber || selectedOrderId : ''"
-      flush
-    >
-      <template #header-actions>
-        <UiButton variant="ghost" size="xs" icon="x" @click="showOrderDetails=false;selectedOrderId=null;selectedOrderMedia=[]">Cerrar</UiButton>
-      </template>
-      <div v-if="selectedOrderLoading" class="loading">Cargando evidencia...</div>
-      <EvidenceSections v-else :items="selectedOrderMedia" />
-    </Card>
-
 </template>
 
 <style scoped>
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1rem;
 }
 
 /* StatTile a dos columnas: en el telefono cabe la fila de turno sin-scroll. */
@@ -1693,12 +1730,15 @@ function assigneeName(orderId: string): string {
 }
 
 .role-tag {
-  margin-left: 0.45rem;
-  font-size: 0.62rem;
-  font-weight: 600;
+  margin-left: 0.5rem;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.66rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
   vertical-align: middle;
 }
 
@@ -1707,42 +1747,30 @@ function assigneeName(orderId: string): string {
   align-items: center;
   gap: 0.35rem;
   margin-right: auto;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
-/* Cada fase lleva su color de borde: de un vistazo se sabe en que punto esta. */
+/* Las fases ya no llevan borde: el segmentado de arriba indica en que paso se esta. */
 .phase {
-  border-left: 3px solid var(--border-strong);
-}
-
-.phase--recepcion {
-  border-left-color: var(--accent);
-}
-
-.phase--patio {
-  border-left-color: var(--info);
-}
-
-.phase--entrega {
-  border-left-color: var(--good);
-}
-
-.phase--novedad {
-  border-left-color: var(--warn);
+  border-left: 0;
 }
 
 .block {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.7rem;
+  padding: 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
 }
 
 .subhead {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.72rem;
+  gap: 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-2);
@@ -1755,12 +1783,21 @@ function assigneeName(orderId: string): string {
 .field--check {
   flex-direction: row;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.6rem;
+  min-height: var(--tap);
+}
+
+.field--check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  accent-color: var(--accent);
 }
 
 .field__row {
   display: flex;
-  gap: 0.35rem;
+  gap: 0.5rem;
+  align-items: center;
 }
 
 .field__row > .input {
@@ -1768,11 +1805,22 @@ function assigneeName(orderId: string): string {
   min-width: 0;
 }
 
+.field__row > .input--code {
+  flex: 0 0 6.4rem;
+}
+
+.block .input {
+  min-height: var(--tap);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border-color: transparent;
+}
+
 /* La placa se teclea contra un papel: mono, grande y en mayusculas. */
 .input--plate {
   font-family: var(--mono);
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 1.05rem;
+  font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -1781,7 +1829,7 @@ function assigneeName(orderId: string): string {
 .plate-control {
   display: flex;
   align-items: flex-end;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 .plate-control .field--grow {
@@ -1790,7 +1838,7 @@ function assigneeName(orderId: string): string {
 }
 
 .hint {
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 
@@ -1799,25 +1847,29 @@ function assigneeName(orderId: string): string {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  min-height: 32px;
-  padding: 0 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  gap: 0.4rem;
+  min-height: var(--tap);
+  padding: 0 1.1rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
   color: var(--text);
-  font-size: 0.76rem;
+  font-size: 0.85rem;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .pick:hover {
-  background: var(--surface-3);
+  background: var(--border);
 }
 
 .pick--primary {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.pick--primary:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
 }
 
 .hidden-input {
@@ -1831,24 +1883,23 @@ function assigneeName(orderId: string): string {
 .capture-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
   flex-wrap: wrap;
 }
 
 .media-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
 }
 
 .media-row {
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 0.55rem 0.6rem;
+  padding: 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  background: var(--surface-2);
+  gap: 0.5rem;
+  background: var(--surface);
 }
 
 .media-row__head {
@@ -1858,23 +1909,26 @@ function assigneeName(orderId: string): string {
 }
 
 .media-row__index {
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .media-row__tag {
-  font-size: 0.62rem;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--accent);
-  border: 1px solid var(--accent-line);
-  border-radius: 999px;
-  padding: 0.05rem 0.4rem;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  padding: 0.2rem 0.6rem;
 }
 
 /* El boton de quitar es solo icono, asi que el margen lo pone el contenedor. */
 .media-row__head > :last-child {
   margin-left: auto;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }
 
 .media-row__file {
@@ -1882,67 +1936,51 @@ function assigneeName(orderId: string): string {
   align-items: center;
   gap: 0.6rem;
   flex-wrap: wrap;
-  font-size: 0.7rem;
+  font-size: 0.8rem;
 }
 
 .thumb {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   object-fit: cover;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
 }
 
 .link {
-  font-size: 0.72rem;
-}
-
-/* Placa en mono y con peso: es el dato que se compara con el papel. */
-.plate {
-  font-family: var(--mono);
-  font-size: 0.95rem;
+  font-size: 0.82rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text);
-}
-
-.plate--lg {
-  display: inline-block;
-  font-size: 1.15rem;
-  padding: 0.1rem 0.5rem;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
 }
 
 .plate-form {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 .plate-form .field__row .input {
   max-width: 16rem;
+  min-height: var(--control-h);
+  border-radius: var(--radius-pill);
 }
 
 .row-actions {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
   flex-wrap: wrap;
 }
 
 .wa {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  min-height: 32px;
-  padding: 0 0.55rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  gap: 0.35rem;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 0.74rem;
+  font-size: 0.8rem;
+  font-weight: 700;
   text-decoration: none;
 }
 
@@ -1956,18 +1994,18 @@ function assigneeName(orderId: string): string {
 .rule-note {
   display: flex;
   align-items: flex-start;
-  gap: 0.4rem;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--info-line);
+  gap: 0.5rem;
+  padding: 0.8rem 1rem;
   border-radius: var(--radius-md);
   background: var(--info-soft);
   color: var(--text-2);
-  font-size: 0.74rem;
+  font-size: 0.82rem;
 }
 
 .rule-note > :first-child {
   color: var(--info);
   margin-top: 0.1rem;
+  flex: none;
 }
 
 .job-list {
@@ -1976,15 +2014,14 @@ function assigneeName(orderId: string): string {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.75rem;
 }
 
 .job {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.7rem 0.75rem;
-  border: 1px solid var(--good-line);
+  gap: 0.8rem;
+  padding: 1rem;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
@@ -2002,9 +2039,10 @@ function assigneeName(orderId: string): string {
 }
 
 .job__order {
-  margin-top: 0.25rem;
+  margin-top: 0.5rem;
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
@@ -2017,46 +2055,48 @@ function assigneeName(orderId: string): string {
 
 .job__due {
   font-family: var(--mono);
-  font-size: 1.05rem;
-  font-weight: 600;
+  font-size: 1.3rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
 .job__paid {
   font-family: var(--mono);
-  font-size: 0.7rem;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .job__actions {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.6rem;
 }
 
-/* Objetivo tactil: 44px en la accion que cobra y entrega. */
+/* Objetivo tactil: la accion que cobra y entrega ocupa 52px. */
 .tap {
-  min-height: 44px;
+  min-height: var(--control-h);
   flex: 1 1 auto;
 }
 
 .delegate {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.4rem;
 }
 
 .delegate__who {
   display: flex;
   align-items: center;
-  gap: 0.3rem;
-  font-size: 0.72rem;
+  gap: 0.35rem;
+  font-size: 0.8rem;
   color: var(--muted);
 }
 
 .delegate__controls {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 
 .delegate__controls select {
@@ -2069,15 +2109,14 @@ function assigneeName(orderId: string): string {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.75rem;
 }
 
 .claim {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--warn-line);
+  gap: 0.6rem;
+  padding: 1rem;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
@@ -2090,26 +2129,27 @@ function assigneeName(orderId: string): string {
 }
 
 .claim__note {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--text);
 }
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.6rem;
   margin: 0;
 }
 
 .facts__item {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.15rem;
   min-width: 0;
 }
 
 .facts__label {
-  font-size: 0.64rem;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
@@ -2118,11 +2158,491 @@ function assigneeName(orderId: string): string {
 .facts__value {
   margin: 0;
   font-family: var(--mono);
-  font-size: 0.8rem;
-  color: var(--text-2);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
 }
 
-/* Bitácora de seguimiento: linea de tiempo de entradas/salidas del parqueadero. */
+/* Enlace interno del estado vacio: lleva al paso que desbloquea la lista. */
+.jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.jump:hover {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.receipt__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.3rem 1rem;
+  margin: 0;
+}
+
+.receipt__grid > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border-bottom: 1px dashed var(--border-strong);
+  padding: 0.5rem 0;
+}
+
+.receipt__grid dt {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.receipt__grid dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+}
+
+.receipt__note {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.receipt__actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+/* En una Card flush el estado vacio necesita el aireo que el Card ya no da. */
+.flush-state {
+  margin: 0.85rem 1.05rem 1.05rem;
+}
+
+/* Al imprimir solo sale el recibo: el resto de la pantalla es operacion. */
+@media print {
+  .stack > *:not(.receipt-scope),
+  .receipt-scope > *:not(.receipt),
+  .receipt__actions {
+    display: none !important;
+  }
+}
+
+@media (min-width: 48rem) {
+  .job__actions {
+    justify-content: flex-end;
+  }
+
+  .tap {
+    flex: 0 0 auto;
+    min-width: 15rem;
+  }
+}
+
+/* Tabs de fase: segmentado en pildora, desplazable en el movil. */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tabs__btn {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tabs__btn:hover {
+  color: var(--text);
+}
+
+.tabs__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tabs__btn--on {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-soft);
+}
+
+.tabs__btn--on:hover {
+  color: var(--on-accent);
+}
+
+.tabs__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabs__btn--on .tabs__count {
+  background: color-mix(in srgb, var(--on-accent) 25%, transparent);
+  color: var(--on-accent);
+}
+/* ------------------------------ Hero oscuro ------------------------------- */
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.1rem 1.2rem 0.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: var(--shadow-soft);
+  min-width: 0;
+}
+
+.hero__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hero__eyebrow {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--on-ink-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero :deep(.btn-base--ghost) {
+  color: var(--on-ink-muted);
+}
+
+.hero__title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--on-ink);
+}
+
+.hero__count {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.hero__line {
+  font-size: 0.78rem;
+  color: var(--on-ink-muted);
+  margin-bottom: 0.4rem;
+}
+
+/* ------------------------------- Asistente -------------------------------- */
+.wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.wizard__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+:global(:root[data-theme='dark']) .wizard__head {
+  border-color: var(--border);
+}
+
+.progress {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+.progress__step {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.progress__step + .progress__step::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  background: var(--surface-3);
+  z-index: 0;
+}
+
+.progress__step--done + .progress__step::before,
+.progress__step--on::before {
+  background: var(--accent);
+}
+
+.progress__dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.progress__dot:disabled {
+  cursor: default;
+}
+
+.progress__step--on .progress__dot {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.progress__step--done .progress__dot {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.progress__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress__step--on .progress__label {
+  color: var(--text);
+}
+
+.wizard__count {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.wizard__title {
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.wizard__hint {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* Barra inferior fija del asistente: respeta el area segura, sin dock flotante. */
+.wizard__bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  gap: 0.6rem;
+  margin: 0 -1.2rem;
+  padding: 0.7rem 1.2rem calc(0.7rem + var(--safe-bottom));
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 -10px 24px -16px rgba(20, 24, 31, 0.3);
+}
+
+.wizard__bar > :deep(.btn-base) {
+  min-height: var(--control-h);
+}
+
+.wizard__back {
+  flex: 0 0 auto;
+  min-width: 7rem;
+}
+
+.wizard__next {
+  flex: 1 1 auto;
+}
+
+/* ------------------------------ Tarjetas de tarea ------------------------- */
+.list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.list-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.list-title__n {
+  min-width: 1.5rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.task {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  min-width: 0;
+}
+
+:global(:root[data-theme='dark']) .task {
+  border-color: var(--border);
+}
+
+.task__top {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.task__car {
+  flex: none;
+  width: 22px;
+  height: 42px;
+}
+
+.task__ident {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.task__sub {
+  margin-top: 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.task__cta {
+  min-height: var(--control-h);
+}
+
+.task .wa {
+  justify-content: center;
+}
+
+.job.task,
+.claim.task {
+  background: var(--surface);
+}
+
+.job__top {
+  align-items: center;
+}
+
+.claim__top {
+  justify-content: flex-start;
+}
+
+.claim__top > :last-child {
+  margin-left: auto;
+}
+
+.hero :deep(.stat) {
+  box-shadow: none;
+}
+
+/* Bitácora de seguimiento (GPS): entradas y salidas de parqueadero. */
 .tracking-list {
   list-style: none;
   margin: 0;
@@ -2199,167 +2719,4 @@ function assigneeName(orderId: string): string {
 .tracking__sep {
   color: var(--muted);
 }
-
-/* Enlace interno del estado vacio: lleva al paso que desbloquea la lista. */
-.jump {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 0.76rem;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.jump:hover {
-  border-color: var(--accent-line);
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.receipt__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.3rem 1rem;
-  margin: 0;
-}
-
-.receipt__grid > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.6rem;
-  border-bottom: 1px dashed var(--border);
-  padding: 0.25rem 0;
-}
-
-.receipt__grid dt {
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
-.receipt__grid dd {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--text);
-  text-align: right;
-}
-
-.receipt__note {
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-
-.receipt__actions {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-/* En una Card flush el estado vacio necesita el aireo que el Card ya no da. */
-.flush-state {
-  margin: 0.85rem 1.05rem 1.05rem;
-}
-
-/* Al imprimir solo sale el recibo: el resto de la pantalla es operacion. */
-@media print {
-  .stack > *:not(.receipt-scope),
-  .receipt-scope > *:not(.receipt),
-  .receipt__actions {
-    display: none !important;
-  }
-}
-
-@media (min-width: 48rem) {
-  .job__actions {
-    justify-content: flex-end;
-  }
-
-  .tap {
-    flex: 0 0 auto;
-    min-width: 15rem;
-  }
-}
-/* Tabs de fase: mismo lenguaje que la consola de administracion. */
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.22rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.tabs__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-height: 2.2rem;
-  padding: 0 0.7rem;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.tabs__btn:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-.tabs__btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.tabs__btn--on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-
-.tabs__count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.2rem;
-  height: 1.2rem;
-  padding: 0 0.3rem;
-  border-radius: 999px;
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.tabs__btn--on .tabs__count {
-  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
-  color: var(--on-accent);
-}
-
-
-
-
-
-
-
-
-
 </style>
-
-    

@@ -14,7 +14,12 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
 import UiButton from '@/components/ui/Button.vue';
-import { readPlateFromLiveFrame, readPlateFromPhoto } from '@/lib/plate-ocr';
+import {
+  onOcrLoadProgress,
+  readPlateFromLiveFrame,
+  readPlateFromPhoto,
+  type LiveGuide,
+} from '@/lib/plate-ocr';
 
 const props = withDefaults(defineProps<{ confirmVotes?: number }>(), { confirmVotes: 3 });
 
@@ -24,6 +29,15 @@ const emit = defineEmits<{
 }>();
 
 const FALLBACK = 'Usa "Subir foto" para leer una imagen.';
+
+/**
+ * Zona del marco: coincide con el CSS (`.psm__stage` 4/3 y `.psm__reticle` con
+ * `inset: 12% 6%`). Si cambias uno, cambia el otro: el OCR solo lee esa zona.
+ */
+const GUIDE: LiveGuide = { aspect: 4 / 3, insetX: 0.06, insetY: 0.12 };
+
+/** Peso del voto de una lectura con caracteres corregidos por posicion: 4 para confirmar. */
+const CORRECTED_VOTE = 0.75;
 
 const videoEl = ref<HTMLVideoElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -39,6 +53,7 @@ const facing = ref<'environment' | 'user'>('environment');
 let stream: MediaStream | null = null;
 let timer: number | null = null;
 let stopped = false;
+let stopProgress: (() => void) | null = null;
 const votes = new Map<string, number>();
 
 function clearTimer(): void {
@@ -50,6 +65,8 @@ function clearTimer(): void {
 
 function stopStream(): void {
   clearTimer();
+  stopProgress?.();
+  stopProgress = null;
   if (stream) {
     for (const track of stream.getTracks()) track.stop();
     stream = null;
@@ -98,6 +115,13 @@ async function startCamera(): Promise<void> {
     }
     scanning.value = true;
     status.value = 'Preparando lector…';
+    // La primera vez el motor y el modelo (~15 MB) se descargan: se muestra el avance.
+    stopProgress?.();
+    stopProgress = onOcrLoadProgress((progress) => {
+      if (!locked.value && !candidate.value) {
+        status.value = `Preparando lector… ${Math.round(progress * 100)} %`;
+      }
+    });
     void refreshCameraCount();
     scheduleNext(300);
   } catch (cause) {
@@ -125,10 +149,11 @@ async function scanOnce(): Promise<void> {
   const video = videoEl.value;
   if (!video) return;
   try {
-    const hit = await readPlateFromLiveFrame(video);
+    const hit = await readPlateFromLiveFrame(video, GUIDE);
     if (hit) {
       const key = hit.plate;
-      votes.set(key, (votes.get(key) ?? 0) + 1);
+      // Una lectura limpia vale un voto entero; una corregida por posicion, menos.
+      votes.set(key, (votes.get(key) ?? 0) + (hit.corrections === 0 ? 1 : CORRECTED_VOTE));
       const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
       if (best) {
         candidate.value = best[0];
@@ -293,25 +318,42 @@ onBeforeUnmount(() => {
 .psm {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.65);
-  display: grid;
-  place-items: center;
-  padding: 1rem;
+  background: var(--overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   z-index: 70;
 }
 
 .psm__box {
-  width: min(560px, 100%);
-  max-height: 94vh;
+  width: 100%;
+  max-width: 560px;
+  max-height: 92dvh;
   overflow-y: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1rem;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: 1.25rem 1.25rem calc(1.25rem + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  gap: 0.8rem;
+  box-shadow: var(--shadow-pop);
+}
+
+:root[data-theme='dark'] .psm__box {
+  border: 1px solid var(--border);
+  border-bottom: none;
+}
+
+@media (min-width: 640px) {
+  .psm {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .psm__box {
+    border-radius: var(--radius-xl);
+    padding-bottom: 1.25rem;
+  }
 }
 
 .psm__head {
@@ -323,21 +365,28 @@ onBeforeUnmount(() => {
 
 .psm__head h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .psm__sub {
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   color: var(--muted);
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
 }
 
 .psm__x {
-  background: transparent;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--surface-2);
   border: 0;
-  color: var(--muted);
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
   cursor: pointer;
-  font-size: 1.3rem;
+  font-size: 1.4rem;
   line-height: 1;
 }
 
@@ -345,8 +394,8 @@ onBeforeUnmount(() => {
   position: relative;
   aspect-ratio: 4 / 3;
   width: 100%;
-  background: #000;
-  border-radius: 10px;
+  background: var(--ink);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -417,20 +466,20 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.6rem;
-  padding: 0.4rem 0.7rem;
-  border: 1px dashed var(--border);
-  border-radius: 10px;
+  min-height: var(--control-h);
+  padding: 0.5rem 0.9rem;
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
 }
 
 .psm__result--locked {
-  border-style: solid;
-  border-color: var(--good-line);
   background: var(--good-soft);
+  color: var(--good);
 }
 
 .psm__result-label {
-  font-size: 0.66rem;
+  font-size: 0.7rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
@@ -438,9 +487,10 @@ onBeforeUnmount(() => {
 
 .psm__plate {
   font-family: var(--mono);
-  font-size: 1.15rem;
-  font-weight: 700;
+  font-size: 1.3rem;
+  font-weight: 800;
   letter-spacing: 0.1em;
+  color: var(--text);
 }
 
 .psm__plate--soft {
@@ -456,7 +506,7 @@ onBeforeUnmount(() => {
 .psm__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.6rem;
   align-items: center;
 }
 

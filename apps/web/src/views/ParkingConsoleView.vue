@@ -4,15 +4,19 @@
  * estados (RECEIVED -> ... -> COMPLETED). El espacio se sincroniza por trigger.
  */
 
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { ParkingOperationStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
+import PlateTag from '@/components/PlateTag.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
+import CarTop from '@/components/CarTop.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createParkingOperation, setParkingOperationStatus } from '@/core/operations';
@@ -47,6 +51,33 @@ const activeOperations = computed(() =>
   ),
 );
 
+const showForm = ref(false);
+const query = ref('');
+const statusFilter = ref<'ALL' | 'PARKED' | 'EXIT_REQUESTED' | 'READY_FOR_DELIVERY'>('ALL');
+const statusPills = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'PARKED', label: 'En patio' },
+  { value: 'EXIT_REQUESTED', label: 'Salida pedida' },
+  { value: 'READY_FOR_DELIVERY', label: 'Para entregar' },
+] as const;
+
+const opLimit = ref(25);
+const filteredOperations = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  return activeOperations.value.filter((op) => {
+    if (statusFilter.value !== 'ALL' && op.status !== statusFilter.value) return false;
+    if (!q) return true;
+    const plate = dataset.value.vehicles.find((v) => v.id === op.vehicleId)?.plate ?? '';
+    const num = dataset.value.orders.find((o) => o.id === op.orderId)?.orderNumber ?? '';
+    return `${plate} ${num} ${op.ticketCode ?? ''}`.toLowerCase().includes(q);
+  });
+});
+const visibleOperations = computed(() => filteredOperations.value.slice(0, opLimit.value));
+
+const availableSpaces = computed(() =>
+  dataset.value.spaces.filter((s) => s.status === 'AVAILABLE'),
+);
+
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
 const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
 const spaceOf = (id: string | null) => (id ? dataset.value.spaces.find((s) => s.id === id) : undefined);
@@ -67,9 +98,6 @@ const parkableItems = computed(() => {
     for (const item of order.items) {
       const service = serviceOf(item.serviceId);
       if (service?.serviceType !== 'PARKING' || used.has(item.id)) continue;
-      // Un item cancelado o ya completado dentro de una orden abierta no debe
-      // aparecer como "por parquear".
-      if (item.status !== 'ACTIVE') continue;
       rows.push({
         itemId: item.id,
         orderId: order.id,
@@ -87,18 +115,6 @@ const form = reactive({
   parkingSpaceId: '',
   ticketCode: '',
 });
-
-/** Los espacios libres se limitan a la sede de la orden elegida. */
-const selectedBranchId = computed(() => {
-  const target = parkableItems.value.find((p) => p.itemId === form.orderItemId);
-  return target ? orderOf(target.orderId)?.branchId ?? null : null;
-});
-
-const availableSpaces = computed(() =>
-  dataset.value.spaces
-    .filter((s) => s.status === 'AVAILABLE')
-    .filter((s) => !selectedBranchId.value || s.branchId === selectedBranchId.value),
-);
 
 async function submit(): Promise<void> {
   if (!validate([required('orderItemId', 'Item de orden', form.orderItemId)])) return;
@@ -121,6 +137,7 @@ async function submit(): Promise<void> {
     'Parqueo registrado',
   );
   if (created) {
+    showForm.value = false;
     form.orderItemId = '';
     form.parkingSpaceId = '';
     form.ticketCode = '';
@@ -136,52 +153,35 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 
 <template>
   <section class="stack">
-    <Card
-      :level="1"
-      icon="warehouse"
-      title="Consola de parqueo"
-      hint="Entrada al patio, permanencia y salida del vehículo."
-    >
-      <div class="stats">
+    <Card tone="ink" :level="1" icon="warehouse" title="Consola de parqueo" hint="Entrada al patio, permanencia y salida.">
+      <template #actions>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
+      </template>
+      <div class="hero">
+        <p class="hero__num">{{ activeOperations.filter((op) => op.status === 'PARKED').length }}</p>
+        <p class="hero__label">vehículos en patio</p>
+      </div>
+      <StatRail>
         <StatTile
           label="Por estacionar"
           :value="parkableItems.length"
           icon="circle-parking"
           :tone="parkableItems.length ? 'warn' : 'neutral'"
-          hint="Items PARKING sin operación"
-        />
-        <StatTile
-          label="En patio"
-          :value="activeOperations.filter((op) => op.status === 'PARKED').length"
-          icon="parking"
-          tone="accent"
-          hint="Estacionados"
         />
         <StatTile
           label="Salidas solicitadas"
           :value="activeOperations.filter((op) => op.status === 'EXIT_REQUESTED').length"
           icon="bell"
           tone="warn"
-          hint="Por marcar listas"
         />
         <StatTile
           label="Listas para entregar"
           :value="activeOperations.filter((op) => op.status === 'READY_FOR_DELIVERY').length"
           icon="send"
           tone="good"
-          hint="Esperando al valet"
         />
-        <StatTile
-          label="Espacios libres"
-          :value="availableSpaces.length"
-          icon="warehouse"
-          tone="neutral"
-          hint="Disponibles ahora"
-        />
-      </div>
-      <template #actions>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
-      </template>
+        <StatTile label="Espacios libres" :value="availableSpaces.length" icon="warehouse" />
+      </StatRail>
     </Card>
 
     <p v-if="!live" class="banner banner--info">
@@ -197,60 +197,38 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
       {{ notice }}
     </p>
 
-    <Card icon="key" title="Registrar parqueo" :hint="`${availableSpaces.length} espacios libres`">
-      <template #actions>
-        <span class="hint-note">Solo items de servicio PARKING</span>
-      </template>
-      <form class="form" novalidate @submit.prevent="submit">
-        <div class="form-grid">
-          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderItemId') }">
-            <span class="field__label">Item de orden (PARKING)</span>
-            <select v-model="form.orderItemId" class="input" required>
-              <option value="" disabled>Selecciona item</option>
-              <option v-for="p in parkableItems" :key="p.itemId" :value="p.itemId">
-                <span class="mono">{{ p.orderNumber }}</span> · <span class="mono">{{ p.plate }}</span>
-              </option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Espacio (opcional)</span>
-            <select v-model="form.parkingSpaceId" class="input">
-              <option value="">Sin asignar</option>
-              <option v-for="s in availableSpaces" :key="s.id" :value="s.id">
-                {{ s.code }} · {{ s.zone }} ({{ s.spaceType }})
-              </option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Ticket</span>
-            <input v-model="form.ticketCode" class="input" placeholder="T-0001" />
-          </label>
-        </div>
-        <UiButton
-          type="submit"
-          variant="primary"
-          size="lg"
-          icon="parking"
-          :loading="busy"
-          :disabled="!live"
+    <div class="filters">
+      <input v-model="query" class="input filters__search" type="search" placeholder="Buscar placa, ticket u orden…" aria-label="Buscar operaciones" />
+      <div class="pills" role="group" aria-label="Filtrar por estado">
+        <button
+          v-for="p in statusPills"
+          :key="p.value"
+          type="button"
+          class="pill"
+          :class="{ 'pill--on': statusFilter === p.value }"
+          @click="statusFilter = p.value"
         >
-          {{ busy ? 'Guardando...' : 'Registrar parqueo' }}
-        </UiButton>
-      </form>
-    </Card>
+          {{ p.label }}
+        </button>
+      </div>
+    </div>
 
-    <Card icon="qr" title="Patio" :hint="`${activeOperations.length} tickets de salida`">
-      <ul v-if="activeOperations.length" class="op-list">
-        <li v-for="op in activeOperations" :key="op.id" class="op">
+    <div class="list">
+      <p class="list__count">{{ filteredOperations.length }} de {{ activeOperations.length }} tickets</p>
+      <ul v-if="filteredOperations.length" class="op-list">
+        <li v-for="op in visibleOperations" :key="op.id" class="op">
           <div class="op__top">
             <div class="op__ident">
               <p class="op__ticket">{{ op.ticketCode ?? '—' }}</p>
               <p class="op__meta">
-                <span class="mono">{{ vehicleOf(op.vehicleId)?.plate ?? '—' }}</span> · orden
+                <PlateTag size="md" :plate="vehicleOf(op.vehicleId)?.plate ?? '—'" /> · orden
                 <span class="mono">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
               </p>
             </div>
-            <StatusBadge :status="op.status" />
+            <div class="job__side">
+              <CarTop class="job__car" />
+              <StatusBadge :status="op.status" />
+            </div>
           </div>
 
           <dl class="facts">
@@ -276,6 +254,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
               class="tap"
               variant="primary"
               size="lg"
+              full-width
               :icon="
                 op.status === 'RECEIVED'
                   ? 'parking'
@@ -296,25 +275,62 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
           </div>
         </li>
       </ul>
-
+      <UiButton
+        v-if="filteredOperations.length > opLimit"
+        variant="outline"
+        full-width
+        @click="opLimit += 25"
+      >
+        Ver más ({{ filteredOperations.length - opLimit }} restantes)
+      </UiButton>
       <EmptyState
-        v-else
-        title="Sin operaciones de parqueo."
-        hint="Registra el parqueo de un item PARKING para que su ticket aparezca en el patio."
+        v-if="!filteredOperations.length"
+        :title="activeOperations.length ? 'Ningún ticket coincide.' : 'Sin operaciones de parqueo.'"
+        :hint="activeOperations.length ? 'Prueba con otra búsqueda o filtro.' : 'Registra el parqueo de un item PARKING con el botón Nuevo parqueo.'"
         icon="parking"
         tone="info"
-      >
-        <UiButton
-          variant="primary"
-          size="sm"
-          icon="parking"
-          :disabled="busy || !live"
-          @click="submit"
-        >
-          Registrar parqueo
+      />
+    </div>
+
+    <button type="button" class="fab" :disabled="!live" @click="showForm = true">
+      <Icon name="plus" :size="18" />
+      Nuevo parqueo
+    </button>
+
+    <BottomSheet v-model="showForm" title="Registrar parqueo">
+      <p class="hint-note">{{ availableSpaces.length }} espacios libres · solo items de servicio PARKING</p>
+      <form class="form" novalidate @submit.prevent="submit">
+        <div class="form-grid">
+          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderItemId') }">
+            <span class="field__label">Item de orden (PARKING)</span>
+            <select v-model="form.orderItemId" class="input" required>
+              <option value="" disabled>Selecciona item</option>
+              <option v-for="p in parkableItems" :key="p.itemId" :value="p.itemId">
+                <span class="mono">{{ p.orderNumber }}</span> · <span class="mono">{{ p.plate }}</span>
+              </option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Espacio (opcional)</span>
+            <select v-model="form.parkingSpaceId" class="input">
+              <option value="">Sin asignar</option>
+              <option v-for="s in availableSpaces" :key="s.id" :value="s.id">
+                {{ s.code }} · {{ s.zone }} ({{ s.spaceType }})
+              </option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Ticket</span>
+            <input v-model="form.ticketCode" class="input" placeholder="T-0001" />
+          </label>
+        </div>
+      </form>
+      <template #footer>
+        <UiButton variant="primary" size="lg" icon="parking" full-width :loading="busy" :disabled="!live" @click="submit">
+          {{ busy ? 'Guardando...' : 'Registrar parqueo' }}
         </UiButton>
-      </EmptyState>
-    </Card>
+      </template>
+    </BottomSheet>
   </section>
 </template>
 
@@ -322,7 +338,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .stats {
@@ -335,12 +351,45 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 .banner {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
+  border-radius: var(--radius-lg);
+  border-color: transparent;
+  padding: 0.75rem 1rem;
+}
+
+:root[data-theme='dark'] .banner--error,
+:root[data-theme='dark'] .banner--ok,
+:root[data-theme='dark'] .banner--info,
+:root[data-theme='dark'] .banner--warn {
+  border-color: var(--border);
 }
 
 .hint-note {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--muted);
+}
+
+/* Fila "suave": relleno gris sobre la tarjeta blanca, sin borde duro. */
+.facts__label,
+.task__label {
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
+.tap {
+  min-height: var(--tap);
+  min-width: var(--tap);
+}
+
+@media (max-width: 600px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
 }
 
 /* -------------------------------- Fila de patio ------------------------------- */
@@ -351,17 +400,21 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
   padding: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 0.55rem;
+  gap: 0.65rem;
 }
 
 .op {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.7rem 0.75rem;
-  border: 1px solid var(--border);
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+}
+
+:root[data-theme='dark'] .op {
+  border-color: var(--border);
 }
 
 .op__top {
@@ -379,26 +432,29 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 .op__ticket {
   display: inline-block;
   font-family: var(--mono);
-  font-size: 1.1rem;
-  font-weight: 700;
+  font-size: 1.15rem;
+  font-weight: 800;
   letter-spacing: 0.08em;
-  color: var(--text);
+  color: var(--accent-text);
   background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-sm);
-  padding: 0.08rem 0.5rem;
+  border-radius: var(--radius-pill);
+  padding: 0.2rem 0.8rem;
 }
 
 .op__meta {
-  margin-top: 0.25rem;
-  font-size: 0.75rem;
+  margin-top: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
   color: var(--text-2);
 }
 
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-  gap: 0.5rem;
+  gap: 0.6rem;
   margin: 0;
 }
 
@@ -413,16 +469,12 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  font-size: 0.63rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
 }
 
 .facts__value {
   margin: 0;
   font-family: var(--mono);
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   color: var(--text);
 }
 
@@ -434,13 +486,11 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
   margin-top: auto;
 }
 
-/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
-.tap {
-  min-height: 44px;
-  min-width: 44px;
-}
-
 @media (max-width: 640px) {
+  .op-list {
+    grid-template-columns: 1fr;
+  }
+
   .op__actions > * {
     flex: 1 1 100%;
   }
@@ -449,6 +499,136 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 @media (min-width: 48rem) {
   .op__actions {
     justify-content: flex-end;
+  }
+}
+/* ------------------------- Consola movil: hero, filtros, FAB ------------------------- */
+
+.hero {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.hero__num {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-ink);
+}
+
+.hero__label {
+  font-size: 0.85rem;
+  color: var(--on-ink-muted);
+}
+
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.filters__search {
+  width: 100%;
+  border-radius: var(--radius-pill);
+  min-height: var(--tap);
+}
+
+.pills {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pills::-webkit-scrollbar {
+  display: none;
+}
+
+.pill {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:root[data-theme='dark'] .pill {
+  border-color: var(--border);
+}
+
+.pill--on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 4.5rem);
+}
+
+.list__count {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 0.75rem);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: var(--control-h);
+  padding: 0 1.4rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.95rem;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+
+.fab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fab:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.job__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  flex: none;
+}
+
+.job__car {
+  width: 22px;
+  height: auto;
+}
+
+@media (min-width: 700px) {
+  .list {
+    padding-bottom: 5rem;
   }
 }
 </style>

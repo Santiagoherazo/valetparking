@@ -18,37 +18,33 @@ import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { required, rule } from '@/lib/validation';
 import {
   adminUsers,
-  createBranch,
-  createParkingLot,
   createService,
   createStation,
-  deleteBranch,
+  createParkingLot,
   deleteParkingLot,
-  listBranches,
-  listParkingLots,
   listSectors,
   listServices,
   listUserStations,
   listStations,
+  listParkingLots,
   listShifts,
   setSectorParkingLot,
   setUserStations,
-  updateBranch,
-  updateParkingLot,
   updateService,
   updateShift,
   updateStation,
-  type BranchRecord,
-  type ParkingLotOption,
+  updateParkingLot,
   type SectorOption,
   type ServiceRecord,
   type ShiftRecord,
   type StationOption,
+  type ParkingLotOption,
 } from '@/core/operations';
 import { activeShift } from '@/lib/shifts';
 
@@ -60,7 +56,6 @@ const STATION_TYPES = [
   { value: 'BANK', label: 'Banco' },
   { value: 'RESTAURANT', label: 'Restaurante' },
   { value: 'HOTEL', label: 'Hotel' },
-  { value: 'RECEPTION', label: 'Punto de recepción' },
 ] as const;
 
 /** El sector de la fila puede quedar vacio, por eso se normaliza en el handler. */
@@ -80,7 +75,7 @@ function windowOk(start: string, end: string): boolean {
   return end > start;
 }
 
-type Tab = 'users' | 'services' | 'branches' | 'stations' | 'parking' | 'shifts';
+type Tab = 'users' | 'services' | 'stations' | 'parking' | 'shifts';
 const tab = ref<Tab>('users');
 
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
@@ -355,90 +350,6 @@ async function addStation(): Promise<void> {
     stationForm.defaultSectorId = '';
     await loadStations();
   }
-}
-
-/* ---------------------------------- Sedes ---------------------------------- */
-
-const branchList = ref<BranchRecord[]>([]);
-const branchBusy = ref(false);
-const branchForm = reactive({
-  code: '',
-  name: '',
-  city: '',
-  address: '',
-  totalCapacity: 0,
-  timezone: 'America/Bogota',
-});
-
-async function loadBranchList(): Promise<void> {
-  branchBusy.value = true;
-  try {
-    branchList.value = await listBranches();
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    branchBusy.value = false;
-  }
-}
-
-async function addBranch(): Promise<void> {
-  if (
-    !validate([
-      required('code', 'Codigo', branchForm.code),
-      required('name', 'Nombre', branchForm.name),
-    ])
-  ) {
-    return;
-  }
-  const ok = await run(
-    () =>
-      createBranch({
-        code: branchForm.code.trim(),
-        name: branchForm.name.trim(),
-        city: branchForm.city.trim() || null,
-        address: branchForm.address.trim() || null,
-        totalCapacity: Number(branchForm.totalCapacity) || 0,
-        timezone: branchForm.timezone.trim() || 'America/Bogota',
-      }),
-    'Sede creada',
-  );
-  if (ok !== undefined) {
-    branchForm.code = '';
-    branchForm.name = '';
-    branchForm.city = '';
-    branchForm.address = '';
-    branchForm.totalCapacity = 0;
-    await loadBranchList();
-  }
-}
-
-async function saveBranch(b: BranchRecord): Promise<void> {
-  if (!validate([required(`branch.${b.id}.name`, 'Nombre', b.name)])) return;
-  await run(
-    () =>
-      updateBranch(b.id, {
-        name: b.name,
-        city: b.city,
-        address: b.address,
-        totalCapacity: Number(b.totalCapacity) || 0,
-        timezone: b.timezone,
-        isActive: b.isActive,
-      }),
-    'Sede guardada',
-  );
-  await loadBranchList();
-}
-
-async function removeBranch(b: BranchRecord): Promise<void> {
-  if (
-    !window.confirm(
-      `Eliminar la sede ${b.name}? Se borran sus parqueaderos, sectores y espacios.`,
-    )
-  ) {
-    return;
-  }
-  await run(() => deleteBranch(b.id), 'Sede eliminada');
-  await loadBranchList();
 }
 
 /* ------------------------------- Parqueaderos ------------------------------ */
@@ -739,7 +650,6 @@ onMounted(async () => {
     loadServices(),
     loadAssignments(),
     loadShifts(),
-    loadBranchList(),
     loadLots(),
   ]);
 });
@@ -753,7 +663,7 @@ onMounted(async () => {
       icon="user-cog"
       hint="Cuentas de acceso, catalogo de servicios, estaciones y turnos"
     >
-      <div class="stat-tiles">
+      <StatRail>
         <StatTile label="Cuentas" :value="users.length" icon="users" tone="accent" />
         <StatTile label="Estaciones" :value="stations.length" icon="warehouse" />
         <StatTile
@@ -765,7 +675,7 @@ onMounted(async () => {
         <StatTile label="Servicios" :value="services.length" icon="boxes" />
         <StatTile label="Turnos" :value="shifts.length" icon="clock" />
         <StatTile label="Turno actual" :value="currentShift ? currentShift.name : 'Sin turno'" icon="timer" />
-      </div>
+      </StatRail>
 
       <template #actions>
         <!--
@@ -799,19 +709,6 @@ onMounted(async () => {
           >
             <Icon name="boxes" :size="14" />
             Servicios
-          </button>
-          <button
-            id="tab-branches"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'branches' }"
-            :aria-selected="tab === 'branches'"
-            aria-controls="panel-branches"
-            @click="tab = 'branches'"
-          >
-            <Icon name="building" :size="14" />
-            Sedes
           </button>
           <button
             id="tab-stations"
@@ -1243,146 +1140,6 @@ onMounted(async () => {
             <div class="field field--action">
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
                 Crear servicio
-              </UiButton>
-            </div>
-          </form>
-        </Card>
-      </div>
-    </template>
-
-    <!-- -------------------------------- Sedes ------------------------------- -->
-    <template v-else-if="tab === 'branches'">
-      <div id="panel-branches" class="panels" role="tabpanel" aria-labelledby="tab-branches">
-        <Card
-          :level="2"
-          flush
-          icon="building"
-          title="Sedes"
-          hint="Parqueaderos físicos de la operación y su ubicación."
-        >
-          <div v-if="branchList.length > 0" class="table-wrap table-inset">
-            <table class="stations-table">
-              <thead>
-                <tr>
-                  <th>Sede</th>
-                  <th>Ciudad</th>
-                  <th>Dirección</th>
-                  <th>Capacidad</th>
-                  <th>Zona horaria</th>
-                  <th>Activo</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="b in branchList" :key="b.id">
-                  <td>
-                    <span class="cell-strong">{{ b.name }}</span>
-                    <span class="cell-sub mono">{{ b.code }}</span>
-                  </td>
-                  <td>
-                    <input
-                      v-model="b.city"
-                      class="input"
-                      type="text"
-                      :aria-label="`Ciudad de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model="b.address"
-                      class="input"
-                      type="text"
-                      :aria-label="`Dirección de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="b.totalCapacity"
-                      class="input"
-                      type="number"
-                      min="0"
-                      :aria-label="`Capacidad de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model="b.timezone"
-                      class="input"
-                      type="text"
-                      :aria-label="`Zona horaria de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="b.isActive" type="checkbox" :aria-label="`Activar ${b.name}`" />
-                    </div>
-                  </td>
-                  <td class="act">
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveBranch(b)">
-                      Guardar
-                    </UiButton>
-                    <UiButton
-                      size="xs"
-                      variant="danger"
-                      icon="trash"
-                      :disabled="busy"
-                      @click="removeBranch(b)"
-                    >
-                      Eliminar
-                    </UiButton>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <EmptyState
-            v-else-if="branchBusy"
-            compact
-            icon="loader"
-            tone="info"
-            title="Cargando sedes."
-          />
-
-          <div v-else class="empty-pad">
-            <EmptyState
-              icon="building"
-              tone="warn"
-              title="Sin sedes."
-              hint="Crea al menos una sede para operar."
-            />
-          </div>
-        </Card>
-
-        <Card id="nueva-sede" :level="2" icon="plus" title="Nueva sede">
-          <form novalidate class="form form-grid" @submit.prevent="addBranch">
-            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
-              <span class="field__label">Código</span>
-              <input v-model="branchForm.code" class="input" type="text" required />
-            </label>
-            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
-              <span class="field__label">Nombre</span>
-              <input v-model="branchForm.name" class="input" type="text" required />
-            </label>
-            <label class="field">
-              <span class="field__label">Ciudad</span>
-              <input v-model="branchForm.city" class="input" type="text" />
-            </label>
-            <label class="field">
-              <span class="field__label">Dirección</span>
-              <input v-model="branchForm.address" class="input" type="text" />
-            </label>
-            <label class="field">
-              <span class="field__label">Capacidad</span>
-              <input v-model.number="branchForm.totalCapacity" class="input" type="number" min="0" />
-            </label>
-            <label class="field">
-              <span class="field__label">Zona horaria</span>
-              <input v-model="branchForm.timezone" class="input" type="text" />
-            </label>
-            <div class="field field--action">
-              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
-                Crear sede
               </UiButton>
             </div>
           </form>
@@ -1881,7 +1638,8 @@ onMounted(async () => {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
+  min-width: 0;
 }
 
 .panels {
@@ -1901,26 +1659,41 @@ onMounted(async () => {
 
 .tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.22rem;
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+  padding: 0.3rem;
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-theme='dark'] .tabs {
+  border-color: var(--border);
 }
 
 .tabs__btn {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  min-height: 2rem;
-  padding: 0 0.65rem;
+  gap: 0.4rem;
+  min-height: var(--tap);
+  padding: 0 1.05rem;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   color: var(--text-2);
   font-family: inherit;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 0.15s ease,
@@ -1937,12 +1710,13 @@ onMounted(async () => {
   outline-offset: 1px;
 }
 
-/* Activo = relleno, borde y peso: no basta un cambio de tono. */
-.tabs__btn--on {
+/* Activo = relleno en acento: no basta un cambio de tono. */
+.tabs__btn--on,
+.tabs__btn--on:hover {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* --------------------------------- Banners --------------------------------- */
@@ -1966,21 +1740,6 @@ onMounted(async () => {
 .field--action {
   display: flex;
   align-items: flex-end;
-}
-
-.field--coords {
-  grid-column: 1 / -1;
-}
-
-.coords {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-}
-
-.coords .input {
-  flex: 1 1 8rem;
 }
 
 .input--time {
@@ -2007,11 +1766,12 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.35rem 0.6rem;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-md);
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.78rem;
   font-weight: 600;
 }
@@ -2031,6 +1791,19 @@ onMounted(async () => {
 
 .table-inset {
   margin: 0 1.05rem;
+  max-width: calc(100% - 2.1rem);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  -webkit-overflow-scrolling: touch;
+}
+
+:root[data-theme='dark'] .table-inset {
+  border-color: var(--border);
+}
+
+.table-inset tbody td {
+  border-bottom-color: var(--surface-3);
 }
 
 /* Anchos minimos: el scroll horizontal se vuelve un recurso, no un corte. */
@@ -2068,9 +1841,8 @@ onMounted(async () => {
 
 .role {
   display: inline-block;
-  padding: 0.1rem 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  padding: 0.12rem 0.6rem;
+  border-radius: var(--radius-pill);
   background: var(--surface-3);
   font-family: var(--mono);
   font-size: 0.66rem;
@@ -2091,8 +1863,8 @@ onMounted(async () => {
 
 .check input {
   accent-color: var(--accent);
-  width: 1rem;
-  height: 1rem;
+  width: 1.15rem;
+  height: 1.15rem;
   cursor: pointer;
 }
 
@@ -2105,18 +1877,17 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 0.66rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 0.12rem 0.5rem;
+  padding: 0.2rem 0.65rem;
   color: var(--muted);
 }
 
 .pill--on {
   color: var(--good);
   background: var(--good-soft);
-  border-color: var(--good-line);
 }
 
 .pill--off {
@@ -2147,20 +1918,27 @@ onMounted(async () => {
   inset: 0;
   z-index: 100;
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: center;
-  padding: 6vh 1rem 1rem;
+  padding: 0;
   overflow-y: auto;
-  background: var(--overlay, rgba(8, 10, 18, 0.6));
+  background: var(--overlay);
   backdrop-filter: blur(2px);
 }
 
 .modal__box {
-  width: min(480px, 100%);
-  border-radius: var(--radius-lg, 14px);
-  background: var(--surface-1, #fff);
-  border: 1px solid var(--border);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  width: min(520px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: var(--surface);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-pop);
+  padding-bottom: var(--safe-bottom);
+}
+
+:root[data-theme='dark'] .modal__box {
+  border-color: var(--border);
 }
 
 .modal__head {
@@ -2168,13 +1946,13 @@ onMounted(async () => {
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 0.25rem 0.75rem;
-  padding: 1rem 1.15rem 0.75rem;
-  border-bottom: 1px solid var(--border);
+  padding: 1.1rem 1.2rem 0.75rem;
 }
 
 .modal__head h3 {
   margin: 0;
-  font-size: 1.02rem;
+  font-size: 1.1rem;
+  font-weight: 800;
   line-height: 1.3;
 }
 
@@ -2190,11 +1968,11 @@ onMounted(async () => {
   grid-row: 1 / span 2;
   align-self: center;
   justify-self: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--tap);
+  height: var(--tap);
   border: 0;
   border-radius: 50%;
-  background: transparent;
+  background: var(--surface-2);
   color: var(--muted);
   font-size: 1.15rem;
   line-height: 1;
@@ -2209,7 +1987,49 @@ onMounted(async () => {
 .modal__foot {
   display: flex;
   justify-content: flex-end;
-  padding: 0.6rem 1.15rem 1.15rem;
+  padding: 0.6rem 1.2rem 1.2rem;
+}
+
+@media (min-width: 700px) {
+  .modal {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .modal__box {
+    border-radius: var(--radius-xl);
+  }
+}
+
+@media (max-width: 600px) {
+  .stat-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .table-inset {
+    margin: 0 0.75rem;
+    max-width: calc(100% - 1.5rem);
+  }
+
+  .banner-zone {
+    padding: 0 0.75rem;
+  }
+}
+
+/* Geocerca: latitud/longitud + boton "usar mi ubicacion" en una fila. */
+.field--coords {
+  grid-column: 1 / -1;
+}
+
+.coords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.coords .input {
+  flex: 1 1 8rem;
 }
 </style>
 

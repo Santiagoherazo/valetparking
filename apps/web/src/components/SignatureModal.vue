@@ -225,23 +225,30 @@ function requestCancel(): void {
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.55);
-  display: grid;
-  place-items: center;
-  padding: 1rem;
+  background: var(--overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   z-index: 60;
 }
 
 .modal__box {
-  width: min(440px, 100%);
+  width: 100%;
+  max-width: 480px;
+  max-height: 92dvh;
+  overflow-y: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1rem;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: 1.25rem 1.25rem calc(1.25rem + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+  gap: 0.8rem;
+  box-shadow: var(--shadow-pop);
+}
+
+:root[data-theme='dark'] .modal__box {
+  border: 1px solid var(--border);
+  border-bottom: none;
 }
 
 .modal__head {
@@ -253,21 +260,28 @@ function requestCancel(): void {
 
 .modal__head h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .modal__sub {
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   color: var(--muted);
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
 }
 
 .modal__x {
-  background: transparent;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--surface-2);
   border: 0;
-  color: var(--muted);
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
   cursor: pointer;
-  font-size: 1.3rem;
+  font-size: 1.4rem;
   line-height: 1;
 }
 
@@ -275,8 +289,8 @@ function requestCancel(): void {
   width: 100%;
   height: 190px;
   background: #fff;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
   touch-action: none;
   cursor: crosshair;
 }
@@ -284,36 +298,81 @@ function requestCancel(): void {
 .modal__row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.7rem;
+}
+
+.modal__row .btn {
+  min-height: var(--tap);
+  padding: 0 1.1rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: transparent;
+  font-weight: 700;
 }
 
 .modal__hint {
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 
 .others {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
   background: transparent;
   border: 0;
-  padding: 0;
-  color: var(--accent);
+  padding: 0 0.2rem;
+  color: var(--accent-text);
   cursor: pointer;
   font-family: inherit;
-  font-size: 0.78rem;
-  text-decoration: underline;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.modal__box .input {
+  min-height: var(--tap);
+  border-radius: var(--radius-pill);
 }
 
 .modal__foot {
   display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
+  gap: 0.6rem;
   margin-top: 0.3rem;
+}
+
+.modal__foot .btn {
+  flex: 1;
+  min-height: var(--control-h);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.modal__foot .btn--primary {
+  flex: 2;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 @media (max-width: 480px) {
   .signature {
     height: 240px;
+  }
+}
+
+@media (min-width: 640px) {
+  .modal {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .modal__box {
+    border-radius: var(--radius-xl);
+    padding-bottom: 1.25rem;
   }
 }
 </style>

@@ -14,9 +14,9 @@ import { useRoute } from 'vue-router';
 import { isLiveMode } from '@/lib/supabase';
 import {
   checkForUpdate,
+  compareVersions,
   isAndroid,
   isNativePlatform,
-  nativeAppVersion,
   type ReleaseInfo,
   type UpdateState,
 } from '@/lib/updates';
@@ -49,18 +49,12 @@ function readDismissed(version: string): boolean {
 async function run(): Promise<void> {
   if (!isLiveMode) return;
   try {
-    // En la app nativa la version "actual" para Android es la del APK
-    // instalado (Capacitor), no la del JS remoto (APP_VERSION).
-    const currentNative = nativeApp ? await nativeAppVersion() : null;
-    const currentForAndroid = currentNative ?? APP_VERSION;
     const [web, androidRelease] = await Promise.all([
       // En la app nativa no aplica el canal web: el bundle viene embebido en
       // el APK y `reload()` no lo actualiza, asi que el modal (especialmente
       // el obligatorio) se repetiria sin salida.
       nativeApp ? Promise.resolve(null) : checkForUpdate('web'),
-      android || androidBrowser
-        ? checkForUpdate('android', currentForAndroid)
-        : Promise.resolve(null),
+      android || androidBrowser ? checkForUpdate('android') : Promise.resolve(null),
     ]);
     state.value = web;
     const release = androidRelease?.release ?? null;
@@ -68,7 +62,7 @@ async function run(): Promise<void> {
       if (androidBrowser) {
         apkRelease.value = release;
         installDismissed.value = readDismissed(release.version);
-      } else if (androidRelease?.available) {
+      } else if (compareVersions(release.version, APP_VERSION) > 0) {
         apkRelease.value = release;
       } else {
         apkRelease.value = null;
@@ -211,90 +205,138 @@ function sizeLabel(bytes: number): string {
   inset: 0;
   z-index: 1000;
   display: grid;
-  place-items: center;
-  background: rgba(6, 8, 12, 0.72);
+  place-items: end center;
+  background: var(--overlay);
   backdrop-filter: blur(3px);
-  padding: 1rem;
+  padding: 0;
 }
 
 .gate__card {
-  width: min(420px, 100%);
+  width: min(480px, 100%);
+  max-height: 92dvh;
+  overflow: auto;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  padding: 1.2rem 1.3rem;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: 1.4rem 1.3rem calc(1.4rem + var(--safe-bottom));
+  box-shadow: var(--shadow-pop);
+}
+
+:root[data-theme='dark'] .gate__card {
+  border-color: var(--border);
 }
 
 .gate__eyebrow {
-  font-size: 0.64rem;
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--accent);
+  letter-spacing: 0.08em;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  padding: 0.2rem 0.65rem;
+  border-radius: var(--radius-pill);
 }
 
 .gate__title {
-  font-size: 1.2rem;
-  margin: 0.2rem 0 0.4rem;
+  font-size: 1.35rem;
+  font-weight: 800;
+  margin: 0.6rem 0 0.4rem;
 }
 
 .gate__text,
 .gate__notes {
-  font-size: 0.82rem;
+  font-size: 0.88rem;
   color: var(--text-2);
 }
 
 .gate__notes {
-  margin-top: 0.4rem;
-  padding: 0.5rem 0.6rem;
+  margin-top: 0.5rem;
+  padding: 0.7rem 0.85rem;
   background: var(--surface-2);
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
 
 .gate__actions {
   display: flex;
+  flex-direction: column;
   gap: 0.5rem;
-  margin-top: 0.9rem;
+  margin-top: 1.1rem;
+}
+
+.gate__actions .btn {
+  min-height: var(--control-h);
+  font-size: 0.95rem;
+  padding: 0 1.2rem;
+}
+
+.gate__actions .btn--primary {
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .gate__mandatory {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--warn);
-  margin-top: 0.6rem;
+  margin-top: 0.75rem;
 }
 
 .apk {
   position: fixed;
   left: 50%;
-  bottom: 1rem;
+  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 900;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  background: var(--surface-3);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  padding: 0.6rem 0.8rem;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
-  max-width: min(560px, calc(100% - 2rem));
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  background: var(--ink);
+  color: var(--on-ink);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  padding: 0.75rem 0.9rem;
+  box-shadow: var(--shadow-pop);
+  width: min(560px, calc(100% - 2rem));
 }
 
 .apk__text {
   display: flex;
   flex-direction: column;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
 }
 
 .apk__text span {
-  color: var(--muted);
-  font-size: 0.7rem;
+  color: var(--on-ink-muted);
+  font-size: 0.75rem;
 }
 
 .apk__actions {
   display: flex;
   gap: 0.4rem;
   margin-left: auto;
+}
+
+.apk__actions .btn {
+  min-height: var(--tap);
+  padding: 0 1rem;
+}
+
+@media (min-width: 700px) {
+  .gate {
+    place-items: center;
+    padding: 1rem;
+  }
+
+  .gate__card {
+    border-radius: var(--radius-xl);
+  }
+
+  .gate__actions {
+    flex-direction: row-reverse;
+  }
+
+  .gate__actions .btn {
+    flex: 1;
+  }
 }
 </style>

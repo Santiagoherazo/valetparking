@@ -51,28 +51,27 @@ const auth = useAuthStore();
   align-items: center;
   text-align: center;
   gap: 0.85rem;
-  padding: 0.5rem 0.25rem;
+  padding: 0.75rem 0.25rem;
 }
 
 .denied__icon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg);
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-pill);
   background: var(--info-soft);
-  border: 1px solid var(--info-line);
   color: var(--info);
 }
 
 .denied__title {
-  font-size: 1.15rem;
-  font-weight: 600;
+  font-size: 1.25rem;
+  font-weight: 800;
 }
 
 .denied__text {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   max-width: 44ch;
 }
 
@@ -80,11 +79,24 @@ const auth = useAuthStore();
   font-family: var(--mono);
   font-size: 0.76rem;
   color: var(--text-2);
+  background: var(--surface-2);
+  padding: 0.3rem 0.8rem;
+  border-radius: var(--radius-pill);
 }
 
 /* El RouterLink envuelve al boton: `UiButton` renderiza un <button> y no
    acepta `to`, asi que sin este enlace el boton no navega. */
 .denied__back {
   text-decoration: none;
+  margin-top: 0.4rem;
+}
+
+.denied__back:hover {
+  text-decoration: none;
+}
+
+.denied__back :deep(.btn-base) {
+  min-height: var(--control-h);
+  padding: 0 1.6rem;
 }
 </style>

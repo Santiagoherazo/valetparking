@@ -8,11 +8,14 @@ import { storeToRefs } from 'pinia';
 import type { PaymentMethod } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import PlateTag from '@/components/PlateTag.vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { createPayment, refundPayment } from '@/core/operations';
@@ -72,6 +75,32 @@ const payments = computed(() =>
 );
 
 const orderOf = (id: string) => dataset.value.orders.find((o) => o.id === id);
+const plateOf = (orderId: string) => {
+  const vid = orderOf(orderId)?.vehicleId;
+  return dataset.value.vehicles.find((v) => v.id === vid)?.plate ?? '—';
+};
+
+const showForm = ref(false);
+const query = ref('');
+const filter = ref<'ALL' | 'APPROVED' | 'REFUNDED'>('ALL');
+const filterPills = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'APPROVED', label: 'Aprobados' },
+  { value: 'REFUNDED', label: 'Con reembolso' },
+] as const;
+const payLimit = ref(20);
+const filteredPayments = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  return payments.value.filter((p) => {
+    if (filter.value === 'APPROVED' && p.status !== 'APPROVED') return false;
+    if (filter.value === 'REFUNDED' && !(p.refundedAmount > 0)) return false;
+    if (!q) return true;
+    return `${p.reference} ${orderOf(p.orderId)?.orderNumber ?? ''} ${plateOf(p.orderId)} ${p.method}`
+      .toLowerCase()
+      .includes(q);
+  });
+});
+const visiblePayments = computed(() => filteredPayments.value.slice(0, payLimit.value));
 
 async function submit(): Promise<void> {
   // Antes esto era `if (!form.orderId || form.amount <= 0) return;`: el importe
@@ -88,6 +117,7 @@ async function submit(): Promise<void> {
     'Pago registrado',
   );
   if (created) {
+    showForm.value = false;
     form.orderId = '';
     form.amount = 0;
     form.reference = '';
@@ -124,60 +154,44 @@ async function doRefund(id: string): Promise<void> {
     rule('refundAmount', 'Monto del reembolso', Number.isFinite(max) && amount <= max + 0.01, `Supera el reembolsable (${money(max)}).`),
   ]);
   if (!ok) return;
-  const done = await run(() => refundPayment(id, Math.round(amount * 100) / 100), 'Pago reembolsado');
-  // Solo cerramos si el reembolso paso; si falla, el formulario queda abierto
-  // con el banner de error para reintentar.
-  if (done !== undefined) closeRefund();
+  await run(() => refundPayment(id, Math.round(amount * 100) / 100), 'Pago reembolsado');
+  closeRefund();
 }
 </script>
 
 <template>
   <section class="stack">
-    <Card
-      :level="1"
-      icon="circle-dollar"
-      title="Consola de pagos"
-      hint="Cobro de órdenes abiertas y reembolsos."
-    >
-      <div class="stats">
-        <StatTile
-          label="Órdenes con saldo"
-          :value="openOrders.filter((o) => o.total - approvedPaid(o.id) > 0).length"
-          icon="receipt"
-          tone="warn"
-          hint="Pendientes de cobro"
-        />
-        <StatTile
-          label="Cobrado"
-          :value="
+    <Card tone="ink" :level="1" icon="circle-dollar" title="Consola de pagos" hint="Cobro de órdenes abiertas y reembolsos.">
+      <template #actions>
+        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
+      </template>
+      <div class="hero">
+        <p class="hero__num hero__num--money">
+          {{
             money(
               dataset.payments
                 .filter((p) => p.status === 'APPROVED')
                 .reduce((sum, p) => sum + (p.amount - p.refundedAmount), 0),
             )
-          "
-          icon="circle-dollar"
-          tone="good"
-          hint="Pagos aprobados netos"
+          }}
+        </p>
+        <p class="hero__label">cobrado neto</p>
+      </div>
+      <StatRail>
+        <StatTile
+          label="Órdenes con saldo"
+          :value="openOrders.filter((o) => o.total - approvedPaid(o.id) > 0).length"
+          icon="receipt"
+          tone="warn"
         />
         <StatTile
           label="Reembolsado"
           :value="money(dataset.payments.reduce((sum, p) => sum + p.refundedAmount, 0))"
           icon="refresh"
           tone="bad"
-          hint="Devoluciones registradas"
         />
-        <StatTile
-          label="Movimientos"
-          :value="payments.length"
-          icon="activity"
-          tone="neutral"
-          hint="Últimos registrados"
-        />
-      </div>
-      <template #actions>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
-      </template>
+        <StatTile label="Movimientos" :value="payments.length" icon="activity" />
+      </StatRail>
     </Card>
 
     <p v-if="!live" class="banner banner--info">
@@ -193,7 +207,125 @@ async function doRefund(id: string): Promise<void> {
       {{ notice }}
     </p>
 
-    <Card icon="banknote" title="Registrar pago" hint="Se registra como APPROVED">
+    <div class="filters">
+      <input v-model="query" class="input filters__search" type="search" placeholder="Buscar referencia, orden o placa…" aria-label="Buscar pagos" />
+      <div class="pills" role="group" aria-label="Filtrar pagos">
+        <button
+          v-for="f in filterPills"
+          :key="f.value"
+          type="button"
+          class="pill"
+          :class="{ 'pill--on': filter === f.value }"
+          @click="filter = f.value"
+        >
+          {{ f.label }}
+        </button>
+      </div>
+    </div>
+
+    <div class="list">
+      <p class="list__count">{{ filteredPayments.length }} de {{ payments.length }} movimientos</p>
+      <ul v-if="filteredPayments.length" class="job-list">
+        <li v-for="p in visiblePayments" :key="p.id" class="job">
+          <div class="job__top">
+            <div class="job__ident">
+              <PlateTag :plate="plateOf(p.orderId)" size="md" />
+              <p class="job__order">
+                <span class="mono">{{ orderOf(p.orderId)?.orderNumber ?? '—' }}</span> ·
+                <span class="method">{{ p.method }}</span>
+              </p>
+            </div>
+            <div class="job__side">
+              <p class="amount amount--lg">{{ money(p.amount) }}</p>
+              <StatusBadge :status="p.status" />
+            </div>
+          </div>
+
+          <dl class="facts">
+            <div class="facts__item">
+              <dt class="facts__label">Referencia</dt>
+              <dd class="facts__value ref">{{ p.reference }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Propina</dt>
+              <dd class="facts__value">{{ p.tip > 0 ? money(p.tip) : '—' }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Reembolsado</dt>
+              <dd class="facts__value">{{ p.refundedAmount > 0 ? money(p.refundedAmount) : '—' }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Pagado</dt>
+              <dd class="facts__value" :title="p.paidAt ? dateTime(p.paidAt) : ''">
+                {{ p.paidAt?.slice(0, 16).replace('T', ' ') ?? '—' }}
+              </dd>
+            </div>
+          </dl>
+
+          <div class="job__actions">
+            <template v-if="canRefund && p.status === 'APPROVED'">
+                  <div v-if="refundOpen === p.id" class="refund-form">
+                    <span class="refund-form__hint">
+                      Reembolsable {{ money(refundable(p.id)) }} de {{ money(p.amount) }}
+                    </span>
+                    <input
+                      v-model.number="refundAmount"
+                      class="input input--sm"
+                      type="number"
+                      min="0"
+                      step="100"
+                      :class="{ 'field--invalid': invalidKeys.includes('refundAmount') }"
+                    />
+                    <div class="refund-form__actions">
+                      <UiButton variant="danger" size="md" icon="refresh" :disabled="busy || !live" @click="doRefund(p.id)">
+                        Confirmar
+                      </UiButton>
+                      <UiButton variant="ghost" size="sm" @click="closeRefund">Cancelar</UiButton>
+                    </div>
+                  </div>
+                  <UiButton
+                    v-else
+                    variant="outline"
+                    size="lg"
+                    full-width
+                    icon="refresh"
+                    :disabled="busy || !live"
+                    @click="openRefund(p.id)"
+                  >
+                    Reembolsar
+                  </UiButton>
+                </template>
+                <span v-else-if="p.status === 'APPROVED'" class="idle" title="El permiso de reembolso es solo de tesorería y administración">
+                  Sin permiso
+                </span>
+                <span v-else class="idle">Sin acción</span>
+          </div>
+        </li>
+      </ul>
+      <UiButton
+        v-if="filteredPayments.length > payLimit"
+        variant="outline"
+        full-width
+        @click="payLimit += 20"
+      >
+        Ver más ({{ filteredPayments.length - payLimit }} restantes)
+      </UiButton>
+      <EmptyState
+        v-if="!filteredPayments.length"
+        :title="payments.length ? 'Ningún pago coincide.' : 'Sin pagos registrados.'"
+        :hint="payments.length ? 'Prueba con otra búsqueda o filtro.' : 'Cobra una orden abierta con el botón Nuevo pago.'"
+        icon="circle-dollar"
+        tone="info"
+      />
+    </div>
+
+    <button type="button" class="fab" :disabled="!live" @click="showForm = true">
+      <Icon name="plus" :size="18" />
+      Nuevo pago
+    </button>
+
+    <BottomSheet v-model="showForm" title="Registrar pago">
+      <p class="hint-note">Se registra como APPROVED</p>
       <form class="form" novalidate @submit.prevent="submit">
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('orderId') }">
@@ -220,119 +352,13 @@ async function doRefund(id: string): Promise<void> {
             <input v-model="form.reference" class="input" placeholder="Auto si se deja vacio" />
           </label>
         </div>
-        <UiButton
-          type="submit"
-          variant="primary"
-          size="lg"
-          icon="circle-dollar"
-          :loading="busy"
-          :disabled="!live"
-        >
+      </form>
+      <template #footer>
+        <UiButton variant="primary" size="lg" icon="circle-dollar" full-width :loading="busy" :disabled="!live" @click="submit">
           {{ busy ? 'Guardando...' : 'Registrar pago' }}
         </UiButton>
-      </form>
-    </Card>
-
-    <Card flush icon="receipt" title="Libro de pagos" :hint="`${payments.length} movimientos`">
-      <div v-if="payments.length" class="table-wrap ledger-wrap">
-        <table class="ledger">
-          <thead>
-            <tr>
-              <th>Referencia</th>
-              <th>Orden</th>
-              <th>Método</th>
-              <th class="num">Monto</th>
-              <th class="num">Propina</th>
-              <th class="num">Reembolsado</th>
-              <th>Estado</th>
-              <th>Pagado</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="p in payments" :key="p.id">
-              <td><span class="ref">{{ p.reference }}</span></td>
-              <td><span class="mono">{{ orderOf(p.orderId)?.orderNumber ?? '—' }}</span></td>
-              <td><span class="method">{{ p.method }}</span></td>
-              <td class="num amount">{{ money(p.amount) }}</td>
-              <td class="num">{{ p.tip > 0 ? money(p.tip) : '—' }}</td>
-              <td class="num">{{ p.refundedAmount > 0 ? money(p.refundedAmount) : '—' }}</td>
-              <td><StatusBadge :status="p.status" /></td>
-              <td :title="p.paidAt ? dateTime(p.paidAt) : ''">
-                {{ p.paidAt?.slice(0, 16).replace('T', ' ') ?? '—' }}
-              </td>
-              <td>
-                <template v-if="canRefund && p.status === 'APPROVED'">
-                  <div v-if="refundOpen === p.id" class="refund-form">
-                    <span class="refund-form__hint">
-                      Reembolsable {{ money(refundable(p.id)) }} de {{ money(p.amount) }}
-                    </span>
-                    <input
-                      v-model.number="refundAmount"
-                      class="input input--sm"
-                      type="number"
-                      min="0"
-                      step="100"
-                      :class="{ 'field--invalid': invalidKeys.includes('refundAmount') }"
-                    />
-                    <div class="refund-form__actions">
-                      <UiButton variant="danger" size="sm" icon="refresh" :disabled="busy || !live" @click="doRefund(p.id)">
-                        Confirmar
-                      </UiButton>
-                      <UiButton variant="ghost" size="sm" @click="closeRefund">Cancelar</UiButton>
-                    </div>
-                  </div>
-                  <UiButton
-                    v-else
-                    variant="outline"
-                    size="sm"
-                    icon="refresh"
-                    :disabled="busy || !live"
-                    @click="openRefund(p.id)"
-                  >
-                    Reembolsar
-                  </UiButton>
-                </template>
-                <span v-else-if="p.status === 'APPROVED'" class="idle" title="El permiso de reembolso es solo de tesorería y administración">
-                  Sin permiso
-                </span>
-                <span v-else class="idle">Sin acción</span>
-              </td>
-            </tr>
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colspan="3">Total de la lista</td>
-              <td class="num">{{ money(payments.reduce((sum, p) => sum + p.amount, 0)) }}</td>
-              <td class="num">{{ money(payments.reduce((sum, p) => sum + p.tip, 0)) }}</td>
-              <td class="num">
-                {{ money(payments.reduce((sum, p) => sum + p.refundedAmount, 0)) }}
-              </td>
-              <td colspan="3"></td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-
-      <EmptyState
-        v-else
-        class="ledger-empty"
-        title="Sin pagos registrados."
-        hint="Cobra una orden abierta en el formulario para empezar el libro de caja."
-        icon="circle-dollar"
-        tone="info"
-      >
-        <UiButton
-          variant="primary"
-          size="sm"
-          icon="banknote"
-          :disabled="busy || !live"
-          @click="submit"
-        >
-          Registrar pago
-        </UiButton>
-      </EmptyState>
-    </Card>
+      </template>
+    </BottomSheet>
   </section>
 </template>
 
@@ -340,7 +366,7 @@ async function doRefund(id: string): Promise<void> {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .stats {
@@ -353,65 +379,91 @@ async function doRefund(id: string): Promise<void> {
 .banner {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-}
-
-/* --------------------------------- Libro ---------------------------------- */
-
-.ledger-wrap {
-  margin: 0 1.05rem;
+  gap: 0.5rem;
   border-radius: var(--radius-lg);
+  border-color: transparent;
+  padding: 0.75rem 1rem;
 }
 
-.ledger-empty {
-  margin: 0.95rem 1.05rem 1.05rem;
+:root[data-theme='dark'] .banner--error,
+:root[data-theme='dark'] .banner--ok,
+:root[data-theme='dark'] .banner--info,
+:root[data-theme='dark'] .banner--warn {
+  border-color: var(--border);
 }
 
-/* Ancho minimo para que el scroll horizontal sea el recurso y no un corte. */
-.ledger {
-  min-width: 860px;
+.hint-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* Fila "suave": relleno gris sobre la tarjeta blanca, sin borde duro. */
+.facts__label,
+.task__label {
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+/* Objetivo tactil de campo: la accion que desbloquea el flujo se opera con el pulgar. */
+.tap {
+  min-height: var(--tap);
+  min-width: var(--tap);
+}
+
+@media (max-width: 600px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
 }
 
 .ref {
   font-family: var(--mono);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--text);
 }
 
 .method {
   display: inline-block;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--radius-pill);
   background: var(--surface-3);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
+  font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-2);
 }
 
 .amount {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .idle {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 
 .refund-form {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  min-width: 190px;
-  padding: 0.45rem 0.55rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  gap: 0.5rem;
+  min-width: 210px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: var(--surface-3);
 }
 
+:root[data-theme='dark'] .refund-form {
+  border-color: var(--border);
+}
+
 .refund-form__hint {
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   color: var(--text-2);
 }
 
@@ -422,18 +474,214 @@ async function doRefund(id: string): Promise<void> {
 
 .refund-form__actions .btn-base {
   flex: 1;
+  min-height: var(--tap);
 }
 
-/* El total del libro va highlighted para no perderse en el scroll. */
-.ledger tfoot td {
-  position: sticky;
-  bottom: 0;
-  padding: 0.55rem 0.7rem;
-  border-top: 1px solid var(--border-strong);
-  background: var(--surface-2);
+.amount--lg {
+  font-size: 1.15rem;
+}
+
+.hero__num--money {
+  font-size: 2rem;
+}
+
+.job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+:root[data-theme='dark'] .job {
+  border-color: var(--border);
+}
+
+.job__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.job__order {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.facts__value {
+  margin: 0;
   font-family: var(--mono);
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: 0.84rem;
   color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.job__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.job__actions .refund-form {
+  min-width: 0;
+}
+
+/* ------------------------- Consola movil: hero, filtros, FAB ------------------------- */
+
+.hero {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.hero__num {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-ink);
+}
+
+.hero__label {
+  font-size: 0.85rem;
+  color: var(--on-ink-muted);
+}
+
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.filters__search {
+  width: 100%;
+  border-radius: var(--radius-pill);
+  min-height: var(--tap);
+}
+
+.pills {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pills::-webkit-scrollbar {
+  display: none;
+}
+
+.pill {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:root[data-theme='dark'] .pill {
+  border-color: var(--border);
+}
+
+.pill--on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 4.5rem);
+}
+
+.list__count {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 0.75rem);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: var(--control-h);
+  padding: 0 1.4rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.95rem;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+
+.fab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fab:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.job__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  flex: none;
+}
+
+.job__car {
+  width: 22px;
+  height: auto;
+}
+
+@media (min-width: 700px) {
+  .list {
+    padding-bottom: 5rem;
+  }
 }
 </style>

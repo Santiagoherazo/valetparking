@@ -11,7 +11,7 @@ import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
 import { cn } from '@/lib/utils';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'dark';
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 const props = withDefaults(
@@ -73,10 +73,10 @@ const iconSize = computed(() => ({ xs: 13, sm: 14, md: 16, lg: 18 })[props.size]
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   border: 1px solid transparent;
   font-family: inherit;
-  font-weight: 500;
+  font-weight: 700;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -109,8 +109,22 @@ const iconSize = computed(() => ({ xs: 13, sm: 14, md: 16, lg: 18 })[props.size]
   color: var(--on-accent);
 }
 
+.btn-base--primary {
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
 .btn-base--primary:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+.btn-base--dark {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.btn-base--dark:hover:not(:disabled) {
+  background: var(--ink-2);
 }
 
 .btn-base--secondary {
@@ -154,34 +168,52 @@ const iconSize = computed(() => ({ xs: 13, sm: 14, md: 16, lg: 18 })[props.size]
 .btn-base--danger:hover:not(:disabled) {
   background: var(--bad);
   border-color: var(--bad);
-  color: var(--on-accent);
+  color: var(--on-bad);
 }
 
 /* --------------------------------- Tamaños --------------------------------- */
 
 .btn-base--xs {
-  height: 1.5rem;
-  padding: 0 0.45rem;
-  font-size: 0.7rem;
-  border-radius: var(--radius-sm);
+  height: 1.7rem;
+  padding: 0 0.7rem;
+  font-size: 0.72rem;
 }
 
 .btn-base--sm {
-  height: 1.9rem;
-  padding: 0 0.6rem;
-  font-size: 0.76rem;
+  height: 2.1rem;
+  padding: 0 0.9rem;
+  font-size: 0.78rem;
 }
 
 .btn-base--md {
-  height: 2.2rem;
-  padding: 0 0.8rem;
-  font-size: 0.82rem;
+  height: 2.5rem;
+  padding: 0 1.15rem;
+  font-size: 0.85rem;
 }
 
 .btn-base--lg {
-  height: 2.7rem;
-  padding: 0 1.1rem;
-  font-size: 0.92rem;
+  height: 3.2rem;
+  padding: 0 1.5rem;
+  font-size: 0.98rem;
+}
+
+/* Tactil: minimo 44px en todo (xs/sm incluidos), md y lg mas altos. */
+@media (pointer: coarse) {
+  .btn-base--xs {
+    height: var(--tap);
+  }
+
+  .btn-base--sm {
+    height: var(--tap);
+  }
+
+  .btn-base--md {
+    height: 3rem;
+  }
+
+  .btn-base--lg {
+    height: var(--control-h);
+  }
 }
 
 .btn-base--block {

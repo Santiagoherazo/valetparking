@@ -15,53 +15,40 @@ import { storeToRefs } from 'pinia';
 import type { AssignmentStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
 import UiButton from '@/components/ui/Button.vue';
-import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import StatTile from '@/components/ui/StatTile.vue';
+import StatRail from '@/components/ui/StatRail.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import PlateTag from '@/components/PlateTag.vue';
+import CarTop from '@/components/CarTop.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
 import EvidenceSections from '@/components/EvidenceSections.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { useGeoTracking } from '@/composables/useGeoTracking';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import {
   createParkingOperation,
-  listOrderMedia,
   listParkingLots,
+  listOrderMedia,
   setAssignmentStatus,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
 } from '@/core/operations';
-import { dateTime, money } from '@/lib/format';
+import { useGeoTracking } from '@/composables/useGeoTracking';
+import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
-import { notifyPush } from '@/lib/notifications';
 
 const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, run } = useOpsAction();
 const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
   useDeliveryCheckout(run);
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
-
-/* ------------------------- Seguimiento GPS (geocercas) --------------------- */
-
-/** Parqueaderos de la sede con geocerca: son los que vigila el rastreo. */
-const lots = ref<ParkingLotOption[]>([]);
-
-async function loadLots(): Promise<void> {
-  if (!store.live) return;
-  try {
-    lots.value = await listParkingLots(branchId.value);
-  } catch {
-    lots.value = [];
-  }
-}
 
 /**
  * La sede acota las listas. Sin sede asignada (perfil incompleto) el filtro no
@@ -139,8 +126,6 @@ async function confirmTakeKeys(payload: {
 }): Promise<void> {
   const row = takingKeys.value;
   if (!row) return;
-  // Doble clic en "Confirmar" del modal crearia dos parqueos para el mismo item.
-  if (busy.value) return;
   const ok = await run(async () => {
     // La evidencia es opcional para el valet, pero cuando la hay se sube antes
     // de registrar el parqueo: si la subida falla (formato no admitido o
@@ -233,19 +218,7 @@ const retiros = computed<DeliveryTarget[]>(() =>
 async function advanceAssignment(id: string, current: AssignmentStatus): Promise<void> {
   const next = NEXT[current];
   if (!next) return;
-  const ok = await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
-  if (ok && next === 'ACCEPTED') {
-    const a = mine.value.find((m) => m.id === id);
-    const order = a ? orderOf(a.orderId) : undefined;
-    if (auth.profile?.id) {
-      void notifyPush({
-        userIds: [auth.profile.id],
-        title: 'Asignación aceptada',
-        body: `Aceptaste ${order?.orderNumber ?? ''}`,
-        url: '/',
-      });
-    }
-  }
+  await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
 }
 
 /* ------------------------------- Historial --------------------------------- */
@@ -254,7 +227,32 @@ const doneAssignments = computed(() =>
   mine.value.filter((a) => a.status === 'COMPLETED' || a.status === 'CANCELLED'),
 );
 
+/* ------------------------------ UI: pestañas ------------------------------- */
+
+type TabId = 'keys' | 'deliveries' | 'pickups' | 'transfers' | 'history';
+const tab = ref<TabId>('keys');
+const tabs = computed(() => [
+  { id: 'keys' as TabId, label: 'Llaves', count: pickups.value.length },
+  { id: 'deliveries' as TabId, label: 'Entregas', count: delegated.value.length },
+  { id: 'pickups' as TabId, label: 'Retiros', count: retiros.value.length },
+  { id: 'transfers' as TabId, label: 'Traslados', count: openAssignments.value.length },
+  { id: 'history' as TabId, label: 'Historial', count: doneAssignments.value.length },
+]);
+const pendingTotal = computed(
+  () => pickups.value.length + delegated.value.length + retiros.value.length + openAssignments.value.length,
+);
+
 /* ------------------------ Rastreo GPS de las geocercas --------------------- */
+
+const lots = ref<ParkingLotOption[]>([]);
+
+async function loadLots(): Promise<void> {
+  try {
+    lots.value = await listParkingLots(branchId.value);
+  } catch {
+    lots.value = [];
+  }
+}
 
 /** Orden que el valet atiende ahora, para colgar los eventos de la bitacora. */
 const currentOrderId = computed(
@@ -316,55 +314,29 @@ onMounted(loadLots);
       <Icon name="pin" :size="13" />
       <span>{{ geoError }} La bitácora del parqueadero no se registrará.</span>
     </p>
-    <Card :level="1" icon="car" title="Traslados y entregas"
-      hint="Recibe las llaves y lleva el vehículo al parqueadero.">
-      <template #title><span class="role-tag">Valet</span></template>
-      <div class="grid stats">
-        <StatTile
-          label="Por trasladar"
-          :value="pickups.length"
-          icon="car"
-          tone="accent"
-          hint="Llaves por recibir"
-        />
-        <StatTile
-          label="Entregas delegadas"
-          :value="delegated.length"
-          icon="send"
-          :tone="delegated.length ? 'warn' : 'neutral'"
-          hint="Listas para entregar y cobrar"
-        />
-        <StatTile
-          label="Retiros por recoger"
-          :value="retiros.length"
-          icon="car"
-          :tone="retiros.length ? 'accent' : 'neutral'"
-          hint="Salidas asignadas: ve al parqueadero"
-        />
-        <StatTile
-          label="Traslados activos"
-          :value="openAssignments.length"
-          icon="arrow-right-left"
-          tone="neutral"
-          hint="Aceptar · iniciar · finalizar"
-        />
-        <StatTile
-          label="Completados"
-          :value="doneAssignments.length"
-          icon="circle-check"
-          tone="good"
-          hint="Histórico del turno"
-        />
-      </div>
-      <template #footer>
-        <p class="foot-note">
-          Última actualización: {{ dateTime(new Date().toISOString()) }}
-        </p>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">
-          Limpiar mensajes
+    <header class="hero">
+      <div class="hero__top">
+        <div>
+          <span class="hero__tag">Valet</span>
+          <p class="hero__num">{{ pendingTotal }}</p>
+          <p class="hero__label">{{ pendingTotal === 1 ? 'tarea pendiente' : 'tareas pendientes' }}</p>
+        </div>
+        <UiButton variant="ghost" size="sm" icon="refresh" class="hero__btn" @click="store.reload()">
+          Actualizar
         </UiButton>
-      </template>
-    </Card>
+      </div>
+      <StatRail>
+        <StatTile label="Por trasladar" :value="pickups.length" icon="car" tone="ink" hint="Llaves por recibir" />
+        <StatTile label="Entregas delegadas" :value="delegated.length" icon="send"
+          :tone="delegated.length ? 'warn' : 'neutral'" hint="Listas para entregar y cobrar" />
+        <StatTile label="Retiros por recoger" :value="retiros.length" icon="car"
+          :tone="retiros.length ? 'accent' : 'neutral'" hint="Ve al parqueadero" />
+        <StatTile label="Traslados activos" :value="openAssignments.length" icon="arrow-right-left"
+          tone="neutral" hint="Aceptar · iniciar · finalizar" />
+        <StatTile label="Completados" :value="doneAssignments.length" icon="circle-check" tone="good"
+          hint="Histórico del turno" />
+      </StatRail>
+    </header>
 
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
@@ -372,183 +344,147 @@ onMounted(loadLots);
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <Card
-      icon="key"
-      title="Recibir llaves y llevar al parqueadero"
-      :hint="`${pickups.length} por trasladar`"
-    >
-      <ul v-if="pickups.length" class="job-list">
-        <li v-for="row in pickups" :key="row.itemId" class="job">
-          <div class="job__top">
-            <div class="job__ident">
-              <p class="job__plate">{{ row.plate }}</p>
-              <p class="job__order">Orden {{ row.orderNumber }}</p>
-            </div>
-            <UiButton
-              class="tap"
-              variant="outline"
-              icon="eye"
-              :loading="analyzing"
-              :disabled="busy || !store.live"
-              :aria-label="`Ver estado con el que ingreso ${row.plate}`"
-              @click="viewStatus(row)"
-            />
-          </div>
-          <p class="job__client">{{ row.client }}</p>
-          <p class="job__line">
-            <Icon name="phone" :size="14" />
-            <span class="job__value">{{ row.phone }}</span>
-          </p>
-          <div class="job__actions">
-            <UiButton
-              class="tap"
-              variant="primary"
-              size="lg"
-              icon="key"
-              :disabled="busy || !store.live"
-              @click="takeKeys(row)"
-            >
-              Recibir llaves
-            </UiButton>
-          </div>
-        </li>
-      </ul>
-      <EmptyState
-        v-else
-        title="No hay vehículos listos para trasladar."
-        hint="Cuando el BANCO registre el ingreso de un vehículo aparece aquí para recibir las llaves."
-        icon="inbox"
+    <nav class="tabs" role="tablist" aria-label="Secciones de trabajo">
+      <button
+        v-for="t in tabs"
+        :key="t.id"
+        type="button"
+        role="tab"
+        class="tab"
+        :class="{ 'tab--on': tab === t.id }"
+        :aria-selected="tab === t.id"
+        @click="tab = t.id"
       >
-        <UiButton variant="outline" icon="refresh" @click="store.reload()">
-          Actualizar
+        <span>{{ t.label }}</span>
+        <span class="tab__count">{{ t.count }}</span>
+      </button>
+    </nav>
+
+    <!-- Llaves por recibir -->
+    <ul v-if="tab === 'keys' && pickups.length" class="job-list">
+      <li v-for="row in pickups" :key="row.itemId" class="job">
+        <div class="job__head">
+          <div class="job__car"><CarTop /></div>
+          <div class="job__ident">
+            <PlateTag :plate="row.plate" size="lg" />
+            <p class="job__order">Orden {{ row.orderNumber }}</p>
+          </div>
+          <StatusBadge status="PENDING" label="Por recibir" />
+        </div>
+        <p class="job__client">{{ row.client }}</p>
+        <p class="job__line"><Icon name="phone" :size="14" /><span class="job__value">{{ row.phone }}</span></p>
+        <UiButton class="job__primary" variant="primary" size="lg" full-width icon="key"
+          :disabled="busy || !store.live" @click="takeKeys(row)">
+          Recibir llaves
         </UiButton>
-      </EmptyState>
-    </Card>
+        <div class="job__row">
+          <UiButton class="tap" variant="outline" icon="eye" :loading="analyzing" :disabled="busy || !store.live"
+            @click="viewStatus(row)">
+            Ver estado
+          </UiButton>
+        </div>
+      </li>
+    </ul>
+    <EmptyState v-else-if="tab === 'keys'" title="No hay vehículos listos para trasladar."
+      hint="Cuando el BANCO registre el ingreso de un vehículo aparece aquí para recibir las llaves." icon="inbox">
+      <UiButton variant="outline" icon="refresh" @click="store.reload()">Actualizar</UiButton>
+    </EmptyState>
 
-    <Card
-      v-if="retiros.length"
-      icon="car"
-      title="Retiros por recoger"
-      hint="El BANCO te asignó estas salidas"
-    >
-      <ul class="job-list">
-        <li v-for="row in retiros" :key="row.opId" class="job">
-          <div class="job__top">
-            <div class="job__ident">
-              <p class="job__plate">{{ row.plate }}</p>
-              <p class="job__order">Orden {{ row.orderNumber }}</p>
-            </div>
-            <StatusBadge status="EXIT_REQUESTED" />
+    <!-- Entregas delegadas -->
+    <ul v-if="tab === 'deliveries' && delegated.length" class="job-list">
+      <li v-for="row in delegated" :key="row.opId" class="job">
+        <div class="job__head">
+          <div class="job__car"><CarTop /></div>
+          <div class="job__ident">
+            <PlateTag :plate="row.plate" size="lg" />
+            <p class="job__order">Orden {{ row.orderNumber }}</p>
           </div>
-          <p class="job__client">{{ row.client }}</p>
-          <p class="job__line">
-            <Icon name="key" :size="14" />
-            <span class="job__value">Recoge las llaves en el parqueadero. Cuando lo marquen listo podrás entregarlo y cobrar.</span>
-          </p>
-          <div class="job__actions">
-            <UiButton variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
-              Ver evidencia
-            </UiButton>
-            <UiButton variant="outline" icon="refresh" :disabled="busy" @click="store.reload()">
-              Actualizar
-            </UiButton>
-          </div>
-        </li>
-      </ul>
-    </Card>
-
-    <Card
-      v-if="delegated.length"
-      icon="send"
-      title="Entregas delegadas"
-      hint="El BANCO te delego estas entregas"
-    >
-      <ul class="job-list">
-        <li v-for="row in delegated" :key="row.opId" class="job">
-          <div class="job__top">
-            <div class="job__ident">
-              <p class="job__plate">{{ row.plate }}</p>
-              <p class="job__order">Orden {{ row.orderNumber }}</p>
-            </div>
-            <p class="job__money">
-              <span class="job__money-label">Saldo</span>
-              <span class="job__money-value">{{ money(row.due) }}</span>
-              <span class="job__money-sub">Abonado {{ money(row.paid) }}</span>
-            </p>
-          </div>
-          <p class="job__client">{{ row.client }}</p>
-          <div class="job__actions">
-            <UiButton variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
-              Ver evidencia
-            </UiButton>
-            <UiButton
-              class="tap"
-              variant="primary"
-              size="lg"
-              icon="banknote"
-              :disabled="busy || !store.live"
-              @click="openDelivery(row)"
-            >
-              Entregar y cobrar
-            </UiButton>
-          </div>
-        </li>
-      </ul>
-    </Card>
-
-    <Card icon="users" title="Mis asignaciones" hint="Aceptar · iniciar · finalizar">
-      <ul v-if="openAssignments.length" class="job-list">
-        <li v-for="a in openAssignments" :key="a.id" class="job">
-          <div class="job__top">
-            <div class="job__ident">
-              <p class="job__plate">{{ assignmentPlate(a.orderId) }}</p>
-              <p class="job__order">Orden {{ orderOf(a.orderId)?.orderNumber ?? '—' }}</p>
-            </div>
-            <div class="job__badges">
-              <span class="job__role">{{ a.assignmentRole }}</span>
-              <StatusBadge :status="a.status" />
-            </div>
-          </div>
-          <div v-if="NEXT[a.status]" class="job__actions">
-            <UiButton
-              class="tap"
-              variant="primary"
-              size="lg"
-              icon="arrow-right-left"
-              icon-position="right"
-              :disabled="busy || !store.live"
-              @click="advanceAssignment(a.id, a.status)"
-            >
-              {{ ACTION[a.status] }}
-            </UiButton>
-          </div>
-        </li>
-      </ul>
-      <EmptyState
-        v-else
-        title="No tienes traslados asignados."
-        hint="Cuando el BANCO te asigne un traslado aparece aquí para aceptar, iniciar y finalizar."
-        icon="inbox"
-      >
-        <UiButton variant="outline" icon="refresh" @click="store.reload()">
-          Actualizar
+          <StatusBadge status="READY_FOR_DELIVERY" />
+        </div>
+        <p class="job__client">{{ row.client }}</p>
+        <p class="job__money">
+          <span class="job__money-label">Saldo</span>
+          <span class="job__money-value">{{ money(row.due) }}</span>
+          <span class="job__money-sub">Abonado {{ money(row.paid) }}</span>
+        </p>
+        <UiButton class="job__primary" variant="primary" size="lg" full-width icon="banknote"
+          :disabled="busy || !store.live" @click="openDelivery(row)">
+          Entregar y cobrar
         </UiButton>
-      </EmptyState>
+        <div class="job__row">
+          <UiButton class="tap" variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
+            Ver evidencia
+          </UiButton>
+        </div>
+      </li>
+    </ul>
+    <EmptyState v-else-if="tab === 'deliveries'" title="Sin entregas delegadas."
+      hint="Cuando el BANCO te delegue una entrega lista, podrás entregar y cobrar desde aquí." icon="inbox" />
 
-      <details v-if="doneAssignments.length" class="history">
-        <summary class="history__summary">
-          <Icon name="clipboard" :size="15" />
-          <span>Historial ({{ doneAssignments.length }})</span>
-        </summary>
-        <ul class="history__list">
-          <li v-for="a in doneAssignments.slice(0, 10)" :key="a.id" class="history__item">
-            <span class="history__plate">{{ assignmentPlate(a.orderId) }}</span>
-            <span class="history__order">{{ orderOf(a.orderId)?.orderNumber ?? '—' }}</span>
-            <StatusBadge :status="a.status" />
-          </li>
-        </ul>
-      </details>
-    </Card>
+    <!-- Retiros por recoger -->
+    <ul v-if="tab === 'pickups' && retiros.length" class="job-list">
+      <li v-for="row in retiros" :key="row.opId" class="job">
+        <div class="job__head">
+          <div class="job__car"><CarTop /></div>
+          <div class="job__ident">
+            <PlateTag :plate="row.plate" size="lg" />
+            <p class="job__order">Orden {{ row.orderNumber }}</p>
+          </div>
+          <StatusBadge status="EXIT_REQUESTED" />
+        </div>
+        <p class="job__client">{{ row.client }}</p>
+        <p class="job__line">
+          <Icon name="key" :size="14" />
+          <span>Recoge las llaves en el parqueadero. Cuando lo marquen listo podrás entregarlo y cobrar.</span>
+        </p>
+        <UiButton class="job__primary" variant="primary" size="lg" full-width icon="eye"
+          :disabled="analyzing" @click="viewStatus(row)">
+          Ver evidencia
+        </UiButton>
+        <div class="job__row">
+          <UiButton class="tap" variant="outline" icon="refresh" :disabled="busy" @click="store.reload()">
+            Actualizar
+          </UiButton>
+        </div>
+      </li>
+    </ul>
+    <EmptyState v-else-if="tab === 'pickups'" title="No tienes retiros por recoger."
+      hint="Las salidas que el BANCO te asigne aparecen aquí." icon="inbox" />
+
+    <!-- Traslados -->
+    <ul v-if="tab === 'transfers' && openAssignments.length" class="job-list">
+      <li v-for="a in openAssignments" :key="a.id" class="job">
+        <div class="job__head">
+          <div class="job__car"><CarTop /></div>
+          <div class="job__ident">
+            <PlateTag :plate="assignmentPlate(a.orderId)" size="lg" />
+            <p class="job__order">Orden {{ orderOf(a.orderId)?.orderNumber ?? '—' }}</p>
+          </div>
+          <StatusBadge :status="a.status" />
+        </div>
+        <p class="job__line"><span class="job__role">{{ a.assignmentRole }}</span></p>
+        <UiButton v-if="NEXT[a.status]" class="job__primary" variant="primary" size="lg" full-width
+          icon="arrow-right-left" icon-position="right" :disabled="busy || !store.live"
+          @click="advanceAssignment(a.id, a.status)">
+          {{ ACTION[a.status] }}
+        </UiButton>
+      </li>
+    </ul>
+    <EmptyState v-else-if="tab === 'transfers'" title="No tienes traslados asignados."
+      hint="Cuando el BANCO te asigne un traslado aparece aquí para aceptar, iniciar y finalizar." icon="inbox">
+      <UiButton variant="outline" icon="refresh" @click="store.reload()">Actualizar</UiButton>
+    </EmptyState>
+
+    <!-- Historial -->
+    <ul v-if="tab === 'history' && doneAssignments.length" class="history__list">
+      <li v-for="a in doneAssignments.slice(0, 30)" :key="a.id" class="history__item">
+        <PlateTag :plate="assignmentPlate(a.orderId)" size="sm" />
+        <span class="history__order">{{ orderOf(a.orderId)?.orderNumber ?? '—' }}</span>
+        <StatusBadge :status="a.status" />
+      </li>
+    </ul>
+    <EmptyState v-else-if="tab === 'history'" title="Aún no hay historial."
+      hint="Los traslados completados o cancelados quedan aquí." icon="clipboard" />
 
     <div v-if="viewing" class="overlay" @click.self="viewing = null">
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Estado del vehículo">
@@ -607,49 +543,107 @@ onMounted(loadLots);
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1rem;
+  padding-bottom: calc(1rem + var(--safe-bottom));
 }
 
-/* StatTile a dos columnas: en el telefono cabe la fila de turno sin-scroll. */
-.stats {
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-}
-
-.geo {
+.hero {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  padding: 1rem 1.2rem 0.6rem;
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.74rem;
-  color: var(--text-2);
-  padding: 0.35rem 0.6rem;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+:root[data-theme='dark'] .hero {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
 }
 
-.geo__state {
-  color: var(--muted);
+.hero__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
 }
 
-.geo--warn {
-  color: var(--warn);
-  border-color: var(--warn);
-}
-
-.role-tag {
-  margin-left: 0.45rem;
-  font-size: 0.62rem;
-  font-weight: 600;
+.hero__tag {
+  font-size: 0.66rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: var(--accent);
-  vertical-align: middle;
+  color: var(--on-ink-muted);
 }
 
-.foot-note {
-  font-size: 0.72rem;
-  color: var(--muted);
-  margin-right: auto;
+.hero__num {
+  font-size: 2.6rem;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  margin-top: 0.3rem;
+}
+
+.hero__label {
+  font-size: 0.82rem;
+  color: var(--on-ink-muted);
+}
+
+.hero__btn {
+  color: var(--on-ink);
+  min-height: var(--tap);
+}
+
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  margin: 0 -1.2rem;
+  padding: 0.15rem 1.2rem;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: var(--tap);
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tab--on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.tab__count {
+  min-width: 1.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab--on .tab__count {
+  background: var(--accent);
+  color: var(--on-accent, #fff);
 }
 
 .job-list {
@@ -658,61 +652,58 @@ onMounted(loadLots);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.85rem;
 }
 
 .job {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.7rem 0.75rem;
-  border: 1px solid var(--border);
+  gap: 0.65rem;
+  padding: 1rem;
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
 }
 
-.job__top {
+:root[data-theme='dark'] .job {
+  border: 1px solid var(--border);
+}
+
+.job__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.6rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.job__car {
+  flex: none;
+  width: 1.7rem;
 }
 
 .job__ident {
+  flex: 1;
   min-width: 0;
 }
 
-/* La placa manda: es el dato que el valet reconoce a un golpe de vista. */
-.job__plate {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-sm);
-  padding: 0.1rem 0.45rem;
-}
-
 .job__order {
-  margin-top: 0.25rem;
+  margin-top: 0.35rem;
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .job__client {
-  font-size: 0.82rem;
-  color: var(--text-2);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .job__line {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.76rem;
+  gap: 0.4rem;
+  font-size: 0.82rem;
   color: var(--muted);
 }
 
@@ -720,28 +711,23 @@ onMounted(loadLots);
   font-family: var(--mono);
 }
 
-.job__badges {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.3rem;
-}
-
 .job__role {
-  font-size: 0.68rem;
+  font-size: 0.7rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--muted);
 }
 
 .job__money {
-  text-align: right;
-  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
 }
 
 .job__money-label {
-  display: block;
-  font-size: 0.64rem;
+  font-size: 0.68rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
@@ -749,87 +735,63 @@ onMounted(loadLots);
 
 .job__money-value {
   font-family: var(--mono);
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 1.3rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   color: var(--warn);
 }
 
 .job__money-sub {
-  display: block;
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.72rem;
   color: var(--muted);
 }
 
-.job__actions {
-  display: flex;
-  gap: 0.5rem;
+.job__primary {
+  min-height: var(--control-h);
+  border-radius: var(--radius-pill);
 }
 
-.job__actions > * {
-  flex: 1 1 auto;
+.job__row {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.job__row > * {
+  flex: 1 1 0;
   min-width: 0;
 }
 
-/* Objetivo tactil de campo: 44px en toda accion, incluso la de icono. */
 .tap {
-  min-height: 44px;
-  min-width: 44px;
-}
-
-@media (min-width: 48rem) {
-  .job__actions {
-    justify-content: flex-end;
-  }
-
-  .job__actions > * {
-    flex: 0 0 auto;
-    min-width: 13rem;
-  }
-}
-
-.history {
-  border-top: 1px solid var(--border);
-  padding-top: 0.6rem;
-}
-
-.history__summary {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.74rem;
-  color: var(--muted);
-  cursor: pointer;
-  min-height: 44px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  border-radius: var(--radius-pill);
 }
 
 .history__list {
   list-style: none;
-  margin: 0.4rem 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.5rem;
 }
 
 .history__item {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.5rem;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  font-size: 0.76rem;
-}
-
-.history__plate {
-  font-family: var(--mono);
-  font-weight: 600;
-  color: var(--text-2);
+  gap: 0.6rem;
+  min-height: var(--tap);
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  font-size: 0.8rem;
 }
 
 .history__order {
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   margin-right: auto;
 }
@@ -838,24 +800,29 @@ onMounted(loadLots);
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(6, 8, 12, 0.7);
-  display: grid;
-  place-items: center;
-  padding: 1rem;
+  background: var(--overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
 }
 
 .sheet {
-  width: min(560px, 100%);
-  max-height: 92vh;
+  width: 100%;
+  max-width: 560px;
+  max-height: 92dvh;
   overflow-y: auto;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   box-shadow: var(--shadow-pop);
-  padding: 1rem;
+  padding: 1.25rem 1.25rem calc(1.25rem + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.8rem;
+}
+
+:root[data-theme='dark'] .sheet {
+  border: 1px solid var(--border);
+  border-bottom: none;
 }
 
 .sheet__head {
@@ -870,12 +837,45 @@ onMounted(loadLots);
 }
 
 .sheet__title {
-  font-size: 1rem;
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .sheet__sub {
-  margin-top: 0.15rem;
-  font-size: 0.74rem;
+  margin-top: 0.2rem;
+  font-size: 0.82rem;
   color: var(--muted);
+}
+
+@media (min-width: 640px) {
+  .overlay {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .sheet {
+    border-radius: var(--radius-xl);
+    padding-bottom: 1.25rem;
+  }
+}
+
+/* Aviso de seguimiento GPS (geocercas). */
+.geo {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.74rem;
+  color: var(--text-2);
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.geo__state {
+  color: var(--muted);
+}
+.geo--warn {
+  color: var(--warn);
+  border-color: var(--warn);
 }
 </style>

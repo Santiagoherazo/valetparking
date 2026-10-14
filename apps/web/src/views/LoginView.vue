@@ -97,6 +97,7 @@ async function submit(): Promise<void> {
       : '/';
   await router.push(target);
 }
+import CarTop from '@/components/CarTop.vue';
 </script>
 
 <template>
@@ -106,6 +107,12 @@ async function submit(): Promise<void> {
         <img class="auth__mark" :src="logo" alt="ValetParking" />
         <h1 class="auth__name">ValetParking</h1>
         <p class="auth__sub">Inicia sesión para operar</p>
+        <div class="auth__bays" aria-hidden="true">
+          <span class="auth__bay"><CarTop color="#2f6df6" /></span>
+          <span class="auth__bay auth__bay--free">P</span>
+          <span class="auth__bay"><CarTop color="var(--accent)" /></span>
+          <span class="auth__bay"><CarTop color="#f2a900" /></span>
+        </div>
       </section>
       <form class="auth__form" novalidate @submit.prevent="submit">
         <div v-if="showApkInstall && apkRelease && !apkDismissed" class="apk">
@@ -191,77 +198,86 @@ async function submit(): Promise<void> {
 <style scoped>
 .auth {
   min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 1.1rem;
-  background: radial-gradient(1200px 800px at 50% 0, var(--surface-2), var(--bg));
+  background: var(--bg);
+  display: flex;
+  justify-content: center;
 }
 
 .auth__layout {
   width: 100%;
-  max-width: 880px;
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 1rem;
-  align-items: stretch;
+  max-width: 480px;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 
 .auth__brand-panel {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-end;
   gap: 0.6rem;
-  padding: 2rem;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
-  border: 1px solid var(--border);
+  padding: calc(2.2rem + var(--safe-top)) 1.6rem 5.5rem;
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  min-height: 38dvh;
 }
 
 .auth__mark {
-  width: 48px;
-  height: 48px;
+  width: 76px;
+  height: 76px;
   object-fit: contain;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  padding: 0.35rem;
+  border-radius: var(--radius-lg);
+  background: var(--ink-2);
+  padding: 0.55rem;
+  box-shadow: var(--shadow-pop);
 }
 
 .auth__name {
-  font-size: 1.8rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--on-ink);
 }
 
 .auth__sub {
-  font-size: 0.88rem;
-  color: var(--muted);
+  font-size: 0.95rem;
+  color: var(--on-ink-muted);
 }
 
 .auth__form {
-  width: 100%;
+  position: relative;
+  width: calc(100% - 2rem);
+  margin: -3.5rem auto 0;
   display: flex;
   flex-direction: column;
-  gap: 0.95rem;
+  gap: 1rem;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-xl);
-  padding: 1.6rem;
+  box-shadow: var(--shadow-pop);
+  padding: 1.5rem 1.3rem 1.4rem;
+  margin-bottom: calc(1.5rem + var(--safe-bottom));
+}
+
+:root[data-theme='dark'] .auth__form {
+  border-color: var(--border);
 }
 
 .auth__header {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.2rem;
 }
 
 .auth__title {
-  font-size: 1.15rem;
-  font-weight: 600;
+  font-size: 1.35rem;
+  font-weight: 800;
 }
 
 .auth__hint {
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 
@@ -272,9 +288,8 @@ async function submit(): Promise<void> {
 }
 
 .field__label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--text-2);
 }
 
@@ -286,21 +301,22 @@ async function submit(): Promise<void> {
 
 .field__icon {
   position: absolute;
-  left: 0.6rem;
+  left: 1rem;
   display: grid;
   place-items: center;
   color: var(--muted);
+  pointer-events: none;
 }
 
 .field__action {
   position: absolute;
-  right: 0.4rem;
+  right: 0.35rem;
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: var(--radius-pill);
+  border: 0;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -308,7 +324,7 @@ async function submit(): Promise<void> {
 
 .field__action:hover {
   color: var(--text);
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 
 .field__action:focus-visible {
@@ -318,29 +334,42 @@ async function submit(): Promise<void> {
 
 .field__input {
   width: 100%;
-  height: 2.4rem;
-  padding: 0 0.7rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  height: var(--control-h);
+  padding: 0 1rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text);
   font-family: inherit;
-  font-size: 0.9rem;
+  font-size: 16px;
+}
+
+:root[data-theme='dark'] .field__input {
+  border-color: var(--border);
 }
 
 .field__input--with-icon {
-  padding-left: 2rem;
+  padding-left: 2.7rem;
 }
 
 .field__input--with-action {
-  padding-right: 2.6rem;
+  padding-right: 3.2rem;
 }
 
 .field__input:focus {
-  outline: none;
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  background: var(--surface-3);
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.field--invalid .field__input {
+  border-color: var(--bad-line);
+  box-shadow: inset 0 0 0 1px var(--bad-line);
+}
+
+.field--invalid .field__label {
+  color: var(--bad);
 }
 
 .apk {
@@ -349,15 +378,14 @@ async function submit(): Promise<void> {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.7rem;
-  padding: 0.8rem 0.9rem;
+  padding: 0.85rem 1rem;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
-  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .apk__title {
   font-size: 0.9rem;
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .apk__meta {
@@ -367,19 +395,44 @@ async function submit(): Promise<void> {
 
 .apk__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-@media (max-width: 880px) {
+@media (min-width: 700px) {
   .auth__layout {
-    grid-template-columns: 1fr;
-    max-width: 420px;
+    justify-content: center;
+    min-height: 100dvh;
   }
 
   .auth__brand-panel {
-    padding: 1.4rem;
-    text-align: center;
-    align-items: center;
+    min-height: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    margin-top: 2rem;
   }
+
+  .auth__form {
+    margin-bottom: 2rem;
+  }
+}
+
+.auth__bays {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+  height: 92px;
+}
+
+.auth__bay {
+  width: 52px;
+  height: 100%;
+  padding: 6px 7px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed color-mix(in srgb, var(--on-ink) 28%, transparent);
+  border-radius: var(--radius-sm);
+  font-weight: 800;
+  color: var(--on-ink-muted);
 }
 </style>

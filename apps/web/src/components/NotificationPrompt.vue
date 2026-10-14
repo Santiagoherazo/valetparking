@@ -24,7 +24,6 @@ import {
   type PushEventDetail,
   type PushPermission,
 } from '@/lib/notifications';
-import { App } from '@capacitor/app';
 
 const DISMISS_KEY = 'cp-push-dismissed';
 /** En la app nativa "Ahora no" solo silencia el aviso un dia: si el telefono sigue sin registrar, vuelve a ofrecerse. */
@@ -86,18 +85,14 @@ async function sincronizar(userId?: string): Promise<void> {
   // el permiso del telefono; concedido registra directo. Bloqueado/sin soporte
   // no se puede hacer nada aqui: el banner avisa como destrabarlo.
   if (isNative()) {
-    console.warn('[NotifPrompt] nativo, perm=', permission.value, 'userId=', userId);
     if (permission.value === 'denied' || permission.value === 'unsupported') return;
     registrando = true;
     busy.value = true;
     error.value = null;
     try {
-      console.warn('[NotifPrompt] llamando enablePushNotifications...');
       await enablePushNotifications(userId);
-      console.warn('[NotifPrompt] enablePushNotifications OK, token=', storedPushToken());
       registrado.value = Boolean(storedPushToken());
     } catch (cause) {
-      console.error('[NotifPrompt] error', cause);
       error.value = cause instanceof Error ? cause.message : null;
     } finally {
       registrando = false;
@@ -133,15 +128,6 @@ function openToast(): void {
   void router.push(target).catch(() => undefined);
 }
 
-async function openAppSettings(): Promise<void> {
-  if (!isNative()) return;
-  try {
-    await (App as any).openAppSettings();
-  } catch (cause) {
-    console.warn('[push] no se pudieron abrir los ajustes', cause);
-  }
-}
-
 function onPushOpen(event: Event): void {
   const detail = (event as CustomEvent<PushEventDetail>).detail;
   void router.push(detail?.url ?? '/').catch(() => undefined);
@@ -172,7 +158,6 @@ onMounted(async () => {
       console.warn('[permisos] no se pudieron pedir al abrir', cause);
     }
   }
-  console.warn('[NotifPrompt] onMounted userId=', auth.profile?.id, 'perm=', permission.value);
   void sincronizar(auth.profile?.id);
 });
 
@@ -193,14 +178,6 @@ watch(
 );
 
 async function enable(): Promise<void> {
-  // En Android, si el permiso fue denegado permanentemente, el sistema no vuelve
-  // a mostrar el dialogo: hay que abrir Ajustes para activarlo.
-  if (isNative() && permission.value === 'denied') {
-    await openAppSettings();
-    permission.value = await pushPermission();
-    return;
-  }
-
   const userId = auth.profile?.id;
   if (!userId) {
     error.value = 'No se pudo identificar el usuario. Sal de la sesión y vuelve a entrar.';
@@ -296,9 +273,9 @@ function dismiss(): void {
       <span v-if="error" class="push__error">{{ error }}</span>
     </div>
     <div class="push__actions">
-    <button type="button" class="btn btn--tiny btn--primary" :disabled="busy" @click="enable">
-      {{ busy ? 'Activando...' : error ? 'Reintentar' : (isNative() && permission === 'denied') ? 'Abrir ajustes' : 'Activar' }}
-    </button>
+      <button type="button" class="btn btn--tiny btn--primary" :disabled="busy" @click="enable">
+        {{ busy ? 'Activando...' : error ? 'Reintentar' : 'Activar' }}
+      </button>
       <button type="button" class="btn btn--tiny" @click="dismiss">Ahora no</button>
     </div>
   </div>

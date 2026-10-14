@@ -1,63 +1,157 @@
 /**
- * Tokens de diseno: fuente unica de verdad.
+ * Tokens de diseno v2: fuente unica de verdad, con dos temas.
  *
- * `main.css` importa este archivo y ya no redefine variables: antes existian dos
- * bloques `:root` con valores distintos para el mismo token y ganaba el ultimo
- * en cargar, lo que hacia imposible saber cual era el valor real.
+ * Lenguaje visual: fondo gris suave, tarjetas blancas muy redondeadas sin borde
+ * duro, tarjetas "ink" (carbon) para lo importante, acciones en pildora y rojo
+ * de marca solo en la accion principal y en el elemento activo.
+ *
+ * - Claro (por defecto): gris frio suave + tarjetas blancas.
+ * - Oscuro: grafito azulado (no negro); las capas suben de tono con la altura.
+ *
+ * El tema se aplica con `data-theme="light|dark"` en <html> (ver
+ * `lib/theme.ts`). Todos los pares texto/fondo cumplen WCAG AA (4.5:1),
+ * salvo texto grande/negrita sobre botones de acento (>= 3:1).
+ *
+ * `--accent` es el rojo de marca para FONDOS (botones, estado activo).
+ * `--accent-text` es su version legible para TEXTO e iconos sobre superficies.
+ * `--ink*` es la tarjeta oscura de enfasis (en ambos temas es oscura).
  */
 
-:root {
-  color-scheme: dark;
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
 
-  /* Superficies: carbon neutro calido, sin negro puro (menos fatiga visual). */
-  --bg: #0d0f13;
-  --surface: #14171d;
-  --surface-2: #1a1e26;
-  --surface-3: #232833;
-  --border: #2b313d;
-  --border-strong: #3a414f88;
+  /* Superficies */
+  --bg: #f1f2f5;
+  --surface: #ffffff;
+  --surface-2: #f6f7f9;
+  --surface-3: #eceef2;
+  --border: #e6e8ed;
+  --border-strong: #cfd4dd;
 
-  /* Texto */
-  --text: #e9ecf2;
-  --text-2: #b3bac7;
-  --muted: #79839a;
+  /* Texto (sobre --surface: 17.3 / 8.4 / 5.2) */
+  --text: #14181f;
+  --text-2: #424a5a;
+  --muted: #5d6677;
 
-  /* Rojo de marca (tomado del logo ValetParking). */
-  --accent: #e1251b;
-  --accent-soft: #e1251b22;
-  --accent-line: #e1251b55;
+  /* Marca */
+  --accent: #d91e18;
+  --accent-text: #c41a14;
+  --accent-soft: #d91e1814;
+  --accent-line: #d91e1840;
   --on-accent: #ffffff;
 
-  /* Estados */
-  --good: #35c98c;
-  --good-soft: #35c98c1f;
-  --good-line: #35c98c44;
+  /* Tarjeta de enfasis (oscura en ambos temas) */
+  --ink: #161a21;
+  --ink-2: #222833;
+  --on-ink: #f4f6fa;
+  --on-ink-muted: #9aa3b2;
 
-  --warn: #f2b134;
-  --warn-soft: #f2b1341f;
-  --warn-line: #f2b13444;
+  /* Estados: color fuerte de texto + fondo suave + borde */
+  --good: #0b7a54;
+  --good-soft: #0b7a5414;
+  --good-line: #0b7a5445;
 
-  --bad: #ff5d6c;
-  --bad-soft: #ff5d6c1f;
-  --bad-line: #ff5d6c44;
+  --warn: #8f5509;
+  --warn-soft: #d9830a1a;
+  --warn-line: #b8700a50;
 
-  --info: #4f8dff;
-  --info-soft: #4f8dff1f;
-  --info-line: #4f8dff44;
+  --on-bad: #ffffff;
+  --bad: #c42030;
+  --bad-soft: #c4203012;
+  --bad-line: #c4203045;
 
-  /* Radios: --radius es el alias que usa el resto de la app. */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius: var(--radius-md);
+  --info: #1f5fcc;
+  --info-soft: #1f5fcc12;
+  --info-line: #1f5fcc45;
 
-  /* Tipografia */
+  /* Capas flotantes */
+  --overlay: rgba(20, 24, 31, 0.45);
+  --shadow-soft: 0 1px 2px rgba(20, 24, 31, 0.04), 0 10px 28px -14px rgba(20, 24, 31, 0.14);
+  --shadow-pop: 0 18px 40px -14px rgba(20, 24, 31, 0.32);
+  --shadow-nav: 0 14px 34px -10px rgba(20, 24, 31, 0.45);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0f1217;
+  --surface: #181c23;
+  --surface-2: #1f242c;
+  --surface-3: #292f39;
+  --border: #2a303b;
+  --border-strong: #404858;
+
+  /* Sobre --surface: 14.6 / 10.1 / 6.3 */
+  --text: #f0f2f7;
+  --text-2: #cfd5e0;
+  --muted: #9aa3b4;
+
+  --accent: #de2e24;
+  --accent-text: #ff7b71;
+  --accent-soft: #ff5a4f22;
+  --accent-line: #ff5a4f55;
+  --on-accent: #ffffff;
+
+  --ink: #272d38;
+  --ink-2: #323a47;
+  --on-ink: #f4f6fa;
+  --on-ink-muted: #a9b2c2;
+
+  --good: #4fdca6;
+  --good-soft: #4fdca61c;
+  --good-line: #4fdca648;
+
+  --warn: #f6c453;
+  --warn-soft: #f6c4531c;
+  --warn-line: #f6c45348;
+
+  --on-bad: #2b0a0e;
+  --bad: #ff8590;
+  --bad-soft: #ff85901c;
+  --bad-line: #ff859048;
+
+  --info: #7aaeff;
+  --info-soft: #7aaeff1c;
+  --info-line: #7aaeff48;
+
+  --overlay: rgba(4, 6, 10, 0.66);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.55);
+  --shadow-pop: 0 18px 40px -14px rgba(0, 0, 0, 0.7);
+  --shadow-nav: 0 14px 34px -10px rgba(0, 0, 0, 0.8);
+}
+
+/* Tokens que no dependen del tema. */
+:root {
+  /* Radios: tarjetas grandes y controles en pildora. */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+  --radius: var(--radius-lg);
+
+  /* Tipografia: Plus Jakarta Sans (autoalojada) para la interfaz. */
+  --sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui,
+    -apple-system, sans-serif;
   --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
-  --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
 
-  /* Elevacion */
-  --shadow-soft:
-    0 1px 1px rgba(0, 0, 0, 0.02), 0 10px 40px -30px rgba(225, 37, 27, 0.25);
-  --shadow-pop: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  /* Placa colombiana (amarilla): identidad visual de la app. */
+  --plate-bg: #f8cf1d;
+  --plate-ink: #14181f;
+
+  /* Tactil: 44px es el minimo recomendado (Apple HIG / WCAG 2.5.5). */
+  --tap: 44px;
+  --control-h: 52px;
+
+  /* Zonas seguras (notch, barra de gestos). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Barra inferior flotante: alto de la pildora + separacion del borde. */
+  --bottom-nav-h: 64px;
+  --bottom-nav-gap: 14px;
 }

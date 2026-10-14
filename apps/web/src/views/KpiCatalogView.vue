@@ -89,7 +89,7 @@ function formatted(value: number | null, unit: string): string {
 
 <template>
   <section class="stack">
-    <Card :level="1" title="Catalogo de KPIs" icon="file" hint="Explora los indicadores disponibles">
+    <Card :level="1" tone="ink" title="Catalogo de KPIs" icon="file" hint="Explora los indicadores disponibles">
       <div class="catalog-header">
         <div class="catalog-stats">
           <span class="stat">{{ rows.length }} de {{ KPI_CATALOG.length }} indicadores</span>
@@ -158,7 +158,7 @@ function formatted(value: number | null, unit: string): string {
         <template v-if="byCategory.has(c.code)">
           <Card :level="2" :title="c.label" :hint="c.code + ' · ' + byCategory.get(c.code)!.length + ' indicadores'" icon="boxes">
             <p class="section-note">{{ c.description }}</p>
-            <div class="kpi-grid">
+            <div class="kpi-grid kpi-tiles">
               <KpiCard
                 v-for="row in byCategory.get(c.code)"
                 :key="row.definition.id"
@@ -220,7 +220,8 @@ function formatted(value: number | null, unit: string): string {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1rem;
+  min-width: 0;
 }
 
 .catalog-header {
@@ -230,91 +231,144 @@ function formatted(value: number | null, unit: string): string {
 .catalog-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 0.85rem;
+  gap: 0.4rem;
   font-size: 0.75rem;
-  color: var(--text-2);
 }
 
+/* Datos del ink: pildoras translucidas sobre la tarjeta oscura. */
 .stat {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  padding: 0.3rem 0.75rem;
+  background: var(--ink-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--on-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .filters {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.6rem;
 }
 
 .search {
-  flex: 1 1 320px;
+  width: 100%;
 }
 
 .search__input {
   width: 100%;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  min-height: var(--tap);
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-pill);
   color: var(--text);
-  padding: 0.5rem 0.75rem;
-  font-size: 0.82rem;
+  padding: 0 1.1rem;
+  font-size: 0.86rem;
   font-family: inherit;
 }
 
 .search__input:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
+/* Pildoras desplazables en horizontal dentro de su fila. */
 .filter-group {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.4rem;
-  background: var(--surface);
-  padding: 0.25rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.filter-group::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-group > * {
+  flex: none;
 }
 
 /* La clase llega por el prop `class` de UiButton, de ahi el prefijo own. */
 .own-chip--active {
   background: var(--accent);
   color: var(--on-accent);
-  border-color: var(--accent-line);
-  font-weight: 600;
+  border-color: var(--accent);
+  font-weight: 700;
 }
 
 .section-note {
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   color: var(--muted);
   margin-top: 0;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.25rem;
 }
 
 .group {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1rem;
+}
+
+/* KPIs: siempre 2 columnas en movil. */
+.kpi-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (min-width: 760px) {
+  .kpi-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Tabla: scroll horizontal dentro de .table-wrap. */
+.table-wrap {
+  margin: 0.2rem 0.85rem 0.9rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  max-width: 100%;
+}
+
+.table--dense {
+  min-width: 900px;
+}
+
+.table--dense thead th {
+  background: var(--surface-3);
+  border-bottom: 0;
+}
+
+.table--dense tbody td {
+  border-bottom: 1px solid var(--surface-3);
 }
 
 .table--dense tbody tr {
-  height: 32px;
+  height: var(--tap);
 }
 
 .table--dense td,
 .table--dense th {
-  padding: 0.4rem 0.55rem;
-  font-size: 0.75rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.78rem;
+}
+
+.table--dense td.num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .cell-name {
   color: var(--text);
+  font-weight: 600;
   min-width: 180px;
 }
 
@@ -339,9 +393,11 @@ function formatted(value: number | null, unit: string): string {
 
 .pos {
   color: var(--good);
+  font-weight: 700;
 }
 
 .neg {
   color: var(--bad);
+  font-weight: 700;
 }
 </style>

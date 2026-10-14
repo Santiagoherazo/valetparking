@@ -11,7 +11,12 @@ import { ensureCork, flushQueue } from './lib/offline';
 import { markOffline, markOnline } from './lib/offline/connectivity';
 import { hydrateSnapshot } from './lib/offline/cache';
 import { listPending } from './lib/offline/queue';
+import { initTheme } from './lib/theme';
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './styles/main.css';
+
+// Tema antes de montar: las vistas y graficas ya nacen con los colores correctos.
+initTheme();
 
 const pinia = createPinia();
 const app = createApp(App).use(pinia).use(router);

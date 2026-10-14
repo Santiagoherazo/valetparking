@@ -184,14 +184,16 @@ function onBlur(): void {
 
 .cs__input {
   width: 100%;
-  padding-right: 2.2rem;
+  min-height: var(--tap);
+  padding-right: 2.6rem;
+  border-radius: var(--radius-pill);
   text-overflow: ellipsis;
 }
 
 .cs__caret {
   position: absolute;
   top: 50%;
-  right: 0.6rem;
+  right: 0.9rem;
   transform: translateY(-50%);
   color: var(--muted);
   pointer-events: none;
@@ -200,13 +202,13 @@ function onBlur(): void {
 .cs__clear {
   position: absolute;
   top: 50%;
-  right: 1.65rem;
+  right: 2.2rem;
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.15rem;
-  height: 1.15rem;
+  width: 1.5rem;
+  height: 1.5rem;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -224,24 +226,25 @@ function onBlur(): void {
   z-index: 40;
   left: 0;
   right: 0;
-  top: calc(100% + 2px);
-  max-height: 16rem;
+  top: calc(100% + 6px);
+  max-height: min(16rem, 50dvh);
   overflow-y: auto;
   margin: 0;
-  padding: 0.2rem;
+  padding: 0.35rem;
   list-style: none;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
 }
 
 .cs__opt {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
-  padding: 0.4rem 0.55rem;
-  border-radius: var(--radius-sm);
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 
@@ -254,7 +257,7 @@ function onBlur(): void {
 }
 
 .cs__opt-label {
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   color: var(--text);
 }
 
@@ -265,6 +268,10 @@ function onBlur(): void {
 }
 
 .cs__empty {
-  padding: 0.5rem 0.55rem;
+  padding: 0.7rem 0.75rem;
+}
+
+:root[data-theme='dark'] .cs__list {
+  border: 1px solid var(--border);
 }
 </style>

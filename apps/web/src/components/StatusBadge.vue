@@ -5,6 +5,7 @@ import { computed } from 'vue';
 
 const props = defineProps<{ status: string; label?: string }>();
 
+
 const TONES: Record<string, 'good' | 'warn' | 'bad' | 'info' | 'neutral'> = {
   COMPLETED: 'good',
   APPROVED: 'good',
@@ -31,11 +32,40 @@ const TONES: Record<string, 'good' | 'warn' | 'bad' | 'info' | 'neutral'> = {
   PAID: 'good',
 };
 
+const LABELS: Record<string, string> = {
+  COMPLETED: 'Completada',
+  APPROVED: 'Aprobado',
+  DELIVERED: 'Entregado',
+  ACCEPTED: 'Aceptado',
+  OCCUPIED: 'Ocupado',
+  IN_PROGRESS: 'En curso',
+  PARKED: 'Parqueado',
+  READY_FOR_DELIVERY: 'Listo para entrega',
+  RECEIVED: 'Recibido',
+  PENDING: 'Pendiente',
+  RESERVED: 'Reservado',
+  ASSIGNED: 'Asignado',
+  AVAILABLE: 'Disponible',
+  EXIT_REQUESTED: 'Retiro solicitado',
+  PENDING_REVIEW: 'En revisión',
+  OPEN: 'Abierta',
+  REJECTED: 'Rechazado',
+  CANCELLED: 'Cancelada',
+  MAINTENANCE: 'Mantenimiento',
+  REFUNDED: 'Reembolsado',
+  COMPLETED_WITH_DAMAGE: 'Con daño',
+  CONFIRMED: 'Confirmado',
+  PAID: 'Pagado',
+};
+
 const tone = computed(() => TONES[props.status] ?? 'neutral');
 
 const text = computed(() => {
   if (props.label) return props.label;
-  return props.status.replace(/_/g, ' ').toLowerCase();
+  const known = LABELS[props.status];
+  if (known) return known;
+  const raw = props.status.replace(/_/g, ' ').toLowerCase();
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
 });
 </script>
 
@@ -46,11 +76,11 @@ const text = computed(() => {
 <style scoped>
 .badge {
   display: inline-block;
-  padding: 0.12rem 0.45rem;
+  padding: 0.2rem 0.65rem;
   border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 600;
-  text-transform: capitalize;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: none;
   white-space: nowrap;
   border: 1px solid transparent;
 }

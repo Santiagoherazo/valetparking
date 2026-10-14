@@ -56,21 +56,22 @@ const ROWS = 3;
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
   padding: 1.1rem 1.25rem;
+  background: var(--ink);
+  box-shadow: var(--shadow-soft);
 }
 
 .skeleton__hero-title {
   width: 40%;
   height: 1.15rem;
-  border-radius: 4px;
-  background: var(--surface-2);
+  border-radius: var(--radius-pill);
 }
 
 .skeleton__tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.65rem;
 }
 
@@ -78,10 +79,10 @@ const ROWS = 3;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border: 0;
+  border-radius: var(--radius-md);
   padding: 0.7rem;
-  background: var(--surface-2);
+  background: var(--ink-2);
   animation: skeleton-pulse 1.4s ease-in-out infinite;
   animation-delay: calc(var(--tile) * 70ms);
 }
@@ -89,20 +90,25 @@ const ROWS = 3;
 .skeleton__tile-icon {
   width: 2rem;
   height: 2rem;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
+  background: var(--on-ink-muted);
+  opacity: 0.35;
+}
+
+.skeleton__cell,
+.skeleton__card-title {
   background: var(--surface-3);
 }
 
 .skeleton__tile-line,
-.skeleton__cell,
-.skeleton__card-title,
 .skeleton__hero-title {
-  background: var(--surface-3);
+  background: var(--on-ink-muted);
+  opacity: 0.35;
 }
 
 .skeleton__tile-line {
   height: 0.7rem;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
 }
 
 .skeleton__tile-line--short {
@@ -113,8 +119,9 @@ const ROWS = 3;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
   padding: 0.95rem 1rem;
   background: var(--surface);
 }
@@ -123,7 +130,7 @@ const ROWS = 3;
   width: 34%;
   height: 0.95rem;
   margin-bottom: 0.2rem;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
 }
 
 .skeleton__row {
@@ -138,7 +145,7 @@ const ROWS = 3;
 
 .skeleton__cell {
   height: 0.85rem;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
 }
 
 .skeleton__cell--title {

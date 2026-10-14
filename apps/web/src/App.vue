@@ -14,6 +14,8 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import FilterBar from '@/components/FilterBar.vue';
 import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import NotificationPrompt from '@/components/NotificationPrompt.vue';
+import WelcomeSlides from '@/components/WelcomeSlides.vue';
+import PushDiagnostics from '@/components/PushDiagnostics.vue';
 import OfflineBanner from '@/components/OfflineBanner.vue';
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
@@ -24,7 +26,9 @@ import { useAuthStore } from '@/stores/auth';
 import { isOffline } from '@/lib/offline/connectivity';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
-import { releasePushToken, enablePushNotifications, isNative, storedPushToken } from '@/lib/notifications';
+import { releasePushToken } from '@/lib/notifications';
+import { useTheme, type ThemePreference } from '@/lib/theme';
+import { startStackTables } from '@/lib/stack-tables';
 import { time, dateLong } from '@/lib/format';
 import logo from '@/assets/logo.png';
 
@@ -101,6 +105,25 @@ const ROLE_ICON: Record<string, IconName> = {
 };
 
 const isAdmin = computed(() => auth.role === 'ADMIN');
+
+const { preference: themePref, setThemePreference } = useTheme();
+const THEME_OPTIONS: { id: ThemePreference; label: string; icon: IconName }[] = [
+  { id: 'light', label: 'Claro', icon: 'sun' },
+  { id: 'dark', label: 'Oscuro', icon: 'moon' },
+  { id: 'system', label: 'Sistema', icon: 'monitor' },
+];
+
+/** Barra inferior flotante (solo ADMIN en movil): los 4 destinos de uso diario. */
+const BOTTOM_NAV: NavItem[] = [
+  { to: '/', label: 'Resumen', icon: 'dashboard' },
+  { to: '/operacion', label: 'En vivo', icon: 'activity' },
+  { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check' },
+  { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse' },
+];
+
+function isActive(to: string): boolean {
+  return to === '/' ? route.path === '/' : route.path.startsWith(to);
+}
 const myStation = ref('');
 const nav = computed<NavGroup[]>(() => {
   if (auth.role === 'BANCO') {
@@ -114,6 +137,15 @@ const nav = computed<NavGroup[]>(() => {
   // Un rol sin espacio de trabajo (o perfil todavia sin rol) no debe ver el
   // menu administrativo: antes caia aqui y el guard bloqueaba cada clic.
   return ROLE_NAV[auth.role ?? ''] ?? [];
+});
+const firstName = computed(() => (auth.displayName.trim().split(/\s+/)[0] || 'equipo'));
+const greeting = computed(() => {
+  const h = now.value.getHours();
+  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+});
+const pageTitle = computed(() => {
+  if (route.path === '/') return 'Resumen del negocio';
+  return (route.meta.title as string | undefined) ?? '';
 });
 const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
 const roleIcon = computed<IconName>(() => (auth.role ? ROLE_ICON[auth.role] ?? 'user' : 'user'));
@@ -135,6 +167,7 @@ const now = ref(new Date());
 let timer: ReturnType<typeof setInterval> | undefined;
 
 const menuOpen = ref(false);
+const diagOpen = ref(false);
 const collapsed = ref(false);
 const mobileNavOpen = ref(false);
 
@@ -161,18 +194,19 @@ watch(() => route.fullPath, () => {
   mobileNavOpen.value = false;
 });
 
+let stopStackTables: (() => void) | undefined;
+
 onMounted(() => {
+  stopStackTables = startStackTables();
   timer = setInterval(() => {
     now.value = new Date();
   }, 30000);
   document.addEventListener('click', onDocumentClick);
   void loadMyStation();
-  if (isNative() && auth.profile?.id && !storedPushToken()) {
-    void enablePushNotifications(auth.profile.id).catch((e) => console.warn('[App] push auto-register failed', e));
-  }
 });
 
 onBeforeUnmount(() => {
+  stopStackTables?.();
   if (timer) clearInterval(timer);
   document.removeEventListener('click', onDocumentClick);
 });
@@ -229,7 +263,9 @@ function logout(): Promise<unknown> {
 <template>
   <RouterView v-if="!showShell" />
 
-  <div v-else class="shell" :class="{ 'shell--collapsed': collapsed }">
+  <div v-else class="shell" :class="{ 'shell--collapsed': collapsed, 'shell--bottomnav': isAdmin }">
+    <div v-if="mobileNavOpen" class="scrim" aria-hidden="true" @click="mobileNavOpen = false" />
+
     <aside class="side" :class="{ 'side--open': mobileNavOpen }">
       <div class="side__brand">
         <img class="side__mark" :src="logo" alt="ValetParking" />
@@ -247,11 +283,7 @@ function logout(): Promise<unknown> {
         </button>
       </div>
 
-      <nav
-        class="nav"
-        aria-label="Navegacion principal"
-        @click="mobileNavOpen = false"
-      >
+      <nav class="nav" aria-label="Navegacion principal" @click="mobileNavOpen = false">
         <template v-for="group in nav" :key="group.section">
           <p v-if="!collapsed" class="nav__section">{{ group.section }}</p>
           <hr v-else class="nav__rule" />
@@ -263,7 +295,7 @@ function logout(): Promise<unknown> {
             :class="{ 'nav__link--primary': item.primary && !isAdmin }"
             :title="collapsed ? item.label : undefined"
           >
-            <Icon :name="item.icon" :size="17" />
+            <Icon :name="item.icon" :size="18" />
             <span v-if="!collapsed" class="nav__label">{{ item.label }}</span>
           </RouterLink>
         </template>
@@ -281,39 +313,7 @@ function logout(): Promise<unknown> {
           <p class="seed__note">Modo demo · datos simulados</p>
         </div>
 
-        <div v-if="auth.requiresAuth" class="user">
-          <button
-            type="button"
-            class="user__button"
-            :aria-expanded="menuOpen"
-            @click="menuOpen = !menuOpen"
-          >
-            <span class="user__avatar">{{ initials }}</span>
-            <span v-if="!collapsed" class="user__meta">
-              <span class="user__name">{{ auth.displayName || 'Sesión' }}</span>
-              <span class="user__role">{{ roleLabel }}</span>
-            </span>
-            <Icon v-if="!collapsed" name="chevron-down" :size="14" class="user__caret" />
-          </button>
-          <div v-if="menuOpen" class="user__menu">
-            <div class="user__menuhead">
-              <Icon :name="roleIcon" :size="16" />
-              <span>{{ roleLabel }}</span>
-            </div>
-            <UiButton
-              variant="ghost"
-              size="sm"
-              icon="logout"
-              full-width
-              :loading="loggingOut"
-              @click="logout"
-            >
-              {{ loggingOut ? 'Cerrando...' : 'Cerrar sesión' }}
-            </UiButton>
-          </div>
-        </div>
-
-        <div v-else-if="!collapsed" class="who">
+        <div v-if="!auth.requiresAuth && !collapsed" class="who">
           <p class="who__name">{{ auth.displayName || 'Sesión' }}</p>
           <p class="who__role">{{ roleLabel }}</p>
         </div>
@@ -323,15 +323,72 @@ function logout(): Promise<unknown> {
     <div class="main">
       <header class="topbar">
         <div class="topbar__lead">
-          <button
-            type="button"
-            class="nav-toggle"
-            aria-label="Abrir menu"
-            @click="mobileNavOpen = !mobileNavOpen"
-          >
-            <Icon name="menu" :size="18" />
-          </button>
-          <img class="topbar__mark" :src="logo" alt="ValetParking" />
+
+          <div class="user">
+            <button
+              type="button"
+              class="user__button"
+              aria-label="Cuenta y preferencias"
+              :aria-expanded="menuOpen"
+              @click="menuOpen = !menuOpen"
+            >
+              <span class="user__avatar">{{ initials }}</span>
+            </button>
+            <div v-if="menuOpen" class="user__menu">
+              <div class="user__menuhead">
+                <span class="user__avatar user__avatar--lg">{{ initials }}</span>
+                <span class="user__meta">
+                  <span class="user__name">{{ auth.displayName || 'Sesión' }}</span>
+                  <span class="user__role">
+                    <Icon :name="roleIcon" :size="12" /> {{ roleLabel }}
+                  </span>
+                </span>
+              </div>
+
+              <p class="user__label">Apariencia</p>
+              <div class="themepick" role="radiogroup" aria-label="Tema">
+                <button
+                  v-for="opt in THEME_OPTIONS"
+                  :key="opt.id"
+                  type="button"
+                  role="radio"
+                  class="themepick__opt"
+                  :class="{ 'themepick__opt--on': themePref === opt.id }"
+                  :aria-checked="themePref === opt.id"
+                  @click="setThemePreference(opt.id)"
+                >
+                  <Icon :name="opt.icon" :size="16" />
+                  <span>{{ opt.label }}</span>
+                </button>
+              </div>
+
+              <UiButton
+                v-if="auth.requiresAuth"
+                variant="ghost"
+                size="md"
+                icon="bell"
+                full-width
+                @click="((diagOpen = true), (menuOpen = false))"
+              >
+                Diagnóstico de notificaciones
+              </UiButton>
+              <UiButton
+                v-if="auth.requiresAuth"
+                variant="outline"
+                size="md"
+                icon="logout"
+                full-width
+                :loading="loggingOut"
+                @click="logout"
+              >
+                {{ loggingOut ? 'Cerrando...' : 'Cerrar sesión' }}
+              </UiButton>
+            </div>
+          </div>
+          <div class="topbar__hello">
+            <p class="topbar__greet">{{ greeting }}, {{ firstName }}</p>
+            <p class="topbar__sub">{{ roleLabel }} · {{ clockDate }}</p>
+          </div>
         </div>
 
         <div class="topbar__clock">
@@ -355,9 +412,22 @@ function logout(): Promise<unknown> {
             <Icon :name="roleIcon" :size="13" />
             {{ roleLabel }}
           </span>
-          <span class="topbar__meta">estación de trabajo</span>
         </p>
+
+        <div class="topbar__tools">
+          <button
+            type="button"
+            class="tool"
+            :aria-label="themePref === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+            @click.stop="setThemePreference(themePref === 'dark' ? 'light' : 'dark')"
+          >
+            <Icon :name="themePref === 'dark' ? 'sun' : 'moon'" :size="18" />
+          </button>
+
+        </div>
       </header>
+
+      <h1 v-if="isAdmin" class="pagehead">{{ pageTitle }}</h1>
 
       <div v-if="isAdmin" class="main__filters">
         <FilterBar />
@@ -391,22 +461,54 @@ function logout(): Promise<unknown> {
         </template>
       </main>
     </div>
+
+    <!-- Barra inferior flotante (movil, ADMIN): pildora oscura, el activo se expande. -->
+    <nav v-if="isAdmin" class="dock" aria-label="Navegacion rapida">
+      <RouterLink
+        v-for="item in BOTTOM_NAV"
+        :key="item.to"
+        :to="item.to"
+        class="dock__item"
+        :class="{ 'dock__item--on': isActive(item.to) }"
+        :aria-label="item.label"
+      >
+        <Icon :name="item.icon" :size="20" />
+        <span class="dock__label">{{ item.label }}</span>
+      </RouterLink>
+      <button
+        type="button"
+        class="dock__item dock__item--more"
+        aria-label="Más opciones"
+        @click.stop="mobileNavOpen = !mobileNavOpen"
+      >
+        <Icon name="menu" :size="20" />
+      </button>
+    </nav>
   </div>
 
   <AppUpdateGate />
   <NotificationPrompt />
+  <WelcomeSlides v-if="showShell" />
+  <PushDiagnostics v-if="auth.requiresAuth" v-model="diagOpen" />
 </template>
 
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: 244px 1fr;
+  grid-template-columns: 256px 1fr;
   min-height: 100vh;
   transition: grid-template-columns 0.18s ease;
 }
 
 .shell--collapsed {
-  grid-template-columns: 68px 1fr;
+  grid-template-columns: 72px 1fr;
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  z-index: 35;
 }
 
 /* ------------------------------ Sidebar ------------------------------ */
@@ -414,7 +516,7 @@ function logout(): Promise<unknown> {
 .side {
   background: var(--surface);
   border-right: 1px solid var(--border);
-  padding: 0.9rem 0.7rem;
+  padding: 1rem 0.8rem;
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
@@ -427,17 +529,16 @@ function logout(): Promise<unknown> {
 .side__brand {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.6rem;
   padding: 0.15rem 0.2rem;
 }
 
 .side__mark {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: var(--radius-md);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
+  background: var(--surface-2);
   padding: 3px;
   object-fit: contain;
 }
@@ -448,23 +549,25 @@ function logout(): Promise<unknown> {
 }
 
 .side__name {
-  font-weight: 600;
-  font-size: 0.9rem;
+  font-weight: 800;
+  font-size: 0.95rem;
   line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .side__sub {
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   color: var(--muted);
 }
 
 .side__collapse {
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: var(--radius-pill);
   color: var(--muted);
   cursor: pointer;
-  padding: 0.25rem;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
 }
@@ -479,17 +582,18 @@ function logout(): Promise<unknown> {
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.15rem;
   flex: 1;
 }
 
 .nav__section {
-  font-size: 0.6rem;
+  font-size: 0.64rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   color: var(--muted);
-  margin: 0.7rem 0 0.25rem;
-  padding-left: 0.55rem;
+  margin: 0.9rem 0 0.3rem;
+  padding-left: 0.7rem;
 }
 
 .nav__section:first-child {
@@ -505,12 +609,13 @@ function logout(): Promise<unknown> {
 .nav__link {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.55rem;
-  border-radius: var(--radius-md);
+  gap: 0.7rem;
+  min-height: var(--tap);
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--radius-pill);
   color: var(--text-2);
-  font-size: 0.84rem;
-  border-left: 2px solid transparent;
+  font-size: 0.88rem;
+  font-weight: 600;
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
@@ -523,10 +628,8 @@ function logout(): Promise<unknown> {
 }
 
 .nav__link.router-link-active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-left-color: var(--accent);
-  font-weight: 600;
+  background: var(--ink);
+  color: var(--on-ink);
 }
 
 .nav__link--primary {
@@ -560,12 +663,12 @@ function logout(): Promise<unknown> {
 }
 
 .who__name {
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .who__role {
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   color: var(--muted);
 }
 
@@ -576,14 +679,15 @@ function logout(): Promise<unknown> {
 }
 
 .seed__label {
-  font-size: 0.62rem;
+  font-size: 0.64rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
 
 .seed__note {
-  font-size: 0.62rem;
+  font-size: 0.64rem;
   color: var(--muted);
   text-align: center;
 }
@@ -591,53 +695,50 @@ function logout(): Promise<unknown> {
 .seed__select {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   color: var(--text);
-  font-size: 0.78rem;
-  padding: 0.32rem 0.45rem;
+  font-size: 0.8rem;
+  padding: 0.4rem 0.7rem;
   font-family: inherit;
 }
+
+/* ------------------------------- Usuario ------------------------------- */
 
 .user {
   position: relative;
 }
 
 .user__button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.45rem 0.55rem;
-  color: var(--text);
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  padding: 0;
   cursor: pointer;
-  font-family: inherit;
-  text-align: left;
-}
-
-.user__button:hover {
-  background: var(--surface-3);
-}
-
-.shell--collapsed .user__button {
-  justify-content: center;
-  padding: 0.45rem 0;
+  border-radius: 50%;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 .user__avatar {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
+  box-shadow: 0 0 0 3px var(--surface);
   flex: none;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--ink);
+  color: var(--on-ink);
   display: grid;
   place-items: center;
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: 0.82rem;
+  font-weight: 800;
   letter-spacing: 0.02em;
+}
+
+.user__avatar--lg {
+  width: 44px;
+  height: 44px;
+  font-size: 0.9rem;
 }
 
 .user__meta {
@@ -648,45 +749,83 @@ function logout(): Promise<unknown> {
 }
 
 .user__name {
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: 0.9rem;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .user__role {
-  font-size: 0.64rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
   color: var(--muted);
-}
-
-.user__caret {
-  color: var(--muted);
-  transition: transform 0.15s ease;
 }
 
 .user__menu {
   position: absolute;
-  bottom: calc(100% + 0.35rem);
+  top: calc(100% + 0.4rem);
   left: 0;
-  right: 0;
-  background: var(--surface-2);
+  width: min(300px, calc(100vw - 2rem));
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 0.3rem;
+  padding: 0.9rem;
   box-shadow: var(--shadow-pop);
-  z-index: 30;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 .user__menuhead {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  font-size: 0.7rem;
-  color: var(--muted);
-  padding: 0.35rem 0.5rem 0.5rem;
+  gap: 0.7rem;
+  padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 0.3rem;
+}
+
+.user__label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  margin-bottom: -0.35rem;
+}
+
+.themepick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+}
+
+.themepick__opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-height: var(--tap);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.themepick__opt--on {
+  background: var(--ink);
+  color: var(--on-ink);
 }
 
 /* ------------------------------- Main ------------------------------- */
@@ -702,10 +841,11 @@ function logout(): Promise<unknown> {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.65rem 1.1rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  flex-wrap: wrap;
+  padding: 0.7rem 1.25rem;
+  padding-top: calc(0.7rem + var(--safe-top));
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -714,71 +854,107 @@ function logout(): Promise<unknown> {
 .topbar__lead {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
+  min-width: 0;
 }
 
-/* En escritorio el logo ya vive en el sidebar: en el topbar solo en movil. */
-.topbar__mark {
+.topbar__mark,
+.topbar__hello {
   display: none;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  object-fit: contain;
+}
+
+.topbar__greet {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar__sub {
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-toggle,
+.tool {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
 }
 
 .nav-toggle {
   display: none;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text);
-  padding: 0.35rem;
-  cursor: pointer;
+}
+
+.pagehead {
+  display: none;
+}
+
+.topbar__tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
 }
 
 .topbar__clock {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-family: var(--mono);
-  font-size: 0.76rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .topbar__date {
   color: var(--muted);
+  font-weight: 500;
 }
 
 .topbar__scope {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   color: var(--muted);
   flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
 }
 
 .topbar__pill {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  background: var(--ink);
   border-radius: 999px;
-  padding: 0.16rem 0.55rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--text);
+  padding: 0.28rem 0.8rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--on-ink);
 }
 
 .topbar__pill--role {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
-  border-color: var(--accent-line);
 }
 
 .topbar__meta {
-  font-size: 0.72rem;
+  font-size: 0.74rem;
 }
 
 .topbar__dot {
@@ -789,11 +965,11 @@ function logout(): Promise<unknown> {
 }
 
 .main__filters {
-  padding: 0.85rem 1.1rem 0;
+  padding: 0.35rem 1.25rem 0;
 }
 
 .main__content {
-  padding: 0.85rem 1.1rem 2rem;
+  padding: 0.9rem 1.25rem 2rem;
   flex: 1;
 }
 
@@ -801,7 +977,6 @@ function logout(): Promise<unknown> {
   margin-bottom: 0.75rem;
 }
 
-/* Aviso discreto de refresco en segundo plano: informa sin tapar la vista. */
 .main__refreshing {
   font-size: 0.72rem;
   color: var(--muted);
@@ -809,12 +984,17 @@ function logout(): Promise<unknown> {
   margin-bottom: 0.35rem;
 }
 
-/* Fallo de carga: el mensaje y la salida de emergencia van juntos. */
 .main__error {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+/* ------------------------ Barra inferior flotante ------------------------ */
+
+.dock {
+  display: none;
 }
 
 @media (max-width: 900px) {
@@ -825,21 +1005,62 @@ function logout(): Promise<unknown> {
 
   .nav-toggle {
     display: grid;
-    place-items: center;
   }
 
-  .topbar__mark {
+  .topbar {
+    padding: 0.6rem 1rem;
+    padding-top: calc(0.6rem + var(--safe-top));
+    gap: 0.6rem;
+  }
+
+  .topbar__hello {
     display: block;
+    min-width: 0;
+  }
+
+  .pagehead {
+    display: block;
+    padding: 0.4rem 1rem 0.2rem;
+    font-size: 1.9rem;
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    max-width: 14ch;
+  }
+
+  .topbar__clock,
+  .topbar__scope {
+    display: none;
+  }
+
+  .topbar__lead {
+    flex: 1;
+  }
+
+  .main__filters {
+    padding: 0.2rem 1rem 0;
+  }
+
+  .main__content {
+    padding: 0.7rem 1rem calc(1.5rem + var(--safe-bottom));
+  }
+
+  .shell--bottomnav .main__content {
+    padding-bottom: calc(
+      var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 1rem
+    );
   }
 
   .side {
     position: fixed;
     inset: 0 auto 0 0;
-    width: 244px;
+    width: min(300px, 86vw);
     z-index: 40;
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    transition: transform 0.22s ease;
     box-shadow: var(--shadow-pop);
+    padding-top: calc(1rem + var(--safe-top));
+    padding-bottom: calc(1rem + var(--safe-bottom));
   }
 
   .side--open {
@@ -850,12 +1071,77 @@ function logout(): Promise<unknown> {
     display: none;
   }
 
-  .topbar {
-    justify-content: flex-start;
+  .dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--bottom-nav-gap) + var(--safe-bottom));
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: var(--bottom-nav-h);
+    padding: 0 0.5rem;
+    max-width: calc(100vw - 1.5rem);
+    background: var(--ink);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-nav);
   }
 
-  .topbar__scope {
-    width: 100%;
+  .dock__item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 48px;
+    min-width: 48px;
+    padding: 0 0.8rem;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--on-ink-muted);
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+
+  .dock__item:hover {
+    text-decoration: none;
+  }
+
+  .dock__label {
+    display: none;
+  }
+
+  .dock__item--on {
+    background: var(--accent);
+    color: var(--on-accent);
+    padding: 0 1rem;
+  }
+
+  .dock__item--on .dock__label {
+    display: inline;
+  }
+
+  .dock__item--more {
+    color: var(--on-ink);
+  }
+}
+
+@media (min-width: 901px) {
+  .topbar__tools {
+    margin-left: 0.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side,
+  .dock__item {
+    transition: none;
   }
 }
 </style>

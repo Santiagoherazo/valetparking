@@ -130,15 +130,15 @@ defineExpose({ signed, toDataUrl, clear });
 .pad {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.6rem;
 }
 
 .pad__canvas {
   width: 100%;
-  height: 190px;
-  background: #fff;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
+  height: 200px;
+  background: var(--surface);
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
   touch-action: none;
   cursor: crosshair;
 }
@@ -146,11 +146,17 @@ defineExpose({ signed, toDataUrl, clear });
 .pad__row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
+}
+
+.pad__row .btn {
+  min-height: var(--tap);
+  padding: 0 1.1rem;
+  font-size: 0.85rem;
 }
 
 .pad__hint {
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 

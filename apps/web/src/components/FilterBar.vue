@@ -82,17 +82,62 @@ function onTo(value: string): void {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 1rem 1.25rem;
-  padding: 0.85rem 1.1rem;
+  gap: 0.85rem 1.1rem;
+  padding: 0.9rem 1rem;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-soft);
+  border-radius: var(--radius-lg);
 }
 
 .filters__group {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 600px) {
+  .filters {
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    border-color: transparent;
+    gap: 0.6rem;
+  }
+
+  .filters__label {
+    display: none;
+  }
+
+  .filters__segment--active {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .filters__segmented {
+    background: var(--surface);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .filters__control {
+    background: var(--surface);
+    box-shadow: var(--shadow-soft);
+    border-color: transparent;
+  }
+
+  .filters__group {
+    flex: 1 1 100%;
+  }
+
+  .filters__control {
+    width: 100%;
+  }
+
+  .filters__segmented {
+    scrollbar-width: none;
+  }
 }
 
 .filters__group--dates {
@@ -111,10 +156,11 @@ function onTo(value: string): void {
 .filters__control {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   color: var(--text);
-  padding: 0.4rem 0.55rem;
-  font-size: 0.82rem;
+  padding: 0.55rem 0.95rem;
+  min-height: var(--tap);
+  font-size: 0.85rem;
   font-family: inherit;
 }
 
@@ -125,10 +171,12 @@ function onTo(value: string): void {
 
 .filters__segmented {
   display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  padding: 3px;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .filters__segment {
@@ -136,15 +184,13 @@ function onTo(value: string): void {
   background: transparent;
   color: var(--text-2);
   font-family: inherit;
-  font-size: 0.78rem;
-  padding: 0.42rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.5rem 0.9rem;
+  min-height: 38px;
+  border-radius: var(--radius-pill);
   cursor: pointer;
-  border-right: 1px solid var(--border);
   white-space: nowrap;
-}
-
-.filters__segment:last-child {
-  border-right: 0;
 }
 
 .filters__segment:hover {
@@ -153,9 +199,9 @@ function onTo(value: string): void {
 }
 
 .filters__segment--active {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 700;
 }
 
 .filters__spacer {

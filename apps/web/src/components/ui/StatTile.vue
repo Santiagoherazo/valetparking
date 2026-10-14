@@ -13,7 +13,7 @@ const props = withDefaults(
     label: string;
     value: string | number;
     icon?: IconName;
-    tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'accent';
+    tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'accent' | 'ink';
     hint?: string;
   }>(),
   { icon: undefined, tone: 'neutral', hint: undefined },
@@ -37,28 +37,52 @@ const props = withDefaults(
 .stat {
   display: flex;
   align-items: flex-start;
-  gap: 0.55rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--border);
+  gap: 0.65rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
   background: var(--surface);
   min-width: 0;
+}
+
+:global(:root[data-theme='dark']) .stat {
+  border-color: var(--border);
+}
+
+.stat--ink {
+  background: var(--ink-2);
+  border-color: transparent;
+}
+
+.stat--ink .stat__label,
+.stat--ink .stat__hint {
+  color: var(--on-ink-muted);
+}
+
+.stat--ink .stat__value {
+  color: var(--on-ink);
+}
+
+.stat--ink .stat__icon {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .stat__icon {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--surface-3);
   color: var(--text-2);
 }
 
 .stat--accent .stat__icon {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .stat--good .stat__icon {
@@ -82,9 +106,10 @@ const props = withDefaults(
 }
 
 .stat__label {
-  font-size: 0.63rem;
+  font-size: 0.68rem;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -92,9 +117,11 @@ const props = withDefaults(
 }
 
 .stat__value {
-  font-family: var(--mono);
-  font-size: 1.05rem;
-  font-weight: 600;
+  font-size: clamp(1.05rem, 5.2vw, 1.35rem);
+  overflow-wrap: anywhere;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   color: var(--text);
 }
