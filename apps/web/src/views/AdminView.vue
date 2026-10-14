@@ -24,10 +24,13 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import { required, rule } from '@/lib/validation';
 import {
   adminUsers,
+  createBranch,
   createService,
   createStation,
   createParkingLot,
+  deleteBranch,
   deleteParkingLot,
+  listBranches,
   listSectors,
   listServices,
   listUserStations,
@@ -35,11 +38,14 @@ import {
   listParkingLots,
   listShifts,
   setSectorParkingLot,
+  setUserRoles,
   setUserStations,
+  updateBranch,
   updateService,
   updateShift,
   updateStation,
   updateParkingLot,
+  type BranchRecord,
   type SectorOption,
   type ServiceRecord,
   type ShiftRecord,
@@ -56,6 +62,7 @@ const STATION_TYPES = [
   { value: 'BANK', label: 'Banco' },
   { value: 'RESTAURANT', label: 'Restaurante' },
   { value: 'HOTEL', label: 'Hotel' },
+  { value: 'REFERENCE', label: 'Referencia' },
 ] as const;
 
 /** El sector de la fila puede quedar vacio, por eso se normaliza en el handler. */
@@ -75,10 +82,10 @@ function windowOk(start: string, end: string): boolean {
   return end > start;
 }
 
-type Tab = 'users' | 'services' | 'stations' | 'parking' | 'shifts';
-const tab = ref<Tab>('users');
+type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts';
+const tab = ref<Tab>('sedes');
 
-const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
+const ROLES = ['ADMIN', 'DEVELOPER', 'VALET', 'BANCO', 'KEY'] as const;
 
 const users = computed(() => dataset.value.users);
 
@@ -86,7 +93,7 @@ const userOptions = computed(() =>
   users.value.map((u) => ({
     value: u.id,
     label: u.email,
-    hint: `${u.name} ${u.lastName ?? ''}`.trim() || u.role,
+    hint: `${u.name} ${u.lastName ?? ''}`.trim() || u.roles.join(' + '),
   })),
 );
 const branches = computed(() => dataset.value.branches);
@@ -96,13 +103,118 @@ function branchName(id: string | null): string {
   return branches.value.find((b) => b.id === id)?.name ?? '—';
 }
 
+/* ---------------------------------- Sedes ---------------------------------- */
+
+const sedes = ref<BranchRecord[]>([]);
+const sedesBusy = ref(false);
+const sedesForm = reactive({
+  code: '',
+  name: '',
+  city: '',
+  address: '',
+  totalCapacity: 0,
+  timezone: 'America/Bogota',
+});
+
+async function loadBranches(): Promise<void> {
+  sedesBusy.value = true;
+  try {
+    sedes.value = await listBranches();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    sedesBusy.value = false;
+  }
+}
+
+/** Refresca el catálogo local y el dataset global (los combos de sede lo usan). */
+async function refreshBranches(): Promise<void> {
+  await store.reloadCoalesced({ freshAfter: true });
+  await loadBranches();
+}
+
+async function addBranch(): Promise<void> {
+  if (
+    !validate([
+      required('branchCode', 'Código', sedesForm.code),
+      required('branchName', 'Nombre', sedesForm.name),
+      rule(
+        'branchCapacity',
+        'Capacidad',
+        Number.isInteger(Number(sedesForm.totalCapacity)) && Number(sedesForm.totalCapacity) >= 0,
+        'La capacidad no puede ser negativa.',
+      ),
+    ])
+  ) {
+    return;
+  }
+  const ok = await run(
+    () =>
+      createBranch({
+        code: sedesForm.code.trim(),
+        name: sedesForm.name.trim(),
+        city: sedesForm.city.trim() || null,
+        address: sedesForm.address.trim() || null,
+        totalCapacity: Number(sedesForm.totalCapacity) || 0,
+        timezone: sedesForm.timezone.trim() || 'America/Bogota',
+      }),
+    'Sede creada',
+  );
+  if (ok !== undefined) {
+    sedesForm.code = '';
+    sedesForm.name = '';
+    sedesForm.city = '';
+    sedesForm.address = '';
+    sedesForm.totalCapacity = 0;
+    await refreshBranches();
+  }
+}
+
+async function saveBranch(b: BranchRecord): Promise<void> {
+  if (
+    !validate([
+      required(`branch.${b.id}.name`, 'Nombre', b.name),
+      rule(
+        `branch.${b.id}.capacity`,
+        'Capacidad',
+        Number.isInteger(Number(b.totalCapacity)) && Number(b.totalCapacity) >= 0,
+        'La capacidad no puede ser negativa.',
+      ),
+    ])
+  ) {
+    return;
+  }
+  await run(
+    () =>
+      updateBranch(b.id, {
+        name: b.name,
+        city: b.city,
+        address: b.address,
+        totalCapacity: Number(b.totalCapacity) || 0,
+        timezone: b.timezone,
+        isActive: b.isActive,
+      }),
+    'Sede guardada',
+  );
+  await refreshBranches();
+}
+
+async function removeBranch(b: BranchRecord): Promise<void> {
+  const confirmed = window.confirm(
+    `Eliminar la sede ${b.name}? Se quitarán sus parqueaderos, sectores y espacios asociados.`,
+  );
+  if (!confirmed) return;
+  await run(() => deleteBranch(b.id), 'Sede eliminada');
+  await refreshBranches();
+}
+
 /* --------------------------------- Cuentas -------------------------------- */
 
 const userForm = reactive({
   document: '',
   documentType: 'CC',
   password: '',
-  roleCode: 'VALET' as string,
+  roleCodes: ['VALET'] as string[],
   name: '',
   lastName: '',
   phone: '',
@@ -114,7 +226,7 @@ function resetUserForm(): void {
   userForm.document = '';
   userForm.documentType = 'CC';
   userForm.password = '';
-  userForm.roleCode = 'VALET';
+  userForm.roleCodes = ['VALET'];
   userForm.name = '';
   userForm.lastName = '';
   userForm.phone = '';
@@ -134,28 +246,30 @@ async function createAccount(): Promise<void> {
         userForm.password.length >= 6,
         'La contraseña necesita al menos 6 caracteres.',
       ),
+      rule('roleCodes', 'Roles', userForm.roleCodes.length > 0, 'Selecciona al menos un rol.'),
     ])
   ) {
     return;
   }
   const document = userForm.document.trim();
   const email = document.includes('@') ? document : `${document}@valetparking.local`;
-  const ok = await run(
-    () =>
-      adminUsers('create', {
-        email,
-        password: userForm.password,
-        role_code: userForm.roleCode,
-        name: userForm.name.trim() || undefined,
-        last_name: userForm.lastName.trim() || undefined,
-        phone: userForm.phone.trim() ? `${userForm.countryCode}${userForm.phone.trim()}` : null,
-        branch_id: userForm.branchId || null,
-        document_type: document.includes('@') ? null : userForm.documentType,
-        document_number: document.includes('@') ? null : document,
-      }),
-    'Cuenta creada',
-  );
-  if (ok !== undefined) resetUserForm();
+  const roleCodes = [...userForm.roleCodes];
+  const created = await run(async () => {
+    const res = await adminUsers<{ id: string }>('create', {
+      email,
+      password: userForm.password,
+      role_code: roleCodes[0],
+      name: userForm.name.trim() || undefined,
+      last_name: userForm.lastName.trim() || undefined,
+      phone: userForm.phone.trim() ? `${userForm.countryCode}${userForm.phone.trim()}` : null,
+      branch_id: userForm.branchId || null,
+      document_type: document.includes('@') ? null : userForm.documentType,
+      document_number: document.includes('@') ? null : document,
+    });
+    if (roleCodes.length > 1) await setUserRoles(res.id, roleCodes);
+    return res;
+  }, 'Cuenta creada');
+  if (created !== undefined) resetUserForm();
 }
 
 const pwdForm = reactive({ userId: '', password: '' });
@@ -200,7 +314,7 @@ const editForm = reactive({
   phone: '',
   countryCode: '+57',
   branchId: '',
-  roleCode: 'VALET' as string,
+  roleCodes: ['VALET'] as string[],
 });
 
 const editingUser = computed(() => users.value.find((u) => u.id === editForm.userId) ?? null);
@@ -214,7 +328,7 @@ function openEdit(u: (typeof users.value)[number]): void {
   editForm.phone = m?.[2] ?? phone.replace(/^\+\d+/, '');
   editForm.countryCode = m?.[1] ?? '+57';
   editForm.branchId = u.branchId ?? '';
-  editForm.roleCode = u.role;
+  editForm.roleCodes = u.roles.length > 0 ? [...u.roles] : [u.role];
 }
 
 function closeEdit(): void {
@@ -223,18 +337,21 @@ function closeEdit(): void {
 
 async function saveEdit(): Promise<void> {
   if (!editForm.userId) return;
-  const ok = await run(
-    () =>
-      adminUsers('update', {
-        user_id: editForm.userId,
-        name: editForm.name.trim() || undefined,
-        last_name: editForm.lastName.trim() || undefined,
-        phone: editForm.phone.trim() ? `${editForm.countryCode}${editForm.phone.trim()}` : null,
-        branch_id: editForm.branchId || null,
-        role_code: editForm.roleCode,
-      }),
-    'Cuenta actualizada',
-  );
+  if (!validate([rule('roleCodes', 'Roles', editForm.roleCodes.length > 0, 'Selecciona al menos un rol.')])) {
+    return;
+  }
+  const roleCodes = [...editForm.roleCodes];
+  const ok = await run(async () => {
+    await adminUsers('update', {
+      user_id: editForm.userId,
+      name: editForm.name.trim() || undefined,
+      last_name: editForm.lastName.trim() || undefined,
+      phone: editForm.phone.trim() ? `${editForm.countryCode}${editForm.phone.trim()}` : null,
+      branch_id: editForm.branchId || null,
+      role_code: roleCodes[0],
+    });
+    await setUserRoles(editForm.userId, roleCodes);
+  }, 'Cuenta actualizada');
   if (ok !== undefined) closeEdit();
 }
 
@@ -272,6 +389,9 @@ const stationForm = reactive({
   branchId: '',
   type: 'BANK',
   defaultSectorId: '',
+  latitude: null as number | null,
+  longitude: null as number | null,
+  radiusM: 150,
   receiveStart: '06:00',
   receiveEnd: '22:00',
 });
@@ -291,6 +411,12 @@ async function saveStation(p: StationOption): Promise<void> {
   if (
     !validate([
       rule(
+        `station.${p.id}.radius`,
+        'Radio',
+        Number(p.radiusM) >= 20 && Number(p.radiusM) <= 5000,
+        'El radio debe estar entre 20 y 5000 metros.',
+      ),
+      rule(
         `station.${p.id}.receiveEnd`,
         'Hasta',
         windowOk(p.receiveStart, p.receiveEnd),
@@ -305,6 +431,9 @@ async function saveStation(p: StationOption): Promise<void> {
       updateStation(p.id, {
         type: p.type,
         defaultSectorId: p.defaultSectorId,
+        latitude: coord(p.latitude),
+        longitude: coord(p.longitude),
+        radiusM: Number(p.radiusM) || 150,
         receiveStart: p.receiveStart,
         receiveEnd: p.receiveEnd,
         isActive: p.isActive,
@@ -339,6 +468,9 @@ async function addStation(): Promise<void> {
         type: stationForm.type,
         branchId: stationForm.branchId,
         defaultSectorId: stationForm.defaultSectorId || null,
+        latitude: coord(stationForm.latitude),
+        longitude: coord(stationForm.longitude),
+        radiusM: Number(stationForm.radiusM) || 150,
         receiveStart: stationForm.receiveStart,
         receiveEnd: stationForm.receiveEnd,
       }),
@@ -348,6 +480,8 @@ async function addStation(): Promise<void> {
     stationForm.code = '';
     stationForm.name = '';
     stationForm.defaultSectorId = '';
+    stationForm.latitude = null;
+    stationForm.longitude = null;
     await loadStations();
   }
 }
@@ -646,6 +780,7 @@ onMounted(async () => {
   stationForm.branchId = branches.value[0]?.id ?? '';
   lotForm.branchId = branches.value[0]?.id ?? '';
   await Promise.all([
+    loadBranches(),
     loadStations(),
     loadServices(),
     loadAssignments(),
@@ -684,6 +819,19 @@ onMounted(async () => {
           tab. Todos los botones quedan enfocables y `aria-selected` anuncia el estado.
         -->
         <div class="tabs" role="tablist" aria-label="Secciones de administración">
+          <button
+            id="tab-sedes"
+            type="button"
+            role="tab"
+            class="tabs__btn"
+            :class="{ 'tabs__btn--on': tab === 'sedes' }"
+            :aria-selected="tab === 'sedes'"
+            aria-controls="panel-sedes"
+            @click="tab = 'sedes'"
+          >
+            <Icon name="building" :size="14" />
+            Sedes
+          </button>
           <button
             id="tab-users"
             type="button"
@@ -797,12 +945,15 @@ onMounted(async () => {
               <span class="field__label">Contraseña (min. 6)</span>
               <input v-model="userForm.password" class="input" type="password" required minlength="6" />
             </label>
-            <label class="field">
-              <span class="field__label">Rol</span>
-              <select v-model="userForm.roleCode" class="input">
-                <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
-              </select>
-            </label>
+            <div class="field field--roles" :class="{ 'field--invalid': invalidKeys.includes('roleCodes') }">
+              <span class="field__label">Roles (el primero es el principal)</span>
+              <div class="rolechecks">
+                <label v-for="r in ROLES" :key="r" class="rolecheck">
+                  <input type="checkbox" :value="r" v-model="userForm.roleCodes" />
+                  <span>{{ r }}</span>
+                </label>
+              </div>
+            </div>
             <label class="field">
               <span class="field__label">Sede</span>
               <select v-model="userForm.branchId" class="input">
@@ -886,11 +1037,17 @@ onMounted(async () => {
                     <span v-if="u.phone" class="cell-sub mono">{{ u.phone }}</span>
                   </td>
                   <td class="mono">{{ u.email }}</td>
-                  <td><span class="role">{{ u.role }}</span></td>
+                  <td>
+                    <span class="rolechips">
+                      <span v-for="r in u.roles" :key="r" class="role">{{ r }}</span>
+                    </span>
+                  </td>
                   <td>{{ branchName(u.branchId) }}</td>
                   <td><StatusBadge :status="u.status" /></td>
                   <td>
-                    <template v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)">
+                    <template
+                      v-if="['VALET', 'BANCO', 'KEY', 'ADMIN', 'DEVELOPER'].includes(u.role)"
+                    >
                       <div class="assign">
                         <select
                           :value="links[u.id] ?? []"
@@ -963,7 +1120,7 @@ onMounted(async () => {
               <header class="modal__head">
                 <h3>Editar cuenta</h3>
                 <p class="modal__sub">
-                  {{ editingUser.email }} · {{ editingUser.role }}
+                  {{ editingUser.email }} · {{ editingUser.roles.join(' + ') }}
                 </p>
                 <button type="button" class="modal__x" @click="closeEdit">×</button>
               </header>
@@ -993,12 +1150,15 @@ onMounted(async () => {
                     <input v-model="editForm.phone" class="input" type="tel" placeholder="3001234567" />
                   </div>
                 </label>
-                <label class="field">
-                  <span class="field__label">Rol</span>
-                  <select v-model="editForm.roleCode" class="input">
-                    <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
-                  </select>
-                </label>
+                <div class="field field--roles" :class="{ 'field--invalid': invalidKeys.includes('roleCodes') }">
+                  <span class="field__label">Roles (el primero es el principal)</span>
+                  <div class="rolechecks">
+                    <label v-for="r in ROLES" :key="r" class="rolecheck">
+                      <input type="checkbox" :value="r" v-model="editForm.roleCodes" />
+                      <span>{{ r }}</span>
+                    </label>
+                  </div>
+                </div>
                 <label class="field">
                   <span class="field__label">Sede</span>
                   <select v-model="editForm.branchId" class="input">
@@ -1164,6 +1324,9 @@ onMounted(async () => {
                   <th>Estación</th>
                   <th>Sede</th>
                   <th>Sector</th>
+                  <th>Latitud</th>
+                  <th>Longitud</th>
+                  <th>Radio (m)</th>
                   <th>Desde</th>
                   <th>Hasta</th>
                   <th>Activo</th>
@@ -1190,6 +1353,34 @@ onMounted(async () => {
                         {{ sec.name }}
                       </option>
                     </select>
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="p.latitude"
+                      class="input"
+                      type="number"
+                      step="0.000001"
+                      :aria-label="`Latitud de ${p.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="p.longitude"
+                      class="input"
+                      type="number"
+                      step="0.000001"
+                      :aria-label="`Longitud de ${p.name}`"
+                    />
+                  </td>
+                  <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'radius') }">
+                    <input
+                      v-model.number="p.radiusM"
+                      class="input"
+                      type="number"
+                      min="20"
+                      max="5000"
+                      :aria-label="`Radio de ${p.name}`"
+                    />
                   </td>
                   <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'receiveStart') }">
                     <input
@@ -1220,6 +1411,14 @@ onMounted(async () => {
                     </span>
                   </td>
                   <td class="act">
+                    <UiButton
+                      size="xs"
+                      icon="pin"
+                      :loading="locating === `station-${p.id}`"
+                      @click="captureLocation(p, `station-${p.id}`)"
+                    >
+                      Ubicar
+                    </UiButton>
                     <UiButton size="xs" icon="save" :disabled="busy" @click="saveStation(p)">
                       Guardar
                     </UiButton>
@@ -1295,6 +1494,44 @@ onMounted(async () => {
                 </option>
               </select>
             </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('radius') }">
+              <span class="field__label">Radio de la geocerca (m)</span>
+              <input
+                v-model.number="stationForm.radiusM"
+                class="input"
+                type="number"
+                min="20"
+                max="5000"
+              />
+            </label>
+            <div class="field field--coords">
+              <span class="field__label">Ubicación (geocerca)</span>
+              <div class="coords">
+                <input
+                  v-model.number="stationForm.latitude"
+                  class="input"
+                  type="number"
+                  step="0.000001"
+                  placeholder="Latitud"
+                />
+                <input
+                  v-model.number="stationForm.longitude"
+                  class="input"
+                  type="number"
+                  step="0.000001"
+                  placeholder="Longitud"
+                />
+                <UiButton
+                  type="button"
+                  size="xs"
+                  icon="pin"
+                  :loading="locating === 'station-new'"
+                  @click="captureLocation(stationForm, 'station-new')"
+                >
+                  Ubicar
+                </UiButton>
+              </div>
+            </div>
             <label class="field">
               <span class="field__label">Desde</span>
               <input v-model="stationForm.receiveStart" class="input" type="time" />
@@ -1631,6 +1868,160 @@ onMounted(async () => {
         </Card>
       </div>
     </template>
+
+    <!-- --------------------------------- Sedes ------------------------------ -->
+    <template v-else-if="tab === 'sedes'">
+      <div id="panel-sedes" class="panels" role="tabpanel" aria-labelledby="tab-sedes">
+        <Card
+          :level="2"
+          flush
+          icon="building"
+          title="Sedes"
+          hint="Cada sede agrupa sus parqueaderos, estaciones y cuentas."
+        >
+          <div v-if="sedes.length > 0" class="table-wrap table-inset">
+            <table class="stations-table">
+              <thead>
+                <tr>
+                  <th>Sede</th>
+                  <th>Ciudad</th>
+                  <th>Dirección</th>
+                  <th>Capacidad</th>
+                  <th>Zona horaria</th>
+                  <th>Activa</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="b in sedes" :key="b.id">
+                  <td>
+                    <span class="cell-strong">{{ b.name }}</span>
+                    <span class="cell-sub mono">{{ b.code }}</span>
+                  </td>
+                  <td>
+                    <input
+                      v-model="b.city"
+                      class="input"
+                      type="text"
+                      :aria-label="`Ciudad de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model="b.address"
+                      class="input"
+                      type="text"
+                      :aria-label="`Dirección de ${b.name}`"
+                    />
+                  </td>
+                  <td :class="{ 'field--invalid': rowInvalid('branch', b.id, 'capacity') }">
+                    <input
+                      v-model.number="b.totalCapacity"
+                      class="input"
+                      type="number"
+                      min="0"
+                      :aria-label="`Capacidad de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model="b.timezone"
+                      class="input"
+                      type="text"
+                      :aria-label="`Zona horaria de ${b.name}`"
+                    />
+                  </td>
+                  <td>
+                    <div class="check">
+                      <input v-model="b.isActive" type="checkbox" :aria-label="`Activar ${b.name}`" />
+                    </div>
+                  </td>
+                  <td class="act">
+                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveBranch(b)">
+                      Guardar
+                    </UiButton>
+                    <UiButton
+                      size="xs"
+                      variant="danger"
+                      icon="trash"
+                      :disabled="busy"
+                      @click="removeBranch(b)"
+                    >
+                      Eliminar
+                    </UiButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <EmptyState
+            v-else-if="sedesBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando sedes."
+          />
+
+          <div v-else class="empty-pad">
+            <EmptyState
+              icon="building"
+              tone="warn"
+              title="Sin sedes."
+              hint="Crea la primera sede para empezar a organizar tus lugares."
+            >
+              <a class="jump" href="#nueva-sede">
+                <Icon name="plus" :size="14" />
+                Crear la primera
+              </a>
+            </EmptyState>
+          </div>
+        </Card>
+
+        <Card id="nueva-sede" :level="2" icon="plus" title="Nueva sede">
+          <form novalidate class="form form-grid" @submit.prevent="addBranch">
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchCode') }">
+              <span class="field__label">Código</span>
+              <input v-model="sedesForm.code" class="input" type="text" placeholder="33" required />
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchName') }">
+              <span class="field__label">Nombre</span>
+              <input
+                v-model="sedesForm.name"
+                class="input"
+                type="text"
+                placeholder="Sede 33"
+                required
+              />
+            </label>
+            <label class="field">
+              <span class="field__label">Ciudad</span>
+              <input v-model="sedesForm.city" class="input" type="text" placeholder="Medellín" />
+            </label>
+            <label class="field">
+              <span class="field__label">Dirección</span>
+              <input v-model="sedesForm.address" class="input" type="text" />
+            </label>
+            <label
+              class="field"
+              :class="{ 'field--invalid': invalidKeys.includes('branchCapacity') }"
+            >
+              <span class="field__label">Capacidad (vehículos)</span>
+              <input v-model.number="sedesForm.totalCapacity" class="input" type="number" min="0" />
+            </label>
+            <label class="field">
+              <span class="field__label">Zona horaria</span>
+              <input v-model="sedesForm.timezone" class="input" type="text" />
+            </label>
+            <div class="field field--action">
+              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
+                Crear sede
+              </UiButton>
+            </div>
+          </form>
+        </Card>
+      </div>
+    </template>
   </section>
 </template>
 
@@ -1848,6 +2239,41 @@ onMounted(async () => {
   font-size: 0.66rem;
   font-weight: 600;
   color: var(--text-2);
+}
+
+.rolechips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.field--roles {
+  grid-column: 1 / -1;
+}
+
+.rolechecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.rolecheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.rolecheck input {
+  accent-color: var(--ink);
+  cursor: pointer;
 }
 
 .act {

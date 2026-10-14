@@ -40,7 +40,10 @@ export interface DemoBranch {
 
 export interface DemoUser {
   id: string;
+  /** Rol primario (espacio de trabajo por defecto). */
   role: RoleCode;
+  /** Todos los roles habilitados: primario + adicionales. */
+  roles: RoleCode[];
   branchId: string | null;
   name: string;
   lastName: string;

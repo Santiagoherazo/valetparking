@@ -245,13 +245,13 @@ const restaurants = computed(() =>
 );
 
 /** Conductores disponibles: los valets de la sede traen el vehiculo de vuelta. */
-const conductorOptions = computed(() => staff.value.filter((s) => s.role === 'VALET'));
+const conductorOptions = computed(() => staff.value.filter((s) => s.roles.includes('VALET')));
 
 const conductorSelectOptions = computed(() =>
   conductorOptions.value.map((c) => ({
     value: c.id,
     label: `${c.name} ${c.lastName ?? ''}`.trim(),
-    hint: c.role,
+    hint: c.roles.join(' + '),
   })),
 );
 
@@ -259,7 +259,7 @@ const staffSelectOptions = computed(() =>
   staff.value.map((s) => ({
     value: s.id,
     label: `${s.name} ${s.lastName ?? ''}`.trim(),
-    hint: s.role,
+    hint: s.roles.join(' + '),
   })),
 );
 

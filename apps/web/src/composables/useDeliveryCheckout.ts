@@ -74,7 +74,7 @@ export function useDeliveryCheckout(run: Run) {
   const collectorOptions = computed(() => {
     const options = staff.value
       .filter((s) => s.id !== auth.profile?.id)
-      .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.role}` }));
+      .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.roles.join(' + ')}` }));
     const seen = new Set(options.map((o) => o.id));
     for (const v of valets.value) {
       if (v.id === auth.profile?.id || seen.has(v.id)) continue;

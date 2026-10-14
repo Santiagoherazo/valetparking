@@ -86,7 +86,7 @@ const staffOptions = computed(() =>
   staff.value.map((s) => ({
     value: s.id,
     label: `${s.name} ${s.lastName ?? ''}`.trim(),
-    hint: s.role,
+    hint: s.roles.join(' + '),
   })),
 );
 

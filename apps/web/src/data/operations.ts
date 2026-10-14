@@ -166,7 +166,10 @@ export interface StaffOption {
   id: string;
   name: string;
   lastName: string;
+  /** Rol primario (para mostrar). */
   role: string;
+  /** Todos los roles habilitados (primario + adicionales). */
+  roles: string[];
   branchId: string | null;
 }
 
@@ -176,17 +179,39 @@ export async function listStaffOptions(branchId?: string | null): Promise<StaffO
     .select('id, name, last_name, branch_id, status, roles!users_role_id_fkey(code)')
     .order('name', { ascending: true });
   if (branchId) query = query.eq('branch_id', branchId);
-  const { data, error } = await query;
+  const [{ data, error }, { data: extraRows }] = await Promise.all([
+    query,
+    requireSupabase().from('user_roles').select('user_id, roles!user_roles_role_id_fkey(code)'),
+  ]);
   if (error) throw new Error(describeError(error));
+
+  const extras = new Map<string, string[]>();
+  for (const r of ((extraRows ?? []) as unknown[])) {
+    const row = r as { user_id: string; roles: { code?: string }[] | { code?: string } | null };
+    const rel = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    const code = rel?.code;
+    if (!code) continue;
+    const list = extras.get(row.user_id) ?? [];
+    if (!list.includes(code)) list.push(code);
+    extras.set(row.user_id, list);
+  }
+
   return (data ?? [])
-    .map((u) => ({
-      id: u.id as string,
-      name: u.name as string,
-      lastName: u.last_name as string,
-      role: roleCode(u.roles),
-      branchId: u.branch_id as string | null,
-    }))
-    .filter((u) => ['VALET', 'BANCO', 'KEY'].includes(u.role));
+    .map((u) => {
+      const primary = roleCode(u.roles);
+      const roles = [primary, ...(extras.get(u.id as string) ?? [])].filter(
+        (code, index, all) => code !== '' && all.indexOf(code) === index,
+      );
+      return {
+        id: u.id as string,
+        name: u.name as string,
+        lastName: u.last_name as string,
+        role: primary,
+        roles,
+        branchId: u.branch_id as string | null,
+      };
+    })
+    .filter((u) => u.roles.some((code) => ['VALET', 'BANCO', 'KEY'].includes(code)));
 }
 
 export interface AssignableValet {
@@ -428,6 +453,9 @@ export interface StationOption {
   type: string | null;
   branchId: string | null;
   defaultSectorId: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  radiusM: number;
   isActive: boolean;
   receiveStart: string;
   receiveEnd: string;
@@ -491,7 +519,7 @@ export async function listStations(branchId?: string | null): Promise<StationOpt
   let query = requireSupabase()
     .from('stations')
     .select(
-      'id, code, name, type, branch_id, default_sector_id, is_active, receive_start, receive_end',
+      'id, code, name, type, branch_id, default_sector_id, latitude, longitude, radius_m, is_active, receive_start, receive_end',
     )
     .order('name', { ascending: true });
   if (branchId) query = query.eq('branch_id', branchId);
@@ -508,6 +536,9 @@ export async function listStations(branchId?: string | null): Promise<StationOpt
       type: (w.type as string | null) ?? null,
       branchId: (w.branch_id as string | null) ?? null,
       defaultSectorId: (w.default_sector_id as string | null) ?? null,
+      latitude: w.latitude == null ? null : Number(w.latitude),
+      longitude: w.longitude == null ? null : Number(w.longitude),
+      radiusM: Number(w.radius_m ?? 150),
       isActive: Boolean(w.is_active),
       receiveStart,
       receiveEnd,
@@ -524,6 +555,9 @@ export interface StationInput {
   type?: string | null;
   branchId: string;
   defaultSectorId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  radiusM?: number;
   receiveStart: string;
   receiveEnd: string;
   isActive?: boolean;
@@ -534,6 +568,9 @@ export interface StationPatch {
   type?: string | null;
   branchId?: string;
   defaultSectorId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  radiusM?: number;
   receiveStart?: string;
   receiveEnd?: string;
   isActive?: boolean;
@@ -548,6 +585,9 @@ export async function createStation(input: StationInput): Promise<string> {
       type: input.type ?? null,
       branch_id: input.branchId,
       default_sector_id: input.defaultSectorId ?? null,
+      latitude: input.latitude ?? null,
+      longitude: input.longitude ?? null,
+      radius_m: input.radiusM ?? 150,
       receive_start: input.receiveStart,
       receive_end: input.receiveEnd,
       is_active: input.isActive ?? true,
@@ -563,6 +603,9 @@ export async function updateStation(id: string, patch: StationPatch): Promise<vo
   if (patch.type !== undefined) row.type = patch.type;
   if (patch.branchId !== undefined) row.branch_id = patch.branchId;
   if (patch.defaultSectorId !== undefined) row.default_sector_id = patch.defaultSectorId;
+  if (patch.latitude !== undefined) row.latitude = patch.latitude;
+  if (patch.longitude !== undefined) row.longitude = patch.longitude;
+  if (patch.radiusM !== undefined) row.radius_m = patch.radiusM;
   if (patch.receiveStart !== undefined) row.receive_start = patch.receiveStart;
   if (patch.receiveEnd !== undefined) row.receive_end = patch.receiveEnd;
   if (patch.isActive !== undefined) row.is_active = patch.isActive;
@@ -859,6 +902,14 @@ export async function adminUsers<T = unknown>(
     throw new Error(String(result.error));
   }
   return result;
+}
+
+/**
+ * Reemplaza los roles de un usuario. El primero de la lista queda como rol
+ * primario y el resto como roles adicionales (multirol).
+ */
+export async function setUserRoles(userId: string, roleCodes: string[]): Promise<void> {
+  await rpc('set_user_roles', { p_user_id: userId, p_role_codes: roleCodes });
 }
 
 /* -------------------------------- Vehiculos -------------------------------- */

@@ -118,14 +118,18 @@ router.beforeEach(async (to) => {
   // despues del login) no accede al panel. `profile === null` durante un
   // fallo transitorio de red no cierra sesion para no perder el trabajo.
   const profile = auth.profile;
-  if (profile && (!profile.role || !STAFF_ROLES.includes(profile.role) || profile.status !== 'ACTIVE')) {
+  if (
+    profile &&
+    (!profile.roles.some((code) => STAFF_ROLES.includes(code)) || profile.status !== 'ACTIVE')
+  ) {
     await auth.signOut();
     auth.error = 'Tu cuenta está deshabilitada o no tiene funciones asignadas.';
     return { path: '/login' };
   }
 
-  // Las rutas del panel administrativo son solo para ADMIN.
-  if (to.meta.adminOnly && auth.role !== 'ADMIN') {
+  // Las rutas del panel administrativo son solo para ADMIN (y el superusuario
+  // de desarrollo, que ve lo mismo).
+  if (to.meta.adminOnly && !['ADMIN', 'DEVELOPER'].includes(auth.role ?? '')) {
     return { path: '/' };
   }
   return true;

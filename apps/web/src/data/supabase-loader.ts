@@ -375,6 +375,22 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
   const { data, error } = await requireSupabase().rpc('dataset_load');
   if (error) throw new Error(error.message);
 
+  // Los roles adicionales no vienen en `dataset_load` (una sola RPC); se traen
+  // aparte y se combinan con el rol primario. La RLS limita lo visible.
+  const { data: userRoleRows } = await requireSupabase()
+    .from('user_roles')
+    .select('user_id, roles!user_roles_role_id_fkey(code)');
+  const extraRoles = new Map<string, RoleCode[]>();
+  for (const r of ((userRoleRows ?? []) as unknown[])) {
+    const row = r as { user_id: string; roles: { code?: string }[] | { code?: string } | null };
+    const rel = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    const code = rel?.code as RoleCode | undefined;
+    if (!code) continue;
+    const list = extraRoles.get(row.user_id) ?? [];
+    if (!list.includes(code)) list.push(code);
+    extraRoles.set(row.user_id, list);
+  }
+
   const payload = (data ?? {}) as DatasetLoadPayload;
 
   const roles = payload.roles ?? [];
@@ -409,20 +425,27 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     utcOffsetHours: utcOffsetHours(b.timezone),
   }));
 
-  const mappedUsers: DemoUser[] = users.map((u) => ({
-    id: u.id,
-    role: u.roles?.code ?? 'VALET',
-    branchId: u.branch_id,
-    name: u.name,
-    lastName: u.last_name,
-    email: u.email,
-    phone: u.phone,
-    documentType: (u.document_type ?? 'CC') as DocumentType,
-    documentNumber: text(u.document_number),
-    status: u.status,
-    createdAt: u.created_at,
-    lastLoginAt: u.last_login_at,
-  }));
+  const mappedUsers: DemoUser[] = users.map((u) => {
+    const primary = u.roles?.code ?? 'VALET';
+    const roles = [primary, ...(extraRoles.get(u.id) ?? [])].filter(
+      (code, index, all) => all.indexOf(code) === index,
+    );
+    return {
+      id: u.id,
+      role: primary,
+      roles,
+      branchId: u.branch_id,
+      name: u.name,
+      lastName: u.last_name,
+      email: u.email,
+      phone: u.phone,
+      documentType: (u.document_type ?? 'CC') as DocumentType,
+      documentNumber: text(u.document_number),
+      status: u.status,
+      createdAt: u.created_at,
+      lastLoginAt: u.last_login_at,
+    };
+  });
 
   const mappedCustomers: DemoCustomer[] = customers.map((c) => ({
     id: c.id,

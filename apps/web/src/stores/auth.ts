@@ -16,10 +16,15 @@ import { isNetworkFailure, markOffline, markOnline } from '@/lib/offline/connect
 import { kvDel, kvGet, kvSet } from '@/lib/offline/db';
 
 const PROFILE_CACHE_KEY = 'auth.profile';
+/** Rol activo recordado entre recargas (para no volver siempre al primario). */
+const ACTIVE_ROLE_KEY = 'auth.activeRole';
 
 export interface AuthProfile {
   id: string;
+  /** Rol primario (espacio de trabajo por defecto). */
   role: RoleCode | null;
+  /** Todos los roles habilitados: primario + adicionales. */
+  roles: RoleCode[];
   branchId: string | null;
   name: string;
   lastName: string;
@@ -31,7 +36,7 @@ export interface AuthProfile {
 }
 
 /** Roles que pueden operar la plataforma (no solo consultar su cuenta). */
-export const STAFF_ROLES: readonly RoleCode[] = ['ADMIN', 'VALET', 'BANCO', 'KEY'];
+export const STAFF_ROLES: readonly RoleCode[] = ['ADMIN', 'DEVELOPER', 'VALET', 'BANCO', 'KEY'];
 
 /**
  * Tope para la revocacion del refresh token en el servidor.
@@ -41,9 +46,28 @@ export const STAFF_ROLES: readonly RoleCode[] = ['ADMIN', 'VALET', 'BANCO', 'KEY
  */
 const REVOKE_TIMEOUT_MS = 2500;
 
+/** Lee el rol activo recordado (tolerante a almacenamiento no disponible). */
+function readActiveRole(): RoleCode | null {
+  try {
+    return (window.localStorage.getItem(ACTIVE_ROLE_KEY) as RoleCode | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeActiveRole(code: RoleCode | null): void {
+  try {
+    if (code) window.localStorage.setItem(ACTIVE_ROLE_KEY, code);
+    else window.localStorage.removeItem(ACTIVE_ROLE_KEY);
+  } catch {
+    /* almacenamiento no disponible: el estado en memoria ya cambia */
+  }
+}
+
 const DEMO_PROFILE: AuthProfile = {
   id: 'demo-admin',
   role: 'ADMIN',
+  roles: ['ADMIN'],
   branchId: null,
   name: 'Operador',
   lastName: 'Demo',
@@ -80,11 +104,30 @@ export const useAuthStore = defineStore('auth', () => {
   const requiresAuth = isLiveMode;
   const isAuthenticated = computed(() => (requiresAuth ? session.value !== null : true));
 
-  const role = computed<RoleCode | null>(() => profile.value?.role ?? (isLiveMode ? null : 'ADMIN'));
-  const isStaff = computed(() => (role.value ? STAFF_ROLES.includes(role.value) : false));
+  /** Rol activo elegido por el usuario; el rol primario es el valor por defecto. */
+  const activeRole = ref<RoleCode | null>(readActiveRole());
 
-  function can(roles: readonly RoleCode[]): boolean {
-    return role.value !== null && roles.includes(role.value);
+  /** Todos los roles habilitados del usuario (primario + adicionales). */
+  const roles = computed<RoleCode[]>(() => profile.value?.roles ?? (isLiveMode ? [] : ['ADMIN']));
+
+  const role = computed<RoleCode | null>(() => {
+    const list = roles.value;
+    const active = activeRole.value;
+    if (active && list.includes(active)) return active;
+    return profile.value?.role ?? (isLiveMode ? null : 'ADMIN');
+  });
+
+  const isStaff = computed(() => roles.value.some((code) => STAFF_ROLES.includes(code)));
+
+  function can(roles_: readonly RoleCode[]): boolean {
+    return role.value !== null && roles_.includes(role.value);
+  }
+
+  /** Cambia el rol activo (espacio de trabajo) sin cerrar sesion. */
+  function switchRole(code: RoleCode): void {
+    if (!roles.value.includes(code)) return;
+    activeRole.value = code;
+    writeActiveRole(code);
   }
 
   async function loadProfile(): Promise<void> {
@@ -93,13 +136,17 @@ export const useAuthStore = defineStore('auth', () => {
       profile.value = null;
       return;
     }
-    const { data, error: fetchError } = await requireSupabase()
-      .from('users')
-      .select(
-        'id, branch_id, name, last_name, email, phone, status, document_type, document_number, roles!users_role_id_fkey(code)',
-      )
-      .eq('id', uid)
-      .maybeSingle();
+    const [profileRes, rolesRes] = await Promise.all([
+      requireSupabase()
+        .from('users')
+        .select(
+          'id, branch_id, name, last_name, email, phone, status, document_type, document_number, roles!users_role_id_fkey(code)',
+        )
+        .eq('id', uid)
+        .maybeSingle(),
+      requireSupabase().rpc('my_roles'),
+    ]);
+    const { data, error: fetchError } = profileRes;
 
     if (fetchError) {
       // Sin red el perfil se hidrata del cache local: el rol y la sede salen de
@@ -122,9 +169,15 @@ export const useAuthStore = defineStore('auth', () => {
       profile.value = null;
       return;
     }
+    const primary = row.roles?.code ?? null;
+    const fetched = ((rolesRes.data as string[] | null) ?? []) as RoleCode[];
+    const roleList = (fetched.length > 0 ? fetched : primary ? [primary] : []).filter(
+      (code, index, all) => all.indexOf(code) === index,
+    );
     profile.value = {
       id: row.id,
-      role: row.roles?.code ?? null,
+      role: primary,
+      roles: roleList,
       branchId: row.branch_id,
       name: row.name,
       lastName: row.last_name,
@@ -196,7 +249,7 @@ export const useAuthStore = defineStore('auth', () => {
         error.value = 'No pudimos cargar tu perfil. Intenta de nuevo.';
         return false;
       }
-      if (!p.role || !STAFF_ROLES.includes(p.role)) {
+      if (!p.roles.some((code) => STAFF_ROLES.includes(code))) {
         await signOut();
         error.value = 'Tu cuenta no tiene funciones asignadas en la plataforma.';
         return false;
@@ -320,9 +373,12 @@ export const useAuthStore = defineStore('auth', () => {
     requiresAuth,
     isAuthenticated,
     role,
+    roles,
+    activeRole,
     isStaff,
     displayName,
     can,
+    switchRole,
     init,
     signIn,
     signOut,

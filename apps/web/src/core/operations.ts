@@ -31,6 +31,7 @@ export const {
   listTrackingEvents,
   recordTrackingEvent,
   adminUsers,
+  setUserRoles,
   createVehicle,
   findVehicleByPlate,
   createOrder,

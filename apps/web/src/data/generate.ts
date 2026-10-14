@@ -304,6 +304,7 @@ export function generateDataset(seed = 20260101): DemoDataset {
       staff.push({
         id: `u-staff-${role.toLowerCase()}-${i + 1}`,
         role,
+        roles: [role],
         branchId: branches[i % branches.length]?.id ?? null,
         name: first,
         lastName: last,

@@ -30,6 +30,7 @@ import { releasePushToken } from '@/lib/notifications';
 import { useTheme, type ThemePreference } from '@/lib/theme';
 import { startStackTables } from '@/lib/stack-tables';
 import { time, dateLong } from '@/lib/format';
+import type { RoleCode } from '@valetparking/shared';
 import logo from '@/assets/logo.png';
 
 const store = useDataStore();
@@ -80,6 +81,7 @@ const ADMIN_NAV: NavGroup[] = [
 /** Navegacion minima por rol: cada uno ve solo su estacion de trabajo. */
 const ROLE_NAV: Record<string, NavGroup[]> = {
   ADMIN: ADMIN_NAV,
+  DEVELOPER: ADMIN_NAV,
   VALET: [{ section: 'Mi trabajo', items: [{ to: '/', label: 'Mis traslados', icon: 'car', primary: true }] }],
   KEY: [{ section: 'Parqueadero', items: [{ to: '/', label: 'Estacionar', icon: 'key', primary: true }] }],
   BANCO: [
@@ -92,6 +94,7 @@ const ROLE_NAV: Record<string, NavGroup[]> = {
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador',
+  DEVELOPER: 'Desarrollador',
   VALET: 'Valet',
   BANCO: 'Banco',
   KEY: 'Key',
@@ -99,12 +102,13 @@ const ROLE_LABEL: Record<string, string> = {
 
 const ROLE_ICON: Record<string, IconName> = {
   ADMIN: 'shield',
+  DEVELOPER: 'wrench',
   VALET: 'car',
   BANCO: 'landmark',
   KEY: 'key',
 };
 
-const isAdmin = computed(() => auth.role === 'ADMIN');
+const isAdmin = computed(() => auth.role === 'ADMIN' || auth.role === 'DEVELOPER');
 
 const { preference: themePref, setThemePreference } = useTheme();
 const THEME_OPTIONS: { id: ThemePreference; label: string; icon: IconName }[] = [
@@ -170,6 +174,18 @@ const menuOpen = ref(false);
 const diagOpen = ref(false);
 const collapsed = ref(false);
 const mobileNavOpen = ref(false);
+const roleMenuOpen = ref(false);
+
+/**
+ * Cambia el rol activo sin cerrar sesion: el usuario con varios roles elige el
+ * espacio de trabajo y se vuelve al inicio de ese rol.
+ */
+function pickRole(code: RoleCode): void {
+  auth.switchRole(code);
+  roleMenuOpen.value = false;
+  menuOpen.value = false;
+  if (route.path !== '/') void router.push('/');
+}
 
 const initials = computed(() => {
   const source = auth.displayName.trim() || 'Usuario';
@@ -184,6 +200,7 @@ const initials = computed(() => {
 function onDocumentClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null;
   if (menuOpen.value && !target?.closest('.user')) menuOpen.value = false;
+  if (roleMenuOpen.value && !target?.closest('.roleswitch')) roleMenuOpen.value = false;
   if (mobileNavOpen.value && !target?.closest('.shell') && !target?.closest('.nav-toggle')) {
     mobileNavOpen.value = false;
   }
@@ -362,6 +379,26 @@ function logout(): Promise<unknown> {
                 </button>
               </div>
 
+              <template v-if="auth.roles.length > 1">
+                <p class="user__label">Rol activo</p>
+                <div class="rolepick" role="radiogroup" aria-label="Rol activo">
+                  <button
+                    v-for="r in auth.roles"
+                    :key="r"
+                    type="button"
+                    role="radio"
+                    class="rolepick__opt"
+                    :class="{ 'rolepick__opt--on': r === auth.role }"
+                    :aria-checked="r === auth.role"
+                    @click="pickRole(r)"
+                  >
+                    <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
+                    <span>{{ ROLE_LABEL[r] ?? r }}</span>
+                    <Icon v-if="r === auth.role" name="check" :size="14" class="rolepick__check" />
+                  </button>
+                </div>
+              </template>
+
               <UiButton
                 v-if="auth.requiresAuth"
                 variant="ghost"
@@ -415,6 +452,34 @@ function logout(): Promise<unknown> {
         </p>
 
         <div class="topbar__tools">
+          <div v-if="auth.roles.length > 1" class="roleswitch">
+            <button
+              type="button"
+              class="tool tool--role"
+              :aria-label="`Cambiar de rol (actual: ${roleLabel})`"
+              :aria-expanded="roleMenuOpen"
+              @click.stop="roleMenuOpen = !roleMenuOpen"
+            >
+              <Icon :name="roleIcon" :size="18" />
+              <Icon name="chevron-down" :size="12" />
+            </button>
+            <div v-if="roleMenuOpen" class="roleswitch__menu">
+              <p class="roleswitch__label">Cambiar de rol</p>
+              <button
+                v-for="r in auth.roles"
+                :key="r"
+                type="button"
+                class="roleswitch__opt"
+                :class="{ 'roleswitch__opt--on': r === auth.role }"
+                @click="pickRole(r)"
+              >
+                <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
+                <span>{{ ROLE_LABEL[r] ?? r }}</span>
+                <Icon v-if="r === auth.role" name="check" :size="14" class="roleswitch__check" />
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             class="tool"
@@ -826,6 +891,114 @@ function logout(): Promise<unknown> {
 .themepick__opt--on {
   background: var(--ink);
   color: var(--on-ink);
+}
+
+/* Selector de rol activo (modal de cuenta). */
+.rolepick {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rolepick__opt {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rolepick__opt--on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.rolepick__opt span {
+  flex: 1;
+}
+
+.rolepick__check {
+  opacity: 0.9;
+}
+
+/* Selector de rol activo (barra superior). */
+.roleswitch {
+  position: relative;
+}
+
+.tool--role {
+  width: auto;
+  gap: 0.15rem;
+  padding: 0 0.5rem;
+}
+
+.roleswitch__menu {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  min-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.6rem;
+  box-shadow: var(--shadow-pop);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.roleswitch__label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  padding: 0 0.4rem 0.25rem;
+}
+
+.roleswitch__opt {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.roleswitch__opt:hover {
+  background: var(--surface-3);
+}
+
+.roleswitch__opt--on {
+  color: var(--text);
+}
+
+.roleswitch__opt span {
+  flex: 1;
+}
+
+.roleswitch__check {
+  color: var(--ok, var(--text));
 }
 
 /* ------------------------------- Main ------------------------------- */

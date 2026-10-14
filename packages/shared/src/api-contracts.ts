@@ -67,7 +67,10 @@ export interface IdParam {
 export interface AuthProfile {
   userId: string;
   email: string;
+  /** Rol primario (espacio de trabajo por defecto). */
   role: RoleCode;
+  /** Todos los roles habilitados: primario + adicionales. */
+  roles: RoleCode[];
   branchId: string | null;
   fullName: string;
   status: UserStatus;
