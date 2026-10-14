@@ -81,7 +81,7 @@ const openOperations = computed(() =>
         plate: vehicle?.plate ?? '—',
         brand: vehicle ? `${vehicle.brand} ${vehicle.model}` : '—',
         stayMinutes: op.entryAt ? (now.value.getTime() - new Date(op.entryAt).getTime()) / 60000 : null,
-        pendingMinutes: op.exitRequestedAt
+        waitingSinceExitRequest: op.exitRequestedAt
           ? (now.value.getTime() - new Date(op.exitRequestedAt).getTime()) / 60000
           : null,
       };
