@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
       .eq('id', userData.user.id)
       .maybeSingle();
     if (callerError) return json({ error: callerError.message }, 500);
-    if (roleCodeOf(caller?.roles) !== 'ADMIN') {
+    if (roleCodeOf(caller?.roles) !== 'ADMIN' && roleCodeOf(caller?.roles) !== 'DEVELOPER') {
       return json({ error: 'Solo un administrador puede gestionar cuentas' }, 403);
     }
 
