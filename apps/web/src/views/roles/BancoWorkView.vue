@@ -1068,7 +1068,7 @@ function assigneeName(orderId: string): string {
                 <option value="+972">+972 Israel</option>
                 <option value="+355">+355 Albania</option>
               </select>
-              <input v-model="form.phone" class="input" type="tel" placeholder="3001234567" />
+              <input v-model="form.phone" class="input input--phone" type="tel" placeholder="3001234567" />
               <UiButton size="sm" variant="outline" icon="search" :disabled="busy" @click="lookup">
                 Buscar
               </UiButton>
@@ -1806,7 +1806,12 @@ function assigneeName(orderId: string): string {
 }
 
 .field__row > .input--code {
-  flex: 0 0 6.4rem;
+  flex: 0 0 7.6rem;
+}
+
+.field__row > .input--phone {
+  flex: 1 1 12rem;
+  min-width: 8rem;
 }
 
 .block .input {
