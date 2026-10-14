@@ -386,6 +386,12 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# El webhook de WhatsApp lo llama Meta, que no manda un JWT de Supabase: se
+# autentica con la firma X-Hub-Signature-256 (WHATSAPP_APP_SECRET). El resto de
+# funciones mantienen el verify_jwt = true por defecto.
+[functions.whatsapp-webhook]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

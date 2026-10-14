@@ -65,6 +65,7 @@ export const {
   updateShift,
   registerPushToken,
   removePushToken,
+  sendWhatsAppMessage,
 } = container.operations;
 
 export type {
@@ -109,4 +110,7 @@ export type {
   ShiftRecord,
   ShiftPatch,
   PushTokenRecord,
+  SendWhatsAppInput,
+  SendWhatsAppResult,
+  WhatsAppPushNotice,
 } from '@/data/operations';

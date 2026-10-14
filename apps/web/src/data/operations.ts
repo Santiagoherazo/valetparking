@@ -2063,3 +2063,49 @@ export async function removePushToken(token: string): Promise<void> {
   const { error } = await requireSupabase().from('push_tokens').delete().eq('token', token);
   if (error) throw new Error(describeError(error));
 }
+
+/* ------------------------------- WhatsApp ---------------------------------- */
+
+export interface WhatsAppPushNotice {
+  userIds: string[];
+  title: string;
+  body: string;
+  url?: string;
+  data?: Record<string, string>;
+}
+
+export interface SendWhatsAppInput {
+  /** Telefono destino (cualquier formato). Alternativa a `customerId`. */
+  to?: string;
+  /** Resuelve el telefono del cliente en el servidor. */
+  customerId?: string;
+  orderId?: string;
+  branchId?: string;
+  /** Texto libre (dentro de la ventana de 24h o con numero de prueba). */
+  text?: string;
+  /** Plantilla aprobada, para iniciar la conversacion fuera de la ventana. */
+  template?: { name: string; language?: string; components?: unknown[] };
+  /** Push combinado a los usuarios indicados (staff). */
+  push?: WhatsAppPushNotice;
+  /** Guardar en la bitacora `whatsapp_messages`. Default true. */
+  record?: boolean;
+}
+
+export interface SendWhatsAppResult {
+  ok: boolean;
+  messageId?: string | null;
+  push?: unknown;
+}
+
+/**
+ * Envia un mensaje de WhatsApp (y opcionalmente push) via la Edge Function
+ * `whatsapp-send`. Lanza si el envio falla; quien la invoca decide si es
+ * best-effort (no debe romper el flujo operativo).
+ */
+export async function sendWhatsAppMessage(input: SendWhatsAppInput): Promise<SendWhatsAppResult> {
+  const { data, error } = await requireSupabase().functions.invoke('whatsapp-send', { body: input });
+  if (error) throw new Error(describeError(error));
+  const result = data as (SendWhatsAppResult & { error?: string }) | null;
+  if (result?.error) throw new Error(result.error);
+  return result ?? { ok: true };
+}

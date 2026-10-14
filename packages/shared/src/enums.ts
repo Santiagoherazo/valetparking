@@ -24,7 +24,7 @@ export const ORDER_STATUSES = [
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export const ORDER_SOURCES = ['APP', 'WEB', 'WALK_IN', 'PHONE'] as const;
+export const ORDER_SOURCES = ['APP', 'WEB', 'WALK_IN', 'PHONE', 'WHATSAPP'] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
 export const ORDER_ITEM_STATUSES = ['ACTIVE', 'CANCELLED', 'COMPLETED'] as const;

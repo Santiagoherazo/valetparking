@@ -47,6 +47,7 @@ import {
   listParkingLots,
   listTrackingEvents,
   saveSignature,
+  sendWhatsAppMessage,
   setOrderDeliveryAssignment,
   setOrderDestination,
   setOrderReceivedBy,
@@ -65,6 +66,7 @@ import { VEHICLE_BRANDS, VEHICLE_MODELS_BY_BRAND, VEHICLE_COLORS } from '@/lib/v
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
+import { whatsappLink } from '@/lib/phone';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -577,6 +579,17 @@ async function receive(): Promise<void> {
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
     };
+
+    // Aviso al cliente por WhatsApp (best-effort: no debe romper la recepcion).
+    void sendWhatsAppMessage({
+      customerId: customer.id,
+      orderId: created.id,
+      branchId: branchId.value ?? undefined,
+      text:
+        `Hola ${form.name}, recibimos tu vehículo ${form.plate.toUpperCase()} ` +
+        `(orden ${created.orderNumber}) en ${receipt.value.station}. ` +
+        'Responde "retiro" por aquí cuando quieras que lo traigamos a la recepción.',
+    }).catch(() => undefined);
   }, 'Vehiculo recibido');
 
   if (ok !== undefined) {
@@ -745,7 +758,19 @@ async function requestExit(row: ExitRow): Promise<void> {
   }, `Retiro solicitado · ${row.plate}`);
 
   // No dejar el conductor (ni el destino) pegados al siguiente retiro.
-  if (ok) Object.assign(retiro, defaultRetiro());
+  if (ok) {
+    Object.assign(retiro, defaultRetiro());
+    const order = orderOfId(row.orderId);
+    if (order) {
+      // El cliente pidio su carro: se le confirma por WhatsApp (best-effort).
+      void sendWhatsAppMessage({
+        customerId: order.userId,
+        orderId: row.orderId,
+        branchId: order.branchId,
+        text: `Estamos trayendo tu vehículo ${row.plate} a la recepción (orden ${row.orderNumber}).`,
+      }).catch(() => undefined);
+    }
+  }
 
   return ok;
 }
@@ -768,9 +793,16 @@ async function manualRequestExit(): Promise<void> {
   if (!error.value) manualPlate.value = '';
 }
 
-/** Enlace de WhatsApp (placeholder) para avisar del retiro al encargado. */
-function waLink(text: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+/** Telefono del cliente dueno de la orden (para el enlace de WhatsApp). */
+function customerPhoneOf(orderId: string): string | null {
+  const order = orderOfId(orderId);
+  const customer = dataset.value.customers.find((c) => c.id === order?.userId);
+  return customer?.phone ?? null;
+}
+
+/** Enlace de WhatsApp para avisar del retiro (abre el chat si hay telefono). */
+function waLink(row: ExitRow): string {
+  return whatsappLink(customerPhoneOf(row.orderId), waMessage(row));
 }
 
 function waMessage(row: ExitRow): string {
@@ -1471,10 +1503,10 @@ function assigneeName(orderId: string): string {
           </UiButton>
           <a
             class="wa"
-            :href="waLink(waMessage(row))"
+            :href="waLink(row)"
             target="_blank"
             rel="noopener"
-            :aria-label="`Avisar al encargado por WhatsApp el retiro de ${row.plate}`"
+            :aria-label="`Avisar por WhatsApp el retiro de ${row.plate}`"
           >
             <Icon name="phone" :size="14" /> Avisar por WhatsApp
           </a>

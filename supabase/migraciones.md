@@ -111,6 +111,16 @@ supabase migration list   # `20260101001500` debe aparecer como Local | Remote
 | `20260101004900` | `customer_email_optional.sql`                                | Aplicada (remoto)   |
 | `20260101005000` | `enable_customers_rls.sql`                                   | Aplicada (remoto)   |
 | `20260101005100` | `fix_set_user_roles_order.sql`                               | Aplicada (remoto)   |
+| `20260101005200` | `whatsapp.sql`                                               | Aplicada (remoto)   |
+
+`20260101005200` monta la integración con la WhatsApp Cloud API de Meta:
+agrega el valor `WHATSAPP` al enum `order_source`, la función
+`normalize_phone()` (dígitos con indicativo, sin `+`), la tabla
+`whatsapp_messages` (bitácora entrante/saliente + acuses de entrega, con RLS de
+solo lectura por sede/permiso) y tres funciones para el webhook,
+`find_customer_by_phone()`, `active_parking_for_customer()` y
+`staff_user_ids()` (solo `service_role`). Las Edge Functions `whatsapp-send` y
+`whatsapp-webhook` viven en `supabase/functions/`.
 
 `20260101005100` corrige `set_user_roles`: antes deduplicaba con
 `array_agg(distinct ...)`, que en PostgreSQL ordena alfabeticamente y hacia que
