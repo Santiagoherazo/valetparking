@@ -8,13 +8,15 @@
  * RLS (`stations.manage` + scope global).
  */
 
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useRoute, useRouter } from 'vue-router';
 import { BILLING_UNITS, SERVICE_TYPES } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
@@ -26,25 +28,19 @@ import {
   adminUsers,
   createService,
   createStation,
-  createParkingLot,
-  deleteParkingLot,
   listSectors,
   listServices,
   listUserStations,
   listStations,
-  listParkingLots,
   listShifts,
-  setSectorParkingLot,
   setUserStations,
   updateService,
   updateShift,
   updateStation,
-  updateParkingLot,
   type SectorOption,
   type ServiceRecord,
   type ShiftRecord,
   type StationOption,
-  type ParkingLotOption,
 } from '@/core/operations';
 import { activeShift } from '@/lib/shifts';
 
@@ -75,12 +71,54 @@ function windowOk(start: string, end: string): boolean {
   return end > start;
 }
 
-type Tab = 'users' | 'services' | 'stations' | 'parking' | 'shifts';
-const tab = ref<Tab>('users');
+type Tab = 'users' | 'services' | 'stations' | 'shifts';
+const TABS: Tab[] = ['users', 'services', 'stations', 'shifts'];
+const route = useRoute();
+const router = useRouter();
+const queryTab = (): Tab => {
+  const q = route.query.tab;
+  return TABS.includes(q as Tab) ? (q as Tab) : 'users';
+};
+const tab = ref<Tab>(queryTab());
+// El menu lateral enlaza a /admin?tab=...: la URL y la pestaña se mantienen sincronizadas.
+watch(
+  () => route.query.tab,
+  () => {
+    if (route.path === '/admin') tab.value = queryTab();
+  },
+);
+watch(tab, (value) => {
+  if (route.path === '/admin' && route.query.tab !== value) {
+    void router.replace({ path: '/admin', query: { tab: value } });
+  }
+});
 
 const ROLES = ['ADMIN', 'VALET', 'BANCO', 'KEY'] as const;
 
 const users = computed(() => dataset.value.users);
+
+const newOpen = ref(false);
+const svcOpen = ref(false);
+const stOpen = ref(false);
+const pwdOpen = ref(false);
+const userQuery = ref('');
+const expandedId = ref<string | null>(null);
+const filteredUsers = computed(() => {
+  const q = userQuery.value.trim().toLowerCase();
+  if (!q) return users.value;
+  return users.value.filter((u) =>
+    `${u.name} ${u.lastName} ${u.email} ${u.role}`.toLowerCase().includes(q),
+  );
+});
+function initials(u: { name?: string | null; lastName?: string | null; email: string }): string {
+  const a = (u.name ?? '').trim()[0] ?? '';
+  const b = (u.lastName ?? '').trim()[0] ?? '';
+  return (a + b || u.email.slice(0, 2)).toUpperCase();
+}
+function openPassword(id: string): void {
+  pwdForm.userId = id;
+  pwdOpen.value = true;
+}
 
 const userOptions = computed(() =>
   users.value.map((u) => ({
@@ -155,7 +193,10 @@ async function createAccount(): Promise<void> {
       }),
     'Cuenta creada',
   );
-  if (ok !== undefined) resetUserForm();
+  if (ok !== undefined) {
+    resetUserForm();
+    newOpen.value = false;
+  }
 }
 
 const pwdForm = reactive({ userId: '', password: '' });
@@ -178,7 +219,10 @@ async function changePassword(): Promise<void> {
     () => adminUsers('update_auth', { user_id: pwdForm.userId, password: pwdForm.password }),
     'Contraseña actualizada',
   );
-  if (ok !== undefined) pwdForm.password = '';
+  if (ok !== undefined) {
+    pwdForm.password = '';
+    pwdOpen.value = false;
+  }
 }
 
 async function toggleAccount(id: string, email: string, status: string): Promise<void> {
@@ -348,154 +392,9 @@ async function addStation(): Promise<void> {
     stationForm.code = '';
     stationForm.name = '';
     stationForm.defaultSectorId = '';
+    stOpen.value = false;
     await loadStations();
   }
-}
-
-/* ------------------------------- Parqueaderos ------------------------------ */
-
-const lots = ref<ParkingLotOption[]>([]);
-const lotBusy = ref(false);
-const locating = ref<string | null>(null);
-const lotForm = reactive({
-  branchId: '',
-  code: '',
-  name: '',
-  address: '',
-  latitude: null as number | null,
-  longitude: null as number | null,
-  radiusM: 150,
-});
-
-/** Parqueaderos de una sede (para el combo de sectores). */
-function lotsOf(branchId: string): ParkingLotOption[] {
-  return lots.value.filter((lot) => lot.branchId === branchId);
-}
-
-/** Normaliza un campo de coordenada: vacio cuenta como "sin ubicacion". */
-function coord(value: number | null): number | null {
-  if (value === null || value === undefined || String(value).trim() === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
-async function loadLots(): Promise<void> {
-  lotBusy.value = true;
-  try {
-    lots.value = await listParkingLots();
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    lotBusy.value = false;
-  }
-}
-
-async function addLot(): Promise<void> {
-  if (
-    !validate([
-      required('lotCode', 'Codigo', lotForm.code),
-      required('lotName', 'Nombre', lotForm.name),
-      required('lotBranch', 'Sede', lotForm.branchId),
-      rule(
-        'lotRadius',
-        'Radio',
-        Number(lotForm.radiusM) >= 20 && Number(lotForm.radiusM) <= 5000,
-        'El radio debe estar entre 20 y 5000 metros.',
-      ),
-    ])
-  ) {
-    return;
-  }
-  const ok = await run(
-    () =>
-      createParkingLot({
-        branchId: lotForm.branchId,
-        code: lotForm.code.trim(),
-        name: lotForm.name.trim(),
-        address: lotForm.address.trim() || null,
-        latitude: coord(lotForm.latitude),
-        longitude: coord(lotForm.longitude),
-        radiusM: Number(lotForm.radiusM) || 150,
-      }),
-    'Parqueadero creado',
-  );
-  if (ok !== undefined) {
-    lotForm.code = '';
-    lotForm.name = '';
-    lotForm.address = '';
-    lotForm.latitude = null;
-    lotForm.longitude = null;
-    await loadLots();
-  }
-}
-
-async function saveLot(l: ParkingLotOption): Promise<void> {
-  if (
-    !validate([
-      required(`lot.${l.id}.name`, 'Nombre', l.name),
-      rule(
-        `lot.${l.id}.radius`,
-        'Radio',
-        Number(l.radiusM) >= 20 && Number(l.radiusM) <= 5000,
-        'El radio debe estar entre 20 y 5000 metros.',
-      ),
-    ])
-  ) {
-    return;
-  }
-  await run(
-    () =>
-      updateParkingLot(l.id, {
-        name: l.name,
-        address: l.address,
-        latitude: coord(l.latitude),
-        longitude: coord(l.longitude),
-        radiusM: Number(l.radiusM) || 150,
-        isActive: l.isActive,
-      }),
-    'Parqueadero guardado',
-  );
-  await loadLots();
-}
-
-async function removeLot(l: ParkingLotOption): Promise<void> {
-  if (!window.confirm(`Eliminar el parqueadero ${l.name}?`)) return;
-  await run(() => deleteParkingLot(l.id), 'Parqueadero eliminado');
-  await loadLots();
-}
-
-/**
- * Toma la ubicacion actual para la geocerca: pararse en el parqueadero y
- * capturar sus coordenadas evita escribir latitud/longitud a mano.
- */
-function captureLocation(
-  target: { latitude: number | null; longitude: number | null },
-  key: string,
-): void {
-  if (!('geolocation' in navigator)) {
-    error.value = 'Este dispositivo no soporta geolocalización.';
-    return;
-  }
-  locating.value = key;
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      target.latitude = Number(pos.coords.latitude.toFixed(6));
-      target.longitude = Number(pos.coords.longitude.toFixed(6));
-      locating.value = null;
-    },
-    () => {
-      error.value = 'No se pudo obtener la ubicación. Revisa el permiso de ubicación.';
-      locating.value = null;
-    },
-    { enableHighAccuracy: true, timeout: 15_000 },
-  );
-}
-
-/** Asigna (o quita, con "Sin parqueadero") el parqueadero de un sector. */
-async function onSectorLot(s: SectorOption, event: Event): Promise<void> {
-  const value = (event.target as HTMLSelectElement).value || null;
-  s.parkingLotId = value;
-  await run(() => setSectorParkingLot(s.id, value), 'Sector asignado');
 }
 
 /* --------------------------------- Turnos ---------------------------------- */
@@ -608,6 +507,7 @@ async function addService(): Promise<void> {
     serviceForm.code = '';
     serviceForm.name = '';
     serviceForm.price = 0;
+    svcOpen.value = false;
     await loadServices();
   }
 }
@@ -644,14 +544,7 @@ async function saveService(s: ServiceRecord): Promise<void> {
 onMounted(async () => {
   if (!store.live) return;
   stationForm.branchId = branches.value[0]?.id ?? '';
-  lotForm.branchId = branches.value[0]?.id ?? '';
-  await Promise.all([
-    loadStations(),
-    loadServices(),
-    loadAssignments(),
-    loadShifts(),
-    loadLots(),
-  ]);
+  await Promise.all([loadStations(), loadServices(), loadAssignments(), loadShifts()]);
 });
 </script>
 
@@ -724,19 +617,6 @@ onMounted(async () => {
             Estaciones
           </button>
           <button
-            id="tab-parking"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'parking' }"
-            :aria-selected="tab === 'parking'"
-            aria-controls="panel-parking"
-            @click="tab = 'parking'"
-          >
-            <Icon name="parking" :size="14" />
-            Parqueaderos
-          </button>
-          <button
             id="tab-shifts"
             type="button"
             role="tab"
@@ -769,13 +649,8 @@ onMounted(async () => {
     <!-- ------------------------------- Cuentas ------------------------------ -->
     <template v-if="tab === 'users'">
       <div id="panel-users" class="panels" role="tabpanel" aria-labelledby="tab-users">
-        <Card
-          id="nueva-cuenta"
-          :level="2"
-          icon="user-cog"
-          title="Nueva cuenta"
-          hint="El documento y la contraseña son las credenciales de acceso."
-        >
+        <BottomSheet v-model="newOpen" title="Nueva cuenta">
+          <p class="sheet-note">El documento y la contraseña son las credenciales de acceso.</p>
           <form novalidate class="form form-grid" @submit.prevent="createAccount">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('document') }">
               <span class="field__label">Documento</span>
@@ -842,9 +717,10 @@ onMounted(async () => {
               </UiButton>
             </div>
           </form>
-        </Card>
+        </BottomSheet>
 
-        <Card :level="2" icon="key" title="Restablecer contraseña" hint="Minimo 6 caracteres.">
+        <BottomSheet v-model="pwdOpen" title="Restablecer contraseña">
+          <p class="sheet-note">Mínimo 6 caracteres.</p>
           <form novalidate class="form form-grid" @submit.prevent="changePassword">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Usuario</span>
@@ -863,10 +739,76 @@ onMounted(async () => {
               <UiButton type="submit" icon="save" :loading="busy">Actualizar</UiButton>
             </div>
           </form>
-        </Card>
+        </BottomSheet>
 
-        <Card :level="2" flush icon="users" title="Usuarios" :hint="`${users.length} cuentas`">
-          <div v-if="users.length > 0" class="table-wrap table-inset">
+        <Card :level="2" icon="users" title="Usuarios" :hint="`${filteredUsers.length} de ${users.length} cuentas`">
+          <template #actions>
+            <UiButton size="sm" variant="primary" icon="plus" @click="newOpen = true">Nueva cuenta</UiButton>
+          </template>
+
+          <input
+            v-model="userQuery"
+            class="input ucards__search"
+            type="search"
+            placeholder="Buscar por nombre, correo o rol"
+            aria-label="Buscar usuarios"
+          />
+
+          <ul v-if="users.length > 0" class="ucards">
+            <li v-for="u in filteredUsers" :key="u.id" class="ucard">
+              <div class="ucard__top">
+                <span class="ucard__avatar" aria-hidden="true">{{ initials(u) }}</span>
+                <span class="ucard__who">
+                  <strong>{{ u.name }} {{ u.lastName }}</strong>
+                  <small>{{ u.email }}</small>
+                </span>
+                <StatusBadge :status="u.status" />
+              </div>
+              <div class="ucard__meta">
+                <span class="role">{{ u.role }}</span>
+                <span>{{ branchName(u.branchId) }}</span>
+                <span v-if="u.phone" class="mono">{{ u.phone }}</span>
+              </div>
+              <div class="ucard__actions">
+                <UiButton size="xs" variant="outline" icon="user-cog" :disabled="busy" @click="openEdit(u)">Editar</UiButton>
+                <UiButton size="xs" variant="outline" icon="key" :disabled="busy" @click="openPassword(u.id)">Clave</UiButton>
+                <UiButton
+                  size="xs"
+                  :variant="u.status === 'ACTIVE' ? 'outline' : 'primary'"
+                  :icon="u.status === 'ACTIVE' ? 'x' : 'check'"
+                  :disabled="busy"
+                  @click="toggleAccount(u.id, u.email, u.status)"
+                >{{ u.status === 'ACTIVE' ? 'Desactivar' : 'Activar' }}</UiButton>
+                <UiButton
+                  v-if="['VALET', 'BANCO', 'KEY', 'ADMIN'].includes(u.role)"
+                  size="xs"
+                  variant="ghost"
+                  icon="building"
+                  @click="expandedId = expandedId === u.id ? null : u.id"
+                >Estaciones</UiButton>
+              </div>
+              <div v-if="expandedId === u.id" class="ucard__stations">
+                <p v-if="stations.length === 0" class="sheet-note">No hay estaciones creadas todavía.</p>
+                <label v-for="p in stations" :key="p.id" class="ucard__check">
+                  <input
+                    type="checkbox"
+                    :checked="(links[u.id] ?? []).includes(p.id)"
+                    @change="
+                      links[u.id] = (($event.target as HTMLInputElement).checked
+                        ? [...(links[u.id] ?? []), p.id]
+                        : (links[u.id] ?? []).filter((x) => x !== p.id))
+                    "
+                  />
+                  <span>{{ p.name }}</span>
+                </label>
+                <UiButton size="sm" variant="primary" icon="save" :disabled="busy" @click="saveAssignments(u.id)">
+                  Guardar estaciones
+                </UiButton>
+              </div>
+            </li>
+          </ul>
+
+          <div v-if="users.length > 0" class="table-wrap table-inset users-desktop">
             <table class="users-table">
               <thead>
                 <tr>
@@ -951,10 +893,9 @@ onMounted(async () => {
               title="Sin cuentas registradas"
               hint="El alta de personal empieza por el documento de identidad: el correo se deriva en el servidor."
             >
-              <a class="jump" href="#nueva-cuenta">
-                <Icon name="plus" :size="14" />
+              <UiButton size="sm" variant="primary" icon="plus" @click="newOpen = true">
                 Crear la primera cuenta
-              </a>
+              </UiButton>
             </EmptyState>
           </div>
 
@@ -1028,9 +969,12 @@ onMounted(async () => {
           :level="2"
           flush
           icon="boxes"
-          title="Catalogo de servicios"
+          title="Catálogo de servicios"
           hint="Los servicios activos aparecen en el formulario del BANCO."
         >
+          <template #actions>
+            <UiButton size="sm" variant="primary" icon="plus" @click="svcOpen = true">Nuevo</UiButton>
+          </template>
           <div v-if="services.length > 0" class="table-wrap table-inset">
             <table class="services-table">
               <thead>
@@ -1099,15 +1043,12 @@ onMounted(async () => {
               title="Sin servicios."
               hint="El catalogo vacio deja al BANCO sin servicios que ofrecer."
             >
-              <a class="jump" href="#nuevo-servicio">
-                <Icon name="plus" :size="14" />
-                Crear el primero
-              </a>
+              <UiButton size="sm" variant="primary" icon="plus" @click="svcOpen = true">Crear el primero</UiButton>
             </EmptyState>
           </div>
         </Card>
 
-        <Card id="nuevo-servicio" :level="2" icon="plus" title="Nuevo servicio">
+        <BottomSheet v-model="svcOpen" title="Nuevo servicio">
           <form novalidate class="form form-grid" @submit.prevent="addService">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
               <span class="field__label">Código</span>
@@ -1143,7 +1084,7 @@ onMounted(async () => {
               </UiButton>
             </div>
           </form>
-        </Card>
+        </BottomSheet>
       </div>
     </template>
 
@@ -1154,9 +1095,12 @@ onMounted(async () => {
           :level="2"
           flush
           icon="warehouse"
-          title="Horarios de recepción"
-          hint="Fuera de esta ventana la estación solo entrega vehículos."
+          title="Estaciones y horarios"
+          hint="Fuera de la ventana de recepción la estación solo entrega vehículos."
         >
+          <template #actions>
+            <UiButton size="sm" variant="primary" icon="plus" @click="stOpen = true">Nueva</UiButton>
+          </template>
           <div v-if="stations.length > 0" class="table-wrap table-inset">
             <table class="stations-table">
               <thead>
@@ -1244,15 +1188,12 @@ onMounted(async () => {
               title="Sin estaciones."
               hint="Sin estaciones no se pueden asignar usuarios ni recibir vehículos."
             >
-              <a class="jump" href="#nueva-estacion">
-                <Icon name="plus" :size="14" />
-                Crear la primera
-              </a>
+              <UiButton size="sm" variant="primary" icon="plus" @click="stOpen = true">Crear la primera</UiButton>
             </EmptyState>
           </div>
         </Card>
 
-        <Card id="nueva-estacion" :level="2" icon="plus" title="Nueva estación">
+        <BottomSheet v-model="stOpen" title="Nueva estación">
           <form novalidate class="form form-grid" @submit.prevent="addStation">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
               <span class="field__label">Código</span>
@@ -1309,240 +1250,7 @@ onMounted(async () => {
               </UiButton>
             </div>
           </form>
-        </Card>
-      </div>
-    </template>
-
-    <!-- ----------------------------- Parqueaderos --------------------------- -->
-    <template v-else-if="tab === 'parking'">
-      <div id="panel-parking" class="panels" role="tabpanel" aria-labelledby="tab-parking">
-        <Card
-          :level="2"
-          flush
-          icon="parking"
-          title="Parqueaderos"
-          hint="Cada parqueadero tiene una geocerca (ubicación y radio) para el seguimiento GPS del valet."
-        >
-          <div v-if="lots.length > 0" class="table-wrap table-inset">
-            <table class="stations-table">
-              <thead>
-                <tr>
-                  <th>Parqueadero</th>
-                  <th>Sede</th>
-                  <th>Dirección</th>
-                  <th>Latitud</th>
-                  <th>Longitud</th>
-                  <th>Radio (m)</th>
-                  <th>Activo</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="l in lots" :key="l.id">
-                  <td>
-                    <span class="cell-strong">{{ l.name }}</span>
-                    <span class="cell-sub mono">{{ l.code }}</span>
-                  </td>
-                  <td>{{ branchName(l.branchId) }}</td>
-                  <td>
-                    <input
-                      v-model="l.address"
-                      class="input"
-                      type="text"
-                      :aria-label="`Dirección de ${l.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="l.latitude"
-                      class="input"
-                      type="number"
-                      step="0.000001"
-                      :aria-label="`Latitud de ${l.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="l.longitude"
-                      class="input"
-                      type="number"
-                      step="0.000001"
-                      :aria-label="`Longitud de ${l.name}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('lot', l.id, 'radius') }">
-                    <input
-                      v-model.number="l.radiusM"
-                      class="input"
-                      type="number"
-                      min="20"
-                      max="5000"
-                      :aria-label="`Radio de ${l.name}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="l.isActive" type="checkbox" :aria-label="`Activar ${l.name}`" />
-                    </div>
-                  </td>
-                  <td class="act">
-                    <UiButton
-                      size="xs"
-                      icon="pin"
-                      :loading="locating === `lot-${l.id}`"
-                      @click="captureLocation(l, `lot-${l.id}`)"
-                    >
-                      Ubicar
-                    </UiButton>
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveLot(l)">
-                      Guardar
-                    </UiButton>
-                    <UiButton
-                      size="xs"
-                      variant="danger"
-                      icon="trash"
-                      :disabled="busy"
-                      @click="removeLot(l)"
-                    >
-                      Eliminar
-                    </UiButton>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <EmptyState
-            v-else-if="lotBusy"
-            compact
-            icon="loader"
-            tone="info"
-            title="Cargando parqueaderos."
-          />
-
-          <div v-else class="empty-pad">
-            <EmptyState
-              icon="parking"
-              tone="warn"
-              title="Sin parqueaderos."
-              hint="Crea un parqueadero con su ubicación para activar el seguimiento."
-            >
-              <a class="jump" href="#nuevo-parqueadero">
-                <Icon name="plus" :size="14" />
-                Crear el primero
-              </a>
-            </EmptyState>
-          </div>
-        </Card>
-
-        <Card id="nuevo-parqueadero" :level="2" icon="plus" title="Nuevo parqueadero">
-          <form novalidate class="form form-grid" @submit.prevent="addLot">
-            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotCode') }">
-              <span class="field__label">Código</span>
-              <input v-model="lotForm.code" class="input" type="text" required />
-            </label>
-            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotName') }">
-              <span class="field__label">Nombre</span>
-              <input v-model="lotForm.name" class="input" type="text" required />
-            </label>
-            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotBranch') }">
-              <span class="field__label">Sede</span>
-              <select v-model="lotForm.branchId" class="input" required>
-                <option value="" disabled>Seleccione...</option>
-                <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="field__label">Dirección</span>
-              <input v-model="lotForm.address" class="input" type="text" />
-            </label>
-            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotRadius') }">
-              <span class="field__label">Radio de la geocerca (m)</span>
-              <input v-model.number="lotForm.radiusM" class="input" type="number" min="20" max="5000" />
-            </label>
-            <div class="field field--coords">
-              <span class="field__label">Ubicación (geocerca)</span>
-              <div class="coords">
-                <input
-                  v-model.number="lotForm.latitude"
-                  class="input"
-                  type="number"
-                  step="0.000001"
-                  placeholder="Latitud"
-                />
-                <input
-                  v-model.number="lotForm.longitude"
-                  class="input"
-                  type="number"
-                  step="0.000001"
-                  placeholder="Longitud"
-                />
-                <UiButton
-                  size="sm"
-                  icon="pin"
-                  :loading="locating === 'new-lot'"
-                  @click="captureLocation(lotForm, 'new-lot')"
-                >
-                  Usar mi ubicación
-                </UiButton>
-              </div>
-            </div>
-            <div class="field field--action">
-              <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
-                Crear parqueadero
-              </UiButton>
-            </div>
-          </form>
-        </Card>
-
-        <Card
-          :level="2"
-          flush
-          icon="warehouse"
-          title="Sectores y su parqueadero"
-          hint="Asigna cada sector a un parqueadero para agrupar sus espacios."
-        >
-          <div v-if="sectors.length > 0" class="table-wrap table-inset">
-            <table class="stations-table">
-              <thead>
-                <tr>
-                  <th>Sector</th>
-                  <th>Sede</th>
-                  <th>Parqueadero</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="s in sectors" :key="s.id">
-                  <td>
-                    <span class="cell-strong">{{ s.name }}</span>
-                    <span class="cell-sub mono">{{ s.code }}</span>
-                  </td>
-                  <td>{{ branchName(s.branchId) }}</td>
-                  <td>
-                    <select
-                      class="input"
-                      :value="s.parkingLotId ?? ''"
-                      :aria-label="`Parqueadero de ${s.name}`"
-                      @change="onSectorLot(s, $event)"
-                    >
-                      <option value="">Sin parqueadero</option>
-                      <option v-for="l in s.branchId ? lotsOf(s.branchId) : []" :key="l.id" :value="l.id">
-                        {{ l.name }}
-                      </option>
-                    </select>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <EmptyState
-            v-else
-            compact
-            icon="loader"
-            tone="info"
-            title="Cargando sectores."
-          />
-        </Card>
+        </BottomSheet>
       </div>
     </template>
 
@@ -1658,17 +1366,15 @@ onMounted(async () => {
 /* --------------------------------- Pestanas -------------------------------- */
 
 .tabs {
-  display: flex;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.3rem;
   padding: 0.3rem;
   background: var(--surface-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  overflow: visible;
 }
 
 .tabs::-webkit-scrollbar {
@@ -2016,20 +1722,133 @@ onMounted(async () => {
   }
 }
 
-/* Geocerca: latitud/longitud + boton "usar mi ubicacion" en una fila. */
-.field--coords {
-  grid-column: 1 / -1;
+.sheet-note {
+  margin: 0 0 0.9rem;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 
-.coords {
+.ucards__search {
+  width: 100%;
+  margin-bottom: 0.8rem;
+}
+
+.ucards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.ucard {
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  padding: 0.8rem 0.9rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.ucard__top {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.ucard__avatar {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.ucard__who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.ucard__who strong {
+  font-size: 0.95rem;
+}
+
+.ucard__who small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ucard__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.8rem;
+  color: var(--text-2);
+  font-size: 0.82rem;
+}
+
+.ucard__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  align-items: center;
 }
 
-.coords .input {
-  flex: 1 1 8rem;
+.ucard__stations {
+  display: grid;
+  gap: 0.2rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.ucard__check {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: var(--tap);
+  font-size: 0.92rem;
+}
+
+.ucard__check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--accent);
+}
+
+@media (max-width: 700px) {
+  :deep(.card__head:has(.tabs)) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  :deep(.card__head:has(.tabs) .card__actions) {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+}
+
+@media (min-width: 701px) {
+  .ucards {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .users-desktop {
+    display: none;
+  }
 }
 </style>
 

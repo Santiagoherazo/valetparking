@@ -357,13 +357,12 @@ function exportCsv(): void {
 
 /* Pildoras desplazables en horizontal dentro de su fila. */
 .segmented {
-  display: flex;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.4rem;
-  overflow-x: auto;
+  overflow: visible;
   max-width: 100%;
   padding: 0.1rem 0;
-  scrollbar-width: none;
 }
 
 .segmented::-webkit-scrollbar {

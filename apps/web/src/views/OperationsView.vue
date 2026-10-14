@@ -17,7 +17,6 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import { useDataStore } from '@/stores/data';
-import { useNow } from '@/composables/useNow';
 import { barOption, pieOption } from '@/lib/chart-theme';
 import { ACTIVE_OPERATION_STATUSES } from '@/data/types';
 import {
@@ -40,7 +39,7 @@ const LIVE = [
 const store = useDataStore();
 const { dataset, branchId, kpis } = storeToRefs(store);
 
-const now = useNow();
+const now = new Date();
 
 const live = computed(() =>
   LIVE.map((item) => {
@@ -80,9 +79,9 @@ const openOperations = computed(() =>
         branch,
         plate: vehicle?.plate ?? '—',
         brand: vehicle ? `${vehicle.brand} ${vehicle.model}` : '—',
-        stayMinutes: op.entryAt ? (now.value.getTime() - new Date(op.entryAt).getTime()) / 60000 : null,
-        pendingMinutes: op.exitRequestedAt
-          ? (now.value.getTime() - new Date(op.exitRequestedAt).getTime()) / 60000
+        stayMinutes: op.entryAt ? (now.getTime() - new Date(op.entryAt).getTime()) / 60000 : null,
+        waitingSinceExitRequest: op.exitRequestedAt
+          ? (now.getTime() - new Date(op.exitRequestedAt).getTime()) / 60000
           : null,
       };
     })

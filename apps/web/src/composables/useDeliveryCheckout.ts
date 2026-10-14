@@ -52,8 +52,6 @@ export function useDeliveryCheckout(run: Run) {
   const staff = ref<StaffOption[]>([]);
   const valets = ref<AssignableValet[]>([]);
   const delivering = ref<DeliveryTarget | null>(null);
-  /** Evita el doble clic en "Confirmar entrega" (que crearia dos pagos). */
-  const submitting = ref(false);
 
   onMounted(async () => {
     // Las dos listas pueden fallar por permisos segun el rol: se resuelven por
@@ -128,105 +126,99 @@ export function useDeliveryCheckout(run: Run) {
   }
 
   async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
-    if (submitting.value) return;
     const target = delivering.value;
     if (!target) return;
 
-    submitting.value = true;
-    try {
-      const ok = await run(async () => {
-        if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
-          throw new Error('La transferencia requiere comprobante.');
-        }
-
-        // Tamano/formato fuera de lo admitido se detecta antes de crear nada.
-        const captured = [...payload.transferMedia, ...payload.incidentMedia]
-          .map((media) => media.file)
-          .filter(Boolean) as File[];
-        const badFile = captured.map(mediaProblem).find(Boolean);
-        if (badFile) throw new Error(badFile);
-
-        // Un cobro pendiente (entrega parcial) abre el modal de nuevo: el
-        // vehiculo ya salio, asi que no se re-crea la entrega, solo el pago.
-        const op = dataset.value.parkingOperations.find((o) => o.id === target.opId);
-        const alreadyDelivered = op?.status === 'DELIVERED' || op?.status === 'COMPLETED';
-
-        const hasExit = dataset.value.inspections.some(
-          (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
-        );
-        let inspectionId: string | null = null;
-        if (!alreadyDelivered && !hasExit) {
-          inspectionId = await createInspection({
-            orderId: target.orderId,
-            vehicleId: target.vehicleId,
-            inspectionType: 'EXIT',
-            hasDamage: payload.incidentHas,
-            customerSigned: false,
-            observations: payload.incidentNote || 'Entrega de vehiculo',
-            inspectedBy: auth.profile?.id ?? null,
-          });
-        }
-
-        // La entrega ya no captura evidencia propia: la valida es la del ingreso
-        // (fotos/video del vehiculo, pertenencias y firma), que se revisa en el
-        // modal. Solo se sube el comprobante de transferencia y la novedad.
-        if (payload.method === 'TRANSFER') {
-          await uploadParallel(payload.transferMedia, 3, (media) =>
-            uploadOrderMedia({
-              orderId: target.orderId,
-              inspectionId,
-              kind: 'RECEIPT',
-              file: media.file,
-              mediaType: media.mediaType,
-              description: media.description || 'Comprobante de transferencia',
-            }),
-          );
-        }
-
-        if (payload.incidentHas) {
-          await createDamageClaim({
-            orderId: target.orderId,
-            description: payload.incidentNote || 'Novedad reportada en la entrega',
-          });
-          await uploadParallel(payload.incidentMedia, 3, (media) =>
-            uploadOrderMedia({
-              orderId: target.orderId,
-              inspectionId,
-              kind: 'DAMAGE',
-              file: media.file,
-              mediaType: media.mediaType,
-              description: media.description || payload.incidentNote || 'Novedad reportada',
-            }),
-          );
-        }
-
-        if (payload.amount > 0) {
-          await createPayment({
-            orderId: target.orderId,
-            amount: payload.amount,
-            method: payload.method,
-            tip: payload.tip,
-            collectedBy: payload.collectedBy ?? null,
-          });
-        }
-
-        await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
-        // En un nuevo cobro de una entrega parcial el vehiculo ya salio: no
-        // re-disparar transiciones que ya se hicieron (y marcarian la operacion
-        // e item de nuevo con datos "nuevos").
-        if (!alreadyDelivered) {
-          await setParkingOperationStatus(target.opId, 'DELIVERED');
-          await setOrderItemStatus(target.itemId, 'COMPLETED');
-        }
-        return true;
-      }, `Vehiculo entregado · ${target.plate}`);
-
-      if (ok) {
-        delivering.value = null;
-        await maybeCompleteDelivery(target.orderId);
+    const ok = await run(async () => {
+      if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
+        throw new Error('La transferencia requiere comprobante.');
       }
-    } finally {
-      submitting.value = false;
+
+      // Tamano/formato fuera de lo admitido se detecta antes de crear nada.
+      const captured = [...payload.transferMedia, ...payload.incidentMedia]
+        .map((media) => media.file)
+        .filter(Boolean) as File[];
+      const badFile = captured.map(mediaProblem).find(Boolean);
+      if (badFile) throw new Error(badFile);
+
+      // Un cobro pendiente (entrega parcial) abre el modal de nuevo: el
+      // vehiculo ya salio, asi que no se re-crea la entrega, solo el pago.
+      const op = dataset.value.parkingOperations.find((o) => o.id === target.opId);
+      const alreadyDelivered = op?.status === 'DELIVERED' || op?.status === 'COMPLETED';
+
+      const hasExit = dataset.value.inspections.some(
+        (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
+      );
+      let inspectionId: string | null = null;
+      if (!alreadyDelivered && !hasExit) {
+        inspectionId = await createInspection({
+          orderId: target.orderId,
+          vehicleId: target.vehicleId,
+          inspectionType: 'EXIT',
+          hasDamage: payload.incidentHas,
+          customerSigned: false,
+          observations: payload.incidentNote || 'Entrega de vehiculo',
+          inspectedBy: auth.profile?.id ?? null,
+        });
+      }
+
+      // La entrega ya no captura evidencia propia: la valida es la del ingreso
+      // (fotos/video del vehiculo, pertenencias y firma), que se revisa en el
+      // modal. Solo se sube el comprobante de transferencia y la novedad.
+      if (payload.method === 'TRANSFER') {
+        await uploadParallel(payload.transferMedia, 3, (media) =>
+          uploadOrderMedia({
+            orderId: target.orderId,
+            inspectionId,
+            kind: 'RECEIPT',
+            file: media.file,
+            mediaType: media.mediaType,
+            description: media.description || 'Comprobante de transferencia',
+          }),
+        );
+      }
+
+      if (payload.incidentHas) {
+        await createDamageClaim({
+          orderId: target.orderId,
+          description: payload.incidentNote || 'Novedad reportada en la entrega',
+        });
+        await uploadParallel(payload.incidentMedia, 3, (media) =>
+          uploadOrderMedia({
+            orderId: target.orderId,
+            inspectionId,
+            kind: 'DAMAGE',
+            file: media.file,
+            mediaType: media.mediaType,
+            description: media.description || payload.incidentNote || 'Novedad reportada',
+          }),
+        );
+      }
+
+      if (payload.amount > 0) {
+        await createPayment({
+          orderId: target.orderId,
+          amount: payload.amount,
+          method: payload.method,
+          tip: payload.tip,
+          collectedBy: payload.collectedBy ?? null,
+        });
+      }
+
+      await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
+      // En un nuevo cobro de una entrega parcial el vehiculo ya salio: no
+      // re-disparar transiciones que ya se hicieron (y marcarian la operacion
+      // e item de nuevo con datos "nuevos").
+      if (!alreadyDelivered) {
+        await setParkingOperationStatus(target.opId, 'DELIVERED');
+        await setOrderItemStatus(target.itemId, 'COMPLETED');
+      }
+      return true;
+    }, `Vehiculo entregado · ${target.plate}`);
+
+    if (ok) {
+      delivering.value = null;
+      await maybeCompleteDelivery(target.orderId);
     }
   }
 

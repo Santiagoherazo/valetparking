@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * Fila de metricas (StatTile). En el movil es una tira que se desliza con el
- * dedo (la primera, ink, es la mas ancha) para que el trabajo quede a la vista
- * en vez de quedar bajo cinco tarjetas; en pantallas grandes es una rejilla.
+ * Fila de metricas (StatTile). En el movil es una rejilla de 2 columnas (la
+ * primera, ink, a todo el ancho): todo visible sin scroll lateral.
  */
 </script>
 
@@ -12,28 +11,24 @@
 
 <style scoped>
 .rail {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.6rem;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  margin: 0 -1.2rem;
-  padding: 0.15rem 1.2rem 0.5rem;
-  scroll-padding-left: 1.2rem;
-  scrollbar-width: none;
 }
 
-.rail::-webkit-scrollbar {
-  display: none;
-}
-
-.rail > :deep(.stat) {
-  flex: 0 0 9.4rem;
-  scroll-snap-align: start;
-  align-items: center;
-}
-
+/* La metrica principal (ink) ocupa todo el ancho; el resto, de a dos. Nada
+   queda oculto tras un scroll lateral. */
 .rail > :deep(.stat--ink) {
-  flex-basis: 11.5rem;
+  grid-column: 1 / -1;
+}
+
+/* Un solo elemento impar al final ocupa la fila completa. */
+.rail > :deep(.stat--ink:first-child ~ .stat:last-child:nth-child(even)) {
+  grid-column: 1 / -1;
+}
+
+.rail > :deep(.stat:first-child:not(.stat--ink) ~ .stat:last-child:nth-child(odd)) {
+  grid-column: 1 / -1;
 }
 
 .rail :deep(.stat__hint) {
@@ -44,6 +39,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: clamp(0.85rem, 3.9vw, 1.1rem);
 }
 
 .rail :deep(.stat__label) {

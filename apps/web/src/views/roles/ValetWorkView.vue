@@ -10,7 +10,7 @@
  *      cobrar el saldo.
  */
 
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { AssignmentStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
@@ -30,14 +30,11 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import {
   createParkingOperation,
-  listParkingLots,
   listOrderMedia,
   setAssignmentStatus,
   uploadOrderMedia,
   type OrderMediaItem,
-  type ParkingLotOption,
 } from '@/core/operations';
-import { useGeoTracking } from '@/composables/useGeoTracking';
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
 
@@ -241,79 +238,10 @@ const tabs = computed(() => [
 const pendingTotal = computed(
   () => pickups.value.length + delegated.value.length + retiros.value.length + openAssignments.value.length,
 );
-
-/* ------------------------ Rastreo GPS de las geocercas --------------------- */
-
-const lots = ref<ParkingLotOption[]>([]);
-
-async function loadLots(): Promise<void> {
-  try {
-    lots.value = await listParkingLots(branchId.value);
-  } catch {
-    lots.value = [];
-  }
-}
-
-/** Orden que el valet atiende ahora, para colgar los eventos de la bitacora. */
-const currentOrderId = computed(
-  () =>
-    delegated.value[0]?.orderId ??
-    retiros.value[0]?.orderId ??
-    pickups.value[0]?.orderId ??
-    openAssignments.value[0]?.orderId ??
-    null,
-);
-
-const hasActiveJob = computed(
-  () =>
-    pickups.value.length +
-      openAssignments.value.length +
-      retiros.value.length +
-      delegated.value.length >
-    0,
-);
-
-const geo = useGeoTracking({
-  orderId: () => currentOrderId.value,
-  branchId: () => branchId.value,
-  userId: () => auth.profile?.id ?? null,
-  lots: () => lots.value,
-});
-const {
-  active: geoActive,
-  error: geoError,
-  insideLotId: geoInsideLotId,
-  lastDistanceM: geoDistanceM,
-} = geo;
-
-/** Solo se rastrea cuando hay trabajo en curso y hay geocercas que vigilar. */
-const trackingReady = computed(() => hasActiveJob.value && lots.value.length > 0);
-watch(
-  trackingReady,
-  (on) => {
-    if (on) geo.start();
-    else geo.stop();
-  },
-  { immediate: true },
-);
-
-onMounted(loadLots);
 </script>
 
 <template>
   <section class="stack">
-    <p v-if="store.live && geoActive" class="geo">
-      <Icon name="pin" :size="13" />
-      <span>Seguimiento GPS activo</span>
-      <span v-if="geoInsideLotId" class="geo__state">· dentro del parqueadero</span>
-      <span v-else-if="geoDistanceM != null" class="geo__state">
-        · a {{ geoDistanceM }} m del parqueadero
-      </span>
-    </p>
-    <p v-else-if="store.live && geoError" class="geo geo--warn">
-      <Icon name="pin" :size="13" />
-      <span>{{ geoError }} La bitácora del parqueadero no se registrará.</span>
-    </p>
     <header class="hero">
       <div class="hero__top">
         <div>
@@ -596,12 +524,12 @@ onMounted(loadLots);
 }
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.5rem;
-  overflow-x: auto;
+  overflow: visible;
   margin: 0 -1.2rem;
   padding: 0.15rem 1.2rem;
-  scrollbar-width: none;
 }
 
 .tabs::-webkit-scrollbar {
@@ -673,6 +601,7 @@ onMounted(loadLots);
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .job__car {
@@ -857,25 +786,5 @@ onMounted(loadLots);
     border-radius: var(--radius-xl);
     padding-bottom: 1.25rem;
   }
-}
-
-/* Aviso de seguimiento GPS (geocercas). */
-.geo {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.74rem;
-  color: var(--text-2);
-  padding: 0.35rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-.geo__state {
-  color: var(--muted);
-}
-.geo--warn {
-  color: var(--warn);
-  border-color: var(--warn);
 }
 </style>

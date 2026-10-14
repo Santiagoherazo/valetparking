@@ -23,7 +23,6 @@ import SlotPicker from '@/components/SlotPicker.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
-import { useNow } from '@/composables/useNow';
 import {
   createAssignment,
   createParkingOperation,
@@ -41,8 +40,6 @@ const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run, clear } = useOpsAction();
-
-const now = useNow();
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
 const branchName = computed(
@@ -304,7 +301,7 @@ async function advance(op: { id: string; status: ParkingOperationStatus; orderIt
 
 function elapsed(entryAt: string | null): string {
   if (!entryAt) return '—';
-  const minutes = Math.max(0, Math.round((now.value.getTime() - new Date(entryAt).getTime()) / 60000));
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(entryAt).getTime()) / 60000));
   return duration(minutes);
 }
 
@@ -549,12 +546,12 @@ const pickerRow = ref<ParkRow | null>(null);
 }
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.5rem;
-  overflow-x: auto;
+  overflow: visible;
   margin: 0 -1.2rem;
   padding: 0.15rem 1.2rem;
-  scrollbar-width: none;
 }
 
 .tabs::-webkit-scrollbar {
@@ -626,6 +623,7 @@ const pickerRow = ref<ParkRow | null>(null);
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .job__car {

@@ -114,6 +114,7 @@ async function viewSignature(orderId: string): Promise<void> {
   <section class="stack">
     <Card tone="ink" :level="1" icon="shield" title="Consola de inspecciones" hint="Verificación al recibir y al entregar.">
       <template #actions>
+        <UiButton variant="primary" size="sm" icon="plus" :disabled="!live" @click="showForm = true">Nueva inspección</UiButton>
         <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
       </template>
       <div class="hero">
@@ -226,10 +227,6 @@ async function viewSignature(orderId: string): Promise<void> {
       />
     </div>
 
-    <button type="button" class="fab" :disabled="!live" @click="showForm = true">
-      <Icon name="plus" :size="18" />
-      Nueva inspección
-    </button>
 
     <BottomSheet v-model="showForm" title="Nueva inspección">
       <form class="form" novalidate @submit.prevent="submit">
@@ -603,8 +600,14 @@ async function viewSignature(orderId: string): Promise<void> {
 
 .hero {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: 0.1rem 0.6rem;
+}
+
+.hero__num {
+  max-width: 100%;
+  font-size: clamp(1.9rem, 10vw, 2.6rem) !important;
 }
 
 .hero__num {
@@ -654,36 +657,8 @@ async function viewSignature(orderId: string): Promise<void> {
   height: auto;
 }
 
-.fab {
-  position: fixed;
-  right: 1rem;
-  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 0.75rem);
-  z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: var(--control-h);
-  padding: 0 1.4rem;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: inherit;
-  font-weight: 800;
-  font-size: 0.95rem;
-  box-shadow: var(--shadow-pop);
-  cursor: pointer;
-}
 
-.fab:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
-.fab:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
 
 @media (min-width: 700px) {
   .list {

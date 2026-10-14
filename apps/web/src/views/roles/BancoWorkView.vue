@@ -44,8 +44,6 @@ import {
   listUserStations,
   listSectors,
   listStations,
-  listParkingLots,
-  listTrackingEvents,
   saveSignature,
   setOrderDeliveryAssignment,
   setOrderDestination,
@@ -58,10 +56,8 @@ import {
   type ServiceOption,
   type StaffOption,
   type StationOption,
-  type TrackingEventRecord,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
-import { VEHICLE_BRANDS, VEHICLE_MODELS_BY_BRAND, VEHICLE_COLORS } from '@/lib/vehicle-catalog';
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
@@ -91,35 +87,13 @@ const form = reactive({
   phone: '',
   countryCode: '+57',
   plate: '',
-  brandId: '',
-  brandName: '',
+  brand: '',
   model: '',
   color: '',
   serviceId: '',
   hasDamage: false,
   observations: '',
 });
-
-/** Modelos del catalogo para la marca elegida (`otro` = texto libre). */
-const modelOptions = computed(() => {
-  const bid = form.brandId;
-  if (!bid || bid === 'otro') return [] as string[];
-  return (VEHICLE_MODELS_BY_BRAND[bid] as string[]) ?? ([] as string[]);
-});
-
-watch(
-  () => form.brandId,
-  (bid) => {
-    const b = VEHICLE_BRANDS.find((x) => x.id === bid);
-    form.brandName = b?.name ?? '';
-    if (bid !== 'otro') {
-      const opts = modelOptions.value;
-      if (opts.length > 0 && !opts.includes(form.model)) form.model = '';
-    } else {
-      form.model = '';
-    }
-  },
-);
 
 /** Escáner de placa en vivo: lee la placa desde la cámara, sin tomar foto. */
 const showPlateScanner = ref(false);
@@ -158,16 +132,7 @@ function defaultRetiro(): { destinationStationId: string; sectorId: string } {
 }
 
 /** Cambio de fase visible: recibe, pide retiro, entrega o revisa novedades. */
-const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades' | 'bitacora'>('recibir');
-
-/**
- * Bitácora cronológica de seguimiento: entradas y salidas de parqueadero que
- * capturan los valets por GPS. La RLS ya limita los eventos a la sede del
- * banco, asi que no hace falta filtrar aqui.
- */
-const tracking = ref<TrackingEventRecord[]>([]);
-const trackingBusy = ref(false);
-const lots = ref<{ id: string; name: string }[]>([]);
+const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades'>('recibir');
 
 /** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
 const STEPS = [
@@ -375,8 +340,7 @@ function resetForm(): void {
   form.phone = '';
   form.countryCode = '+57';
   form.plate = '';
-  form.brandId = '';
-  form.brandName = '';
+  form.brand = '';
   form.model = '';
   form.color = '';
   form.hasDamage = false;
@@ -492,7 +456,7 @@ async function receive(): Promise<void> {
       const vehicleId = await createVehicle({
         userId: customer.id,
         plate: form.plate,
-        brand: form.brandName || undefined,
+        brand: form.brand || undefined,
         model: form.model || undefined,
         color: form.color || undefined,
         vehicleType: 'CAR',
@@ -620,38 +584,6 @@ function printReceipt(): void {
 
 function orderOfId(orderId: string) {
   return dataset.value.orders.find((o) => o.id === orderId);
-}
-
-async function loadTracking(): Promise<void> {
-  trackingBusy.value = true;
-  try {
-    [tracking.value, lots.value] = await Promise.all([
-      listTrackingEvents(),
-      listParkingLots(branchId.value),
-    ]);
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    trackingBusy.value = false;
-  }
-}
-
-watch(tab, (value) => {
-  if (value === 'bitacora') void loadTracking();
-});
-
-function lotName(id: string | null): string {
-  if (!id) return '—';
-  return lots.value.find((l) => l.id === id)?.name ?? 'Parqueadero';
-}
-
-function orderNumberOf(orderId: string | null): string {
-  if (!orderId) return '—';
-  return orderOfId(orderId)?.orderNumber ?? '—';
-}
-
-function trackingEventLabel(type: TrackingEventRecord['eventType']): string {
-  return type === 'ENTER' ? 'Dentro del parqueadero' : 'Fuera del parqueadero';
 }
 
 function vehiclePlateOf(vehicleId: string): string {
@@ -925,18 +857,6 @@ function assigneeName(orderId: string): string {
         <Icon name="warning" :size="14" />
         Novedades
       </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'bitacora' }"
-        :aria-selected="tab === 'bitacora'"
-        @click="tab = 'bitacora'"
-      >
-        <Icon name="pin" :size="14" />
-        Bitácora
-        <span v-if="tracking.length" class="tabs__count">{{ tracking.length }}</span>
-      </button>
     </div>
 
     <p v-if="!store.live" class="banner banner--info">
@@ -1103,45 +1023,15 @@ function assigneeName(orderId: string): string {
           </div>
           <label class="field">
             <span class="field__label">Marca</span>
-            <select v-model="form.brandId" class="input">
-              <option value="">Seleccione marca</option>
-              <option v-for="b in VEHICLE_BRANDS" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
+            <input v-model="form.brand" class="input" type="text" placeholder="Chevrolet" />
           </label>
           <label class="field">
             <span class="field__label">Modelo</span>
-            <select
-              v-model="form.model"
-              class="input"
-              :disabled="!form.brandId || (form.brandId !== 'otro' && modelOptions.length === 0)"
-            >
-              <option value="">Seleccione modelo</option>
-              <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
-              <option v-if="form.brandId === 'otro'" value="Otro">Otro</option>
-            </select>
-            <input
-              v-if="form.brandId === 'otro'"
-              v-model="form.model"
-              class="input"
-              type="text"
-              placeholder="Especifique modelo"
-              style="margin-top: 8px"
-            />
+            <input v-model="form.model" class="input" type="text" placeholder="Spark" />
           </label>
           <label class="field">
             <span class="field__label">Color</span>
-            <select v-model="form.color" class="input">
-              <option value="">Seleccione color</option>
-              <option v-for="c in VEHICLE_COLORS" :key="c" :value="c">{{ c }}</option>
-            </select>
-            <input
-              v-if="form.color === 'Otro'"
-              v-model="form.color"
-              class="input"
-              type="text"
-              placeholder="Especifique color"
-              style="margin-top: 8px"
-            />
+            <input v-model="form.color" class="input" type="text" placeholder="Rojo" />
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('serviceId') }">
             <span class="field__label">Servicio *</span>
@@ -1642,54 +1532,6 @@ function assigneeName(orderId: string): string {
         title="Sin novedades registradas."
         hint="La novedad se reporta durante el paso 3, al entregar el vehículo: queda en el historial de esa orden."
       />
-    </Card>
-    </div>
-
-    <div v-show="tab === 'bitacora'" class="stack">
-    <Card
-      icon="pin"
-      title="Bitácora de seguimiento"
-      hint="Entradas y salidas de parqueadero registradas por GPS"
-    >
-      <template #actions>
-        <UiButton size="xs" icon="refresh" :loading="trackingBusy" @click="loadTracking">
-          Actualizar
-        </UiButton>
-      </template>
-      <ol v-if="tracking.length" class="tracking-list">
-        <li v-for="ev in tracking" :key="ev.id" class="tracking">
-          <span
-            class="tracking__dot"
-            :class="ev.eventType === 'ENTER' ? 'tracking__dot--in' : 'tracking__dot--out'"
-          />
-          <div class="tracking__body">
-            <div class="tracking__top">
-              <span class="tracking__what">{{ trackingEventLabel(ev.eventType) }}</span>
-              <time class="tracking__when">{{ dateTime(ev.occurredAt) }}</time>
-            </div>
-            <div class="tracking__meta">
-              <span class="plate">{{ plateOf(ev.orderId ?? '') }}</span>
-              <span class="tracking__sep">·</span>
-              <span>{{ orderNumberOf(ev.orderId) }}</span>
-              <span class="tracking__sep">·</span>
-              <span>{{ lotName(ev.parkingLotId) }}</span>
-              <template v-if="ev.distanceM !== null">
-                <span class="tracking__sep">·</span>
-                <span>{{ Math.round(ev.distanceM) }} m</span>
-              </template>
-            </div>
-          </div>
-        </li>
-      </ol>
-      <EmptyState
-        v-else-if="!trackingBusy"
-        compact
-        icon="pin"
-        tone="neutral"
-        title="Sin eventos de seguimiento."
-        hint="El valet registra la entrada y salida del parqueadero automáticamente por GPS cuando tiene una orden activa."
-      />
-      <EmptyState v-else compact icon="loader" tone="info" title="Cargando bitácora." />
     </Card>
     </div>
 
@@ -2255,13 +2097,13 @@ function assigneeName(orderId: string): string {
 
 /* Tabs de fase: segmentado en pildora, desplazable en el movil. */
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.25rem;
   padding: 0.3rem;
   background: var(--surface-3);
-  border-radius: var(--radius-pill);
-  overflow-x: auto;
-  scrollbar-width: none;
+  border-radius: var(--radius-lg);
+  overflow: visible;
 }
 
 .tabs::-webkit-scrollbar {
@@ -2593,6 +2435,7 @@ function assigneeName(orderId: string): string {
   align-items: center;
   gap: 0.7rem;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .task__car {
@@ -2640,83 +2483,5 @@ function assigneeName(orderId: string): string {
 
 .hero :deep(.stat) {
   box-shadow: none;
-}
-
-/* Bitácora de seguimiento (GPS): entradas y salidas de parqueadero. */
-.tracking-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.tracking {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-}
-
-.tracking__dot {
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  margin-top: 0.35rem;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.tracking__dot--in {
-  background: var(--good);
-  box-shadow: 0 0 0 3px var(--good-soft);
-}
-
-.tracking__dot--out {
-  background: var(--warn);
-  box-shadow: 0 0 0 3px var(--warn-soft);
-}
-
-.tracking__body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-}
-
-.tracking__top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.tracking__what {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.tracking__when {
-  flex: none;
-  font-size: 0.7rem;
-  color: var(--muted);
-}
-
-.tracking__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.75rem;
-  color: var(--text-2);
-}
-
-.tracking__sep {
-  color: var(--muted);
 }
 </style>

@@ -15,6 +15,7 @@ import FilterBar from '@/components/FilterBar.vue';
 import AppUpdateGate from '@/components/AppUpdateGate.vue';
 import NotificationPrompt from '@/components/NotificationPrompt.vue';
 import WelcomeSlides from '@/components/WelcomeSlides.vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
 import PushDiagnostics from '@/components/PushDiagnostics.vue';
 import OfflineBanner from '@/components/OfflineBanner.vue';
 import Icon from '@/components/Icon.vue';
@@ -52,19 +53,16 @@ interface NavGroup {
 
 const ADMIN_NAV: NavGroup[] = [
   {
-    section: 'Tableros',
+    section: 'Inicio',
     items: [
       { to: '/', label: 'Resumen', icon: 'dashboard' },
-      { to: '/operacion', label: 'Operación en vivo', icon: 'activity' },
-      { to: '/ordenes', label: 'Ordenes', icon: 'clipboard' },
-      { to: '/espacios', label: 'Espacios', icon: 'parking' },
-      { to: '/kpis', label: 'KPIs', icon: 'gauge' },
+      { to: '/operacion', label: 'En vivo', icon: 'activity' },
     ],
   },
   {
     section: 'Operar',
     items: [
-      { to: '/operar/ordenes', label: 'Ordenes', icon: 'clipboard-check', primary: true },
+      { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check', primary: true },
       { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse', primary: true },
       { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', primary: true },
       { to: '/operar/inspecciones', label: 'Inspecciones', icon: 'shield', primary: true },
@@ -72,8 +70,21 @@ const ADMIN_NAV: NavGroup[] = [
     ],
   },
   {
-    section: 'Administracion',
-    items: [{ to: '/admin', label: 'Cuentas y estaciones', icon: 'users' }],
+    section: 'Administración',
+    items: [
+      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users' },
+      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes' },
+      { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse' },
+      { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock' },
+    ],
+  },
+  {
+    section: 'Consultar',
+    items: [
+      { to: '/ordenes', label: 'Historial', icon: 'clipboard' },
+      { to: '/espacios', label: 'Espacios', icon: 'parking' },
+      { to: '/kpis', label: 'KPIs', icon: 'gauge' },
+    ],
   },
 ];
 
@@ -118,11 +129,18 @@ const BOTTOM_NAV: NavItem[] = [
   { to: '/', label: 'Resumen', icon: 'dashboard' },
   { to: '/operacion', label: 'En vivo', icon: 'activity' },
   { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check' },
-  { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse' },
+  { to: '/admin?tab=users', label: 'Admin', icon: 'users' },
 ];
 
 function isActive(to: string): boolean {
-  return to === '/' ? route.path === '/' : route.path.startsWith(to);
+  const [path, query] = to.split('?');
+  if (path === '/') return route.path === '/';
+  if (!route.path.startsWith(path ?? '')) return false;
+  if (query) {
+    const wanted = new URLSearchParams(query).get('tab');
+    return (route.query.tab ?? 'users') === wanted;
+  }
+  return true;
 }
 const myStation = ref('');
 const nav = computed<NavGroup[]>(() => {
@@ -145,6 +163,15 @@ const greeting = computed(() => {
 });
 const pageTitle = computed(() => {
   if (route.path === '/') return 'Resumen del negocio';
+  if (route.path === '/admin') {
+    const tabs: Record<string, string> = {
+      users: 'Cuentas',
+      services: 'Servicios',
+      stations: 'Estaciones',
+      shifts: 'Turnos',
+    };
+    return tabs[String(route.query.tab ?? 'users')] ?? 'Administración';
+  }
   return (route.meta.title as string | undefined) ?? '';
 });
 const roleLabel = computed(() => (auth.role ? ROLE_LABEL[auth.role] ?? auth.role : 'Sin rol'));
@@ -168,6 +195,18 @@ let timer: ReturnType<typeof setInterval> | undefined;
 
 const menuOpen = ref(false);
 const diagOpen = ref(false);
+const menuSheet = ref(false);
+const menuQuery = ref('');
+const menuGroups = computed(() => {
+  const q = menuQuery.value.trim().toLowerCase();
+  if (!q) return nav.value;
+  return nav.value
+    .map((g) => ({
+      section: g.section,
+      items: g.items.filter((i) => `${i.label} ${g.section}`.toLowerCase().includes(q)),
+    }))
+    .filter((g) => g.items.length > 0);
+});
 const collapsed = ref(false);
 const mobileNavOpen = ref(false);
 
@@ -292,7 +331,7 @@ function logout(): Promise<unknown> {
             :key="item.to"
             :to="item.to"
             class="nav__link"
-            :class="{ 'nav__link--primary': item.primary && !isAdmin }"
+            :class="{ 'nav__link--primary': item.primary && !isAdmin, 'nav__link--on': isActive(item.to) }"
             :title="collapsed ? item.label : undefined"
           >
             <Icon :name="item.icon" :size="18" />
@@ -478,13 +517,40 @@ function logout(): Promise<unknown> {
       <button
         type="button"
         class="dock__item dock__item--more"
-        aria-label="Más opciones"
-        @click.stop="mobileNavOpen = !mobileNavOpen"
+        aria-label="Menú"
+        @click.stop="menuSheet = true"
       >
         <Icon name="menu" :size="20" />
       </button>
     </nav>
   </div>
+
+  <BottomSheet v-if="isAdmin" v-model="menuSheet" title="Menú">
+    <input
+      v-model="menuQuery"
+      class="input menusearch"
+      type="search"
+      placeholder="Buscar: cuentas, estaciones, pagos…"
+      aria-label="Buscar en el menú"
+    />
+    <p v-if="menuGroups.length === 0" class="menugrp__empty">Nada coincide con la búsqueda.</p>
+    <section v-for="group in menuGroups" :key="group.section" class="menugrp">
+      <h3 class="menugrp__title">{{ group.section }}</h3>
+      <div class="menugrp__grid">
+        <RouterLink
+          v-for="item in group.items"
+          :key="item.to"
+          :to="item.to"
+          class="menutile"
+          :class="{ 'menutile--on': isActive(item.to) }"
+          @click="((menuSheet = false), (menuQuery = ''))"
+        >
+          <span class="menutile__icon"><Icon :name="item.icon" :size="20" /></span>
+          <span class="menutile__label">{{ item.label }}</span>
+        </RouterLink>
+      </div>
+    </section>
+  </BottomSheet>
 
   <AppUpdateGate />
   <NotificationPrompt />
@@ -627,7 +693,7 @@ function logout(): Promise<unknown> {
   text-decoration: none;
 }
 
-.nav__link.router-link-active {
+.nav__link.nav__link--on {
   background: var(--ink);
   color: var(--on-ink);
 }
@@ -1143,5 +1209,72 @@ function logout(): Promise<unknown> {
   .dock__item {
     transition: none;
   }
+}
+
+.menusearch {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.menugrp__empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 1.5rem 0;
+}
+
+.menugrp {
+  margin-bottom: 1.1rem;
+}
+
+.menugrp__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.menugrp__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.menutile {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 0.8rem 0.3rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  text-align: center;
+}
+
+.menutile__icon {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--accent-text);
+}
+
+.menutile__label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.menutile--on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.menutile--on .menutile__icon {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 </style>
