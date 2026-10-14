@@ -86,14 +86,18 @@ async function sincronizar(userId?: string): Promise<void> {
   // el permiso del telefono; concedido registra directo. Bloqueado/sin soporte
   // no se puede hacer nada aqui: el banner avisa como destrabarlo.
   if (isNative()) {
+    console.warn('[NotifPrompt] nativo, perm=', permission.value, 'userId=', userId);
     if (permission.value === 'denied' || permission.value === 'unsupported') return;
     registrando = true;
     busy.value = true;
     error.value = null;
     try {
+      console.warn('[NotifPrompt] llamando enablePushNotifications...');
       await enablePushNotifications(userId);
+      console.warn('[NotifPrompt] enablePushNotifications OK, token=', storedPushToken());
       registrado.value = Boolean(storedPushToken());
     } catch (cause) {
+      console.error('[NotifPrompt] error', cause);
       error.value = cause instanceof Error ? cause.message : null;
     } finally {
       registrando = false;
