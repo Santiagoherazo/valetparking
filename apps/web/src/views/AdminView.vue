@@ -12,6 +12,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { BILLING_UNITS, SERVICE_TYPES } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
+import type { IconName } from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
@@ -65,17 +66,6 @@ const STATION_TYPES = [
   { value: 'REFERENCE', label: 'Referencia' },
 ] as const;
 
-/** El sector de la fila puede quedar vacio, por eso se normaliza en el handler. */
-function onSectorChange(p: StationOption, event: Event): void {
-  const value = (event.target as HTMLSelectElement).value;
-  p.defaultSectorId = value || null;
-}
-
-/** Clave de fila para los editores inline (`svc.<id>.name`). */
-function rowInvalid(prefix: string, id: string, field: string): boolean {
-  return invalidKeys.value.includes(`${prefix}.${id}.${field}`);
-}
-
 /** Una ventana horaria cerrada mal: vacio se permite (sin ventana). */
 function windowOk(start: string, end: string): boolean {
   if (!start || !end) return true;
@@ -84,6 +74,67 @@ function windowOk(start: string, end: string): boolean {
 
 type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts';
 const tab = ref<Tab>('sedes');
+
+/**
+ * Navegacion lateral del admin. Agrupa las secciones por area para que cada
+ * cosa tenga un lugar predecible. El orden sigue el flujo fisico de una sede:
+ * primero donde opera (sede/estaciones/parqueaderos), luego como opera (turnos),
+ * el catalogo de servicios y por ultimo el acceso.
+ */
+interface AdminNavItem {
+  id: Tab;
+  label: string;
+  icon: IconName;
+  hint: string;
+}
+interface AdminNavGroup {
+  section: string;
+  items: AdminNavItem[];
+}
+const ADMIN_NAV: AdminNavGroup[] = [
+  {
+    section: 'Sede y espacios',
+    items: [
+      { id: 'sedes', label: 'Sedes', icon: 'building', hint: 'Datos y capacidad de cada sede' },
+      { id: 'stations', label: 'Estaciones', icon: 'warehouse', hint: 'Puntos de recepción y horario' },
+      { id: 'parking', label: 'Parqueaderos', icon: 'parking', hint: 'Ubicaciones y sectores' },
+    ],
+  },
+  {
+    section: 'Operación',
+    items: [{ id: 'shifts', label: 'Turnos', icon: 'clock', hint: 'Horarios del personal' }],
+  },
+  {
+    section: 'Catálogo',
+    items: [{ id: 'services', label: 'Servicios', icon: 'boxes', hint: 'Precios y cobro' }],
+  },
+  {
+    section: 'Acceso',
+    items: [{ id: 'users', label: 'Cuentas', icon: 'users', hint: 'Usuarios, roles y estaciones' }],
+  },
+];
+
+/** Descripcion corta de la seccion activa (para el encabezado del panel). */
+const activeSection = computed(
+  () => ADMIN_NAV.flatMap((g) => g.items).find((i) => i.id === tab.value) ?? null,
+);
+
+/**
+ * Alta de entidades en un modal. Antes cada formulario "Nuevo …" vivia debajo
+ * de su tabla y habia que bajar para crear. Ahora se abre desde el boton
+ * "+ Nuevo" de la cabecera de la lista, sobre la misma vista.
+ */
+type NewKind = 'account' | 'password' | 'service' | 'station' | 'parking' | 'branch';
+const newModal = ref<NewKind | null>(null);
+
+/**
+ * Corre el alta y cierra el modal solo si salio bien. Si `validate` o `run`
+ * dejaron un `error`, el modal queda abierto para corregir.
+ */
+async function submitNew(handler: () => Promise<void>): Promise<void> {
+  await handler();
+  if (!error.value) newModal.value = null;
+}
 
 const ROLES = ['ADMIN', 'DEVELOPER', 'VALET', 'BANCO', 'KEY'] as const;
 
@@ -170,12 +221,20 @@ async function addBranch(): Promise<void> {
   }
 }
 
-async function saveBranch(b: BranchRecord): Promise<void> {
+const editBranch = ref<BranchRecord | null>(null);
+
+function openBranch(b: BranchRecord): void {
+  editBranch.value = { ...b };
+}
+
+async function saveBranch(): Promise<void> {
+  const b = editBranch.value;
+  if (!b) return;
   if (
     !validate([
-      required(`branch.${b.id}.name`, 'Nombre', b.name),
+      required('branch.name', 'Nombre', b.name),
       rule(
-        `branch.${b.id}.capacity`,
+        'branch.capacity',
         'Capacidad',
         Number.isInteger(Number(b.totalCapacity)) && Number(b.totalCapacity) >= 0,
         'La capacidad no puede ser negativa.',
@@ -184,7 +243,7 @@ async function saveBranch(b: BranchRecord): Promise<void> {
   ) {
     return;
   }
-  await run(
+  const ok = await run(
     () =>
       updateBranch(b.id, {
         name: b.name,
@@ -196,7 +255,10 @@ async function saveBranch(b: BranchRecord): Promise<void> {
       }),
     'Sede guardada',
   );
-  await refreshBranches();
+  if (ok !== undefined) {
+    editBranch.value = null;
+    await refreshBranches();
+  }
 }
 
 async function removeBranch(b: BranchRecord): Promise<void> {
@@ -204,8 +266,11 @@ async function removeBranch(b: BranchRecord): Promise<void> {
     `Eliminar la sede ${b.name}? Se quitarán sus parqueaderos, sectores y espacios asociados.`,
   );
   if (!confirmed) return;
-  await run(() => deleteBranch(b.id), 'Sede eliminada');
-  await refreshBranches();
+  const ok = await run(() => deleteBranch(b.id), 'Sede eliminada');
+  if (ok !== undefined) {
+    editBranch.value = null;
+    await refreshBranches();
+  }
 }
 
 /* --------------------------------- Cuentas -------------------------------- */
@@ -341,16 +406,19 @@ async function saveEdit(): Promise<void> {
     return;
   }
   const roleCodes = [...editForm.roleCodes];
+  const userId = editForm.userId;
+  const stationIds = links.value[userId] ?? [];
   const ok = await run(async () => {
     await adminUsers('update', {
-      user_id: editForm.userId,
+      user_id: userId,
       name: editForm.name.trim() || undefined,
       last_name: editForm.lastName.trim() || undefined,
       phone: editForm.phone.trim() ? `${editForm.countryCode}${editForm.phone.trim()}` : null,
       branch_id: editForm.branchId || null,
       role_code: roleCodes[0],
     });
-    await setUserRoles(editForm.userId, roleCodes);
+    await setUserRoles(userId, roleCodes);
+    await setUserStations(userId, stationIds);
   }, 'Cuenta actualizada');
   if (ok !== undefined) closeEdit();
 }
@@ -367,10 +435,6 @@ async function loadAssignments(): Promise<void> {
   links.value = map;
 }
 
-async function saveAssignments(userId: string): Promise<void> {
-  await run(() => setUserStations(userId, links.value[userId] ?? []), 'Estaciones asignadas');
-}
-
 /* ------------------------------ Estaciones --------------------------------- */
 
 const stations = ref<StationOption[]>([]);
@@ -381,6 +445,12 @@ const stationBusy = ref(false);
 function sectorsOf(branchId: string | null): SectorOption[] {
   if (!branchId) return [];
   return sectors.value.filter((sector) => sector.branchId === branchId);
+}
+
+/** Nombre del sector por defecto de una estacion (o "Sin sector"). */
+function sectorName(branchId: string | null, sectorId: string | null): string {
+  if (!sectorId) return 'Sin sector';
+  return sectorsOf(branchId).find((sector) => sector.id === sectorId)?.name ?? 'Sin sector';
 }
 
 const stationForm = reactive({
@@ -407,17 +477,26 @@ async function loadStations(): Promise<void> {
   }
 }
 
-async function saveStation(p: StationOption): Promise<void> {
+/** Borrador de edicion: se copia la fila para poder cancelar sin ensuciarla. */
+const editStation = ref<StationOption | null>(null);
+
+function openStation(p: StationOption): void {
+  editStation.value = { ...p };
+}
+
+async function saveStation(): Promise<void> {
+  const p = editStation.value;
+  if (!p) return;
   if (
     !validate([
       rule(
-        `station.${p.id}.radius`,
+        'station.radius',
         'Radio',
         Number(p.radiusM) >= 20 && Number(p.radiusM) <= 5000,
         'El radio debe estar entre 20 y 5000 metros.',
       ),
       rule(
-        `station.${p.id}.receiveEnd`,
+        'station.receiveEnd',
         'Hasta',
         windowOk(p.receiveStart, p.receiveEnd),
         'La hora "Hasta" tiene que ser posterior a "Desde".',
@@ -426,11 +505,13 @@ async function saveStation(p: StationOption): Promise<void> {
   ) {
     return;
   }
-  await run(
+  const ok = await run(
     () =>
       updateStation(p.id, {
+        name: p.name,
         type: p.type,
-        defaultSectorId: p.defaultSectorId,
+        branchId: p.branchId ?? undefined,
+        defaultSectorId: p.defaultSectorId || null,
         latitude: coord(p.latitude),
         longitude: coord(p.longitude),
         radiusM: Number(p.radiusM) || 150,
@@ -440,7 +521,10 @@ async function saveStation(p: StationOption): Promise<void> {
       }),
     'Estacion guardada',
   );
-  await loadStations();
+  if (ok !== undefined) {
+    editStation.value = null;
+    await loadStations();
+  }
 }
 
 async function addStation(): Promise<void> {
@@ -563,12 +647,20 @@ async function addLot(): Promise<void> {
   }
 }
 
-async function saveLot(l: ParkingLotOption): Promise<void> {
+const editLot = ref<ParkingLotOption | null>(null);
+
+function openLot(l: ParkingLotOption): void {
+  editLot.value = { ...l };
+}
+
+async function saveLot(): Promise<void> {
+  const l = editLot.value;
+  if (!l) return;
   if (
     !validate([
-      required(`lot.${l.id}.name`, 'Nombre', l.name),
+      required('lot.name', 'Nombre', l.name),
       rule(
-        `lot.${l.id}.radius`,
+        'lot.radius',
         'Radio',
         Number(l.radiusM) >= 20 && Number(l.radiusM) <= 5000,
         'El radio debe estar entre 20 y 5000 metros.',
@@ -577,7 +669,7 @@ async function saveLot(l: ParkingLotOption): Promise<void> {
   ) {
     return;
   }
-  await run(
+  const ok = await run(
     () =>
       updateParkingLot(l.id, {
         name: l.name,
@@ -589,7 +681,10 @@ async function saveLot(l: ParkingLotOption): Promise<void> {
       }),
     'Parqueadero guardado',
   );
-  await loadLots();
+  if (ok !== undefined) {
+    editLot.value = null;
+    await loadLots();
+  }
 }
 
 async function removeLot(l: ParkingLotOption): Promise<void> {
@@ -650,14 +745,22 @@ async function loadShifts(): Promise<void> {
   }
 }
 
-async function saveShift(s: ShiftRecord): Promise<void> {
+const editShift = ref<ShiftRecord | null>(null);
+
+function openShift(s: ShiftRecord): void {
+  editShift.value = { ...s };
+}
+
+async function saveShift(): Promise<void> {
+  const s = editShift.value;
+  if (!s) return;
   if (
     !validate([
-      required(`shift.${s.id}.name`, 'Nombre', s.name),
-      required(`shift.${s.id}.startTime`, 'Desde', s.startTime),
-      required(`shift.${s.id}.endTime`, 'Hasta', s.endTime),
+      required('shift.name', 'Nombre', s.name),
+      required('shift.startTime', 'Desde', s.startTime),
+      required('shift.endTime', 'Hasta', s.endTime),
       rule(
-        `shift.${s.id}.endTime`,
+        'shift.endTime',
         'Hasta',
         windowOk(s.startTime, s.endTime),
         'La hora "Hasta" tiene que ser posterior a "Desde".',
@@ -666,7 +769,7 @@ async function saveShift(s: ShiftRecord): Promise<void> {
   ) {
     return;
   }
-  await run(
+  const ok = await run(
     () =>
       updateShift(s.id, {
         name: s.name,
@@ -676,7 +779,10 @@ async function saveShift(s: ShiftRecord): Promise<void> {
       }),
     'Turno guardado',
   );
-  await loadShifts();
+  if (ok !== undefined) {
+    editShift.value = null;
+    await loadShifts();
+  }
 }
 
 /* ------------------------------- Servicios --------------------------------- */
@@ -746,12 +852,20 @@ async function addService(): Promise<void> {
   }
 }
 
-async function saveService(s: ServiceRecord): Promise<void> {
+const editService = ref<ServiceRecord | null>(null);
+
+function openService(s: ServiceRecord): void {
+  editService.value = { ...s };
+}
+
+async function saveService(): Promise<void> {
+  const s = editService.value;
+  if (!s) return;
   if (
     !validate([
-      required(`svc.${s.id}.name`, 'Nombre', s.name),
+      required('service.name', 'Nombre', s.name),
       rule(
-        `svc.${s.id}.price`,
+        'service.price',
         'Precio',
         Number.isFinite(Number(s.price)) && Number(s.price) >= 0,
         'El precio no puede ser negativo.',
@@ -760,7 +874,7 @@ async function saveService(s: ServiceRecord): Promise<void> {
   ) {
     return;
   }
-  await run(
+  const ok = await run(
     () =>
       updateService(s.id, {
         name: s.name,
@@ -772,8 +886,150 @@ async function saveService(s: ServiceRecord): Promise<void> {
       }),
     'Servicio guardado',
   );
-  await loadServices();
+  if (ok !== undefined) {
+    editService.value = null;
+    await loadServices();
+  }
 }
+
+/* --------------------------------- Filtros --------------------------------- */
+
+/**
+ * Busqueda insensible a mayusculas y tildes: comparar "medellin" contra
+ * "Medellín" es lo esperable. Se normaliza a NFD y se quitan los diacriticos.
+ */
+function normalize(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function matches(query: string, fields: Array<string | null | undefined>): boolean {
+  const q = normalize(query.trim());
+  if (!q) return true;
+  return fields.some((f) => normalize(f ?? '').includes(q));
+}
+
+const userQuery = ref('');
+const filteredUsers = computed(() =>
+  users.value.filter((u) =>
+    matches(userQuery.value, [u.name, u.lastName, u.email, u.phone, u.roles.join(' ')]),
+  ),
+);
+
+const serviceQuery = ref('');
+const filteredServices = computed(() =>
+  services.value.filter((s) =>
+    matches(serviceQuery.value, [s.code, s.name, s.serviceType]),
+  ),
+);
+
+const stationQuery = ref('');
+const filteredStations = computed(() =>
+  stations.value.filter((p) =>
+    matches(stationQuery.value, [p.name, p.code, p.type, branchName(p.branchId)]),
+  ),
+);
+
+const lotQuery = ref('');
+const filteredLots = computed(() =>
+  lots.value.filter((l) =>
+    matches(lotQuery.value, [l.name, l.code, l.address, branchName(l.branchId)]),
+  ),
+);
+
+const sedeQuery = ref('');
+const filteredSedes = computed(() =>
+  sedes.value.filter((b) =>
+    matches(sedeQuery.value, [b.name, b.code, b.city, b.address]),
+  ),
+);
+
+const shiftQuery = ref('');
+const filteredShifts = computed(() =>
+  shifts.value.filter((s) => matches(shiftQuery.value, [s.name, s.code])),
+);
+
+/* ------------------------------- Métricas ---------------------------------- */
+
+interface AdminStat {
+  label: string;
+  value: string | number;
+  icon: IconName;
+  tone?: 'neutral' | 'good' | 'warn' | 'accent' | 'ink';
+}
+
+/**
+ * Las metricas de la cabecera cambian segun la seccion: los conteos globales
+ * de las 6 areas competian por atencion y no aportaban al trabajo en curso.
+ */
+const statTiles = computed<AdminStat[]>(() => {
+  switch (tab.value) {
+    case 'sedes': {
+      const capacidad = sedes.value.reduce((sum, b) => sum + b.totalCapacity, 0);
+      return [
+        { label: 'Sedes', value: sedes.value.length, icon: 'building', tone: 'accent' },
+        { label: 'Activas', value: sedes.value.filter((b) => b.isActive).length, icon: 'circle-check', tone: 'good' },
+        { label: 'Capacidad total', value: capacidad, icon: 'parking' },
+      ];
+    }
+    case 'stations': {
+      const branchCount = new Set(stations.value.map((p) => p.branchId).filter(Boolean)).size;
+      return [
+        { label: 'Estaciones', value: stations.value.length, icon: 'warehouse', tone: 'accent' },
+        {
+          label: 'Recibiendo ahora',
+          value: stations.value.filter((p) => p.acceptsIntake).length,
+          icon: 'circle-check',
+          tone: 'good',
+        },
+        { label: 'Sedes con estación', value: branchCount, icon: 'building' },
+      ];
+    }
+    case 'parking': {
+      const sinParqueadero = sectors.value.filter((s) => !s.parkingLotId).length;
+      return [
+        { label: 'Parqueaderos', value: lots.value.length, icon: 'parking', tone: 'accent' },
+        { label: 'Sectores', value: sectors.value.length, icon: 'boxes' },
+        {
+          label: 'Sectores sin parqueadero',
+          value: sinParqueadero,
+          icon: 'circle-alert',
+          tone: sinParqueadero > 0 ? 'warn' : 'good',
+        },
+      ];
+    }
+    case 'services': {
+      const tipos = new Set(services.value.map((s) => s.serviceType)).size;
+      return [
+        { label: 'Servicios', value: services.value.length, icon: 'boxes', tone: 'accent' },
+        { label: 'Activos', value: services.value.filter((s) => s.isActive).length, icon: 'circle-check', tone: 'good' },
+        { label: 'Tipos', value: tipos, icon: 'hash' },
+      ];
+    }
+    case 'shifts':
+      return [
+        { label: 'Turnos', value: shifts.value.length, icon: 'clock', tone: 'accent' },
+        { label: 'Activos', value: shifts.value.filter((s) => s.isActive).length, icon: 'circle-check', tone: 'good' },
+        {
+          label: 'Turno actual',
+          value: currentShift.value ? currentShift.value.name : 'Sin turno',
+          icon: 'timer',
+          tone: currentShift.value ? 'ink' : 'warn',
+        },
+      ];
+    case 'users':
+    default: {
+      const roles = new Set(users.value.flatMap((u) => u.roles)).size;
+      return [
+        { label: 'Cuentas', value: users.value.length, icon: 'users', tone: 'accent' },
+        { label: 'Activas', value: users.value.filter((u) => u.status === 'ACTIVE').length, icon: 'circle-check', tone: 'good' },
+        { label: 'Roles', value: roles, icon: 'shield' },
+      ];
+    }
+  }
+});
 
 onMounted(async () => {
   if (!store.live) return;
@@ -799,132 +1055,68 @@ onMounted(async () => {
       hint="Cuentas de acceso, catalogo de servicios, estaciones y turnos"
     >
       <StatRail>
-        <StatTile label="Cuentas" :value="users.length" icon="users" tone="accent" />
-        <StatTile label="Estaciones" :value="stations.length" icon="warehouse" />
         <StatTile
-          label="Recibiendo ahora"
-          :value="stations.filter((p) => p.acceptsIntake).length"
-          icon="circle-check"
-          tone="good"
+          v-for="stat in statTiles"
+          :key="stat.label"
+          :label="stat.label"
+          :value="stat.value"
+          :icon="stat.icon"
+          :tone="stat.tone"
         />
-        <StatTile label="Servicios" :value="services.length" icon="boxes" />
-        <StatTile label="Turnos" :value="shifts.length" icon="clock" />
-        <StatTile label="Turno actual" :value="currentShift ? currentShift.name : 'Sin turno'" icon="timer" />
       </StatRail>
-
-      <template #actions>
-        <!--
-          Sin roving tabindex: mover el foco con las flechas exigiria handlers en el
-          script, y tabindex="-1" dejaria las demas pestanas fuera del recorrido del
-          tab. Todos los botones quedan enfocables y `aria-selected` anuncia el estado.
-        -->
-        <div class="tabs" role="tablist" aria-label="Secciones de administración">
-          <button
-            id="tab-sedes"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'sedes' }"
-            :aria-selected="tab === 'sedes'"
-            aria-controls="panel-sedes"
-            @click="tab = 'sedes'"
-          >
-            <Icon name="building" :size="14" />
-            Sedes
-          </button>
-          <button
-            id="tab-users"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'users' }"
-            :aria-selected="tab === 'users'"
-            aria-controls="panel-users"
-            @click="tab = 'users'"
-          >
-            <Icon name="users" :size="14" />
-            Cuentas
-          </button>
-          <button
-            id="tab-services"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'services' }"
-            :aria-selected="tab === 'services'"
-            aria-controls="panel-services"
-            @click="tab = 'services'"
-          >
-            <Icon name="boxes" :size="14" />
-            Servicios
-          </button>
-          <button
-            id="tab-stations"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'stations' }"
-            :aria-selected="tab === 'stations'"
-            aria-controls="panel-stations"
-            @click="tab = 'stations'"
-          >
-            <Icon name="warehouse" :size="14" />
-            Estaciones
-          </button>
-          <button
-            id="tab-parking"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'parking' }"
-            :aria-selected="tab === 'parking'"
-            aria-controls="panel-parking"
-            @click="tab = 'parking'"
-          >
-            <Icon name="parking" :size="14" />
-            Parqueaderos
-          </button>
-          <button
-            id="tab-shifts"
-            type="button"
-            role="tab"
-            class="tabs__btn"
-            :class="{ 'tabs__btn--on': tab === 'shifts' }"
-            :aria-selected="tab === 'shifts'"
-            aria-controls="panel-shifts"
-            @click="tab = 'shifts'"
-          >
-            <Icon name="clock" :size="14" />
-            Turnos
-          </button>
-        </div>
-      </template>
     </Card>
 
-    <p v-if="!store.live" class="banner banner--warn alert" role="status">
-      <Icon name="info" :size="15" />
-      La administración solo funciona en modo en vivo (Supabase).
-    </p>
-    <p v-if="error" class="banner banner--error alert" role="alert">
-      <Icon name="circle-alert" :size="15" />
-      {{ error }}
-    </p>
-    <p v-else-if="notice" class="banner banner--ok alert" role="status">
-      <Icon name="circle-check" :size="15" />
-      {{ notice }}
-    </p>
+    <div class="admin">
+      <nav class="admin__rail" aria-label="Secciones de administración">
+        <template v-for="group in ADMIN_NAV" :key="group.section">
+          <p class="admin__section">{{ group.section }}</p>
+          <button
+            v-for="item in group.items"
+            :key="item.id"
+            type="button"
+            class="admin__link"
+            :class="{ 'admin__link--on': tab === item.id }"
+            :aria-current="tab === item.id ? 'page' : undefined"
+            @click="tab = item.id"
+          >
+            <Icon :name="item.icon" :size="16" />
+            <span class="admin__label">{{ item.label }}</span>
+          </button>
+        </template>
+      </nav>
+
+      <div class="admin__panel">
+        <header v-if="activeSection" class="admin__head">
+          <h2 class="admin__title">{{ activeSection.label }}</h2>
+          <p class="admin__hint">{{ activeSection.hint }}</p>
+        </header>
+
+        <p v-if="!store.live" class="banner banner--warn alert" role="status">
+          <Icon name="info" :size="15" />
+          La administración solo funciona en modo en vivo (Supabase).
+        </p>
+        <p v-if="error" class="banner banner--error alert" role="alert">
+          <Icon name="circle-alert" :size="15" />
+          {{ error }}
+        </p>
+        <p v-else-if="notice" class="banner banner--ok alert" role="status">
+          <Icon name="circle-check" :size="15" />
+          {{ notice }}
+        </p>
 
     <!-- ------------------------------- Cuentas ------------------------------ -->
     <template v-if="tab === 'users'">
-      <div id="panel-users" class="panels" role="tabpanel" aria-labelledby="tab-users">
-        <Card
-          id="nueva-cuenta"
-          :level="2"
-          icon="user-cog"
-          title="Nueva cuenta"
-          hint="El documento y la contraseña son las credenciales de acceso."
-        >
-          <form novalidate class="form form-grid" @submit.prevent="createAccount">
+      <div id="panel-users" class="panels">
+        <div v-if="newModal === 'account'" class="modal" @click.self="newModal = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Nueva cuenta</h3>
+              <p class="modal__sub">
+                El documento y la contraseña son las credenciales de acceso.
+              </p>
+              <button type="button" class="modal__x" @click="newModal = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="submitNew(createAccount)">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('document') }">
               <span class="field__label">Documento</span>
               <input
@@ -991,12 +1183,22 @@ onMounted(async () => {
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
                 Crear cuenta
               </UiButton>
+              <UiButton type="button" variant="ghost" :disabled="busy" @click="newModal = null">
+                Cancelar
+              </UiButton>
             </div>
-          </form>
-        </Card>
+            </form>
+          </div>
+        </div>
 
-        <Card :level="2" icon="key" title="Restablecer contraseña" hint="Minimo 6 caracteres.">
-          <form novalidate class="form form-grid" @submit.prevent="changePassword">
+        <div v-if="newModal === 'password'" class="modal" @click.self="newModal = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Restablecer contraseña</h3>
+              <p class="modal__sub">Minimo 6 caracteres.</p>
+              <button type="button" class="modal__x" @click="newModal = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="submitNew(changePassword)">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('userId') }">
               <span class="field__label">Usuario</span>
               <SearchSelect
@@ -1012,11 +1214,36 @@ onMounted(async () => {
             </label>
             <div class="field field--action">
               <UiButton type="submit" icon="save" :loading="busy">Actualizar</UiButton>
+              <UiButton type="button" variant="ghost" :disabled="busy" @click="newModal = null">
+                Cancelar
+              </UiButton>
             </div>
-          </form>
-        </Card>
+            </form>
+          </div>
+        </div>
 
-        <Card :level="2" flush icon="users" title="Usuarios" :hint="`${users.length} cuentas`">
+        <Card
+          :level="2"
+          flush
+          icon="users"
+          title="Usuarios"
+          :hint="`${filteredUsers.length} de ${users.length} cuentas`"
+        >
+          <template #actions>
+            <input
+              v-model="userQuery"
+              class="input input--search"
+              type="search"
+              placeholder="Buscar cuenta…"
+              aria-label="Buscar cuentas"
+            />
+            <UiButton size="sm" variant="primary" icon="plus" :disabled="busy" @click="newModal = 'account'">
+              Nueva cuenta
+            </UiButton>
+            <UiButton size="sm" variant="outline" icon="key" :disabled="busy" @click="newModal = 'password'">
+              Contraseña
+            </UiButton>
+          </template>
           <div v-if="users.length > 0" class="table-wrap table-inset">
             <table class="users-table">
               <thead>
@@ -1031,7 +1258,10 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="u in users" :key="u.id">
+                <tr v-if="filteredUsers.length === 0">
+                  <td colspan="7" class="empty-row">Sin cuentas que coincidan con la búsqueda.</td>
+                </tr>
+                <tr v-for="u in filteredUsers" :key="u.id">
                   <td>
                     <span class="cell-strong">{{ u.name }} {{ u.lastName }}</span>
                     <span v-if="u.phone" class="cell-sub mono">{{ u.phone }}</span>
@@ -1048,27 +1278,8 @@ onMounted(async () => {
                     <template
                       v-if="['VALET', 'BANCO', 'KEY', 'ADMIN', 'DEVELOPER'].includes(u.role)"
                     >
-                      <div class="assign">
-                        <select
-                          :value="links[u.id] ?? []"
-                          class="input"
-                          multiple
-                          size="3"
-                          :aria-label="`Estaciones asignadas a ${u.name} ${u.lastName}`"
-                          @change="links[u.id] = Array.from(($event.target as HTMLSelectElement).selectedOptions, (o) => o.value)"
-                        >
-                          <option v-for="p in stations" :key="p.id" :value="p.id">{{ p.name }}</option>
-                        </select>
-                        <UiButton
-                          size="xs"
-                          variant="outline"
-                          icon="save"
-                          :disabled="busy"
-                          @click="saveAssignments(u.id)"
-                        >
-                          Guardar
-                        </UiButton>
-                      </div>
+                      <span v-if="(links[u.id]?.length ?? 0) === 0" class="cell-sub">Sin asignar</span>
+                      <span v-else class="cell-sub">{{ links[u.id]?.length }} asignadas</span>
                     </template>
                     <span v-else class="cell-sub">—</span>
                   </td>
@@ -1108,10 +1319,10 @@ onMounted(async () => {
               title="Sin cuentas registradas"
               hint="El alta de personal empieza por el documento de identidad: el correo se deriva en el servidor."
             >
-              <a class="jump" href="#nueva-cuenta">
+              <button class="jump" type="button" @click="newModal = 'account'">
                 <Icon name="plus" :size="14" />
                 Crear la primera cuenta
-              </a>
+              </button>
             </EmptyState>
           </div>
 
@@ -1166,6 +1377,21 @@ onMounted(async () => {
                     <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
                   </select>
                 </label>
+                <div
+                  v-if="['VALET', 'BANCO', 'KEY', 'ADMIN', 'DEVELOPER'].includes(editingUser.role)"
+                  class="field field--roles"
+                >
+                  <span class="field__label">Estaciones asignadas</span>
+                  <select
+                    v-model="links[editingUser.id]"
+                    class="input"
+                    multiple
+                    size="5"
+                    :aria-label="`Estaciones asignadas a ${editingUser.name} ${editingUser.lastName}`"
+                  >
+                    <option v-for="p in stations" :key="p.id" :value="p.id">{{ p.name }}</option>
+                  </select>
+                </div>
                 <div class="field field--action">
                   <UiButton type="submit" variant="primary" icon="save" :loading="busy">
                     Guardar cambios
@@ -1183,14 +1409,26 @@ onMounted(async () => {
 
     <!-- ------------------------------ Servicios ----------------------------- -->
     <template v-else-if="tab === 'services'">
-      <div id="panel-services" class="panels" role="tabpanel" aria-labelledby="tab-services">
+      <div id="panel-services" class="panels">
         <Card
           :level="2"
           flush
           icon="boxes"
           title="Catalogo de servicios"
-          hint="Los servicios activos aparecen en el formulario del BANCO."
+          :hint="`${filteredServices.length} de ${services.length} · los activos aparecen en el formulario del BANCO.`"
         >
+          <template #actions>
+            <input
+              v-model="serviceQuery"
+              class="input input--search"
+              type="search"
+              placeholder="Buscar servicio…"
+              aria-label="Buscar servicios"
+            />
+            <UiButton size="sm" variant="primary" icon="plus" :disabled="busy" @click="newModal = 'service'">
+              Nuevo servicio
+            </UiButton>
+          </template>
           <div v-if="services.length > 0" class="table-wrap table-inset">
             <table class="services-table">
               <thead>
@@ -1205,38 +1443,26 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="s in services" :key="s.id">
+                <tr v-if="filteredServices.length === 0">
+                  <td colspan="7" class="empty-row">Sin servicios que coincidan con la búsqueda.</td>
+                </tr>
+                <tr v-for="s in filteredServices" :key="s.id">
                   <td class="mono">{{ s.code }}</td>
-                  <td :class="{ 'field--invalid': rowInvalid('svc', s.id, 'name') }">
-                    <input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" />
-                  </td>
-                  <td>
-                    <select v-model="s.serviceType" class="input" :aria-label="`Tipo de ${s.code}`">
-                      <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
-                    </select>
-                  </td>
-                  <td>
-                    <select v-model="s.billingUnit" class="input" :aria-label="`Unidad de ${s.code}`">
-                      <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
-                    </select>
-                  </td>
-                  <td class="num" :class="{ 'field--invalid': rowInvalid('svc', s.id, 'price') }">
-                    <input
-                      v-model.number="s.price"
-                      class="input input--num"
-                      type="number"
-                      min="0"
-                      :aria-label="`Precio de ${s.code}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="s.isActive" type="checkbox" :aria-label="`Activar ${s.code}`" />
-                    </div>
-                  </td>
+                  <td><span class="cell-strong">{{ s.name }}</span></td>
+                  <td>{{ s.serviceType }}</td>
+                  <td>{{ s.billingUnit }}</td>
+                  <td class="num mono">{{ s.price.toLocaleString('es-CO') }}</td>
+                  <td>{{ s.isActive ? 'Activo' : 'Inactivo' }}</td>
                   <td class="act">
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveService(s)">
-                      Guardar
+                    <UiButton
+                      size="xs"
+                      variant="outline"
+                      icon="settings"
+                      :disabled="busy"
+                      :aria-label="`Editar el servicio ${s.code}`"
+                      @click="openService(s)"
+                    >
+                      Editar
                     </UiButton>
                   </td>
                 </tr>
@@ -1259,16 +1485,22 @@ onMounted(async () => {
               title="Sin servicios."
               hint="El catalogo vacio deja al BANCO sin servicios que ofrecer."
             >
-              <a class="jump" href="#nuevo-servicio">
+              <button class="jump" type="button" @click="newModal = 'service'">
                 <Icon name="plus" :size="14" />
                 Crear el primero
-              </a>
+              </button>
             </EmptyState>
           </div>
         </Card>
 
-        <Card id="nuevo-servicio" :level="2" icon="plus" title="Nuevo servicio">
-          <form novalidate class="form form-grid" @submit.prevent="addService">
+        <div v-if="newModal === 'service'" class="modal" @click.self="newModal = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Nuevo servicio</h3>
+              <p class="modal__sub">Se suma al catalogo que ofrece el BANCO.</p>
+              <button type="button" class="modal__x" @click="newModal = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="submitNew(addService)">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
               <span class="field__label">Código</span>
               <input v-model="serviceForm.code" class="input" type="text" required />
@@ -1301,22 +1533,94 @@ onMounted(async () => {
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
                 Crear servicio
               </UiButton>
+              <UiButton type="button" variant="ghost" :disabled="busy" @click="newModal = null">
+                Cancelar
+              </UiButton>
             </div>
-          </form>
-        </Card>
+            </form>
+          </div>
+        </div>
+
+        <div v-if="editService" class="modal" @click.self="editService = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Editar servicio</h3>
+              <p class="modal__sub">{{ editService.code }} · {{ editService.serviceType }}</p>
+              <button type="button" class="modal__x" @click="editService = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="saveService">
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('service.name') }">
+                <span class="field__label">Nombre</span>
+                <input v-model="editService.name" class="input" type="text" required />
+              </label>
+              <label class="field">
+                <span class="field__label">Tipo</span>
+                <select v-model="editService.serviceType" class="input">
+                  <option v-for="t in SERVICE_TYPES" :key="t" :value="t">{{ t }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">Unidad</span>
+                <select v-model="editService.billingUnit" class="input">
+                  <option v-for="b in BILLING_UNITS" :key="b" :value="b">{{ b }}</option>
+                </select>
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('service.price') }">
+                <span class="field__label">Precio</span>
+                <input v-model.number="editService.price" class="input" type="number" min="0" />
+              </label>
+              <label class="field">
+                <span class="field__label">IVA (0-1)</span>
+                <input
+                  v-model.number="editService.taxRate"
+                  class="input"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  placeholder="0"
+                />
+              </label>
+              <label class="field field--check">
+                <input v-model="editService.isActive" type="checkbox" />
+                <span>Activo</span>
+              </label>
+              <div class="field field--action">
+                <UiButton type="submit" variant="primary" icon="save" :loading="busy">
+                  Guardar cambios
+                </UiButton>
+                <UiButton type="button" variant="ghost" :disabled="busy" @click="editService = null">
+                  Cancelar
+                </UiButton>
+              </div>
+            </form>
+          </div>
+        </div>
       </div>
     </template>
 
     <!-- ------------------------------ Estaciones ---------------------------- -->
     <template v-else-if="tab === 'stations'">
-      <div id="panel-stations" class="panels" role="tabpanel" aria-labelledby="tab-stations">
+      <div id="panel-stations" class="panels">
         <Card
           :level="2"
           flush
           icon="warehouse"
           title="Horarios de recepción"
-          hint="Fuera de esta ventana la estación solo entrega vehículos."
+          :hint="`${filteredStations.length} de ${stations.length} · fuera de la ventana la estación solo entrega.`"
         >
+          <template #actions>
+            <input
+              v-model="stationQuery"
+              class="input input--search"
+              type="search"
+              placeholder="Buscar estación…"
+              aria-label="Buscar estaciones"
+            />
+            <UiButton size="sm" variant="primary" icon="plus" :disabled="busy" @click="newModal = 'station'">
+              Nueva estación
+            </UiButton>
+          </template>
           <div v-if="stations.length > 0" class="table-wrap table-inset">
             <table class="stations-table">
               <thead>
@@ -1335,74 +1639,22 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="p in stations" :key="p.id">
+                <tr v-if="filteredStations.length === 0">
+                  <td colspan="11" class="empty-row">Sin estaciones que coincidan con la búsqueda.</td>
+                </tr>
+                <tr v-for="p in filteredStations" :key="p.id">
                   <td>
                     <span class="cell-strong">{{ p.name }}</span>
                     <span class="cell-sub mono">{{ p.code }} · {{ p.type ?? 'SIN TIPO' }}</span>
                   </td>
                   <td>{{ branchName(p.branchId) }}</td>
-                  <td>
-                    <select
-                      class="input"
-                      :value="p.defaultSectorId ?? ''"
-                      :aria-label="`Sector por defecto de ${p.name}`"
-                      @change="onSectorChange(p, $event)"
-                    >
-                      <option value="">Sin sector</option>
-                      <option v-for="sec in sectorsOf(p.branchId)" :key="sec.id" :value="sec.id">
-                        {{ sec.name }}
-                      </option>
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="p.latitude"
-                      class="input"
-                      type="number"
-                      step="0.000001"
-                      :aria-label="`Latitud de ${p.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="p.longitude"
-                      class="input"
-                      type="number"
-                      step="0.000001"
-                      :aria-label="`Longitud de ${p.name}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'radius') }">
-                    <input
-                      v-model.number="p.radiusM"
-                      class="input"
-                      type="number"
-                      min="20"
-                      max="5000"
-                      :aria-label="`Radio de ${p.name}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'receiveStart') }">
-                    <input
-                      v-model="p.receiveStart"
-                      class="input input--time"
-                      type="time"
-                      :aria-label="`Hora de inicio de ${p.name}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('station', p.id, 'receiveEnd') }">
-                    <input
-                      v-model="p.receiveEnd"
-                      class="input input--time"
-                      type="time"
-                      :aria-label="`Hora de cierre de ${p.name}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="p.isActive" type="checkbox" :aria-label="`Activar ${p.name}`" />
-                    </div>
-                  </td>
+                  <td>{{ sectorName(p.branchId, p.defaultSectorId) }}</td>
+                  <td class="mono">{{ coord(p.latitude) ?? '—' }}</td>
+                  <td class="mono">{{ coord(p.longitude) ?? '—' }}</td>
+                  <td class="num mono">{{ p.radiusM }} m</td>
+                  <td class="mono">{{ p.receiveStart }}</td>
+                  <td class="mono">{{ p.receiveEnd }}</td>
+                  <td>{{ p.isActive ? 'Activo' : 'Inactivo' }}</td>
                   <td>
                     <span class="pill" :class="p.acceptsIntake ? 'pill--on' : 'pill--off'">
                       <Icon v-if="p.acceptsIntake" name="circle-check" :size="12" />
@@ -1419,8 +1671,15 @@ onMounted(async () => {
                     >
                       Ubicar
                     </UiButton>
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveStation(p)">
-                      Guardar
+                    <UiButton
+                      size="xs"
+                      variant="outline"
+                      icon="settings"
+                      :disabled="busy"
+                      :aria-label="`Editar la estación ${p.name}`"
+                      @click="openStation(p)"
+                    >
+                      Editar
                     </UiButton>
                   </td>
                 </tr>
@@ -1443,16 +1702,22 @@ onMounted(async () => {
               title="Sin estaciones."
               hint="Sin estaciones no se pueden asignar usuarios ni recibir vehículos."
             >
-              <a class="jump" href="#nueva-estacion">
+              <button class="jump" type="button" @click="newModal = 'station'">
                 <Icon name="plus" :size="14" />
                 Crear la primera
-              </a>
+              </button>
             </EmptyState>
           </div>
         </Card>
 
-        <Card id="nueva-estacion" :level="2" icon="plus" title="Nueva estación">
-          <form novalidate class="form form-grid" @submit.prevent="addStation">
+        <div v-if="newModal === 'station'" class="modal" @click.self="newModal = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Nueva estación</h3>
+              <p class="modal__sub">Punto de recepción con su sede, sector y horario.</p>
+              <button type="button" class="modal__x" @click="newModal = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="submitNew(addStation)">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('code') }">
               <span class="field__label">Código</span>
               <input v-model="stationForm.code" class="input" type="text" required />
@@ -1544,22 +1809,140 @@ onMounted(async () => {
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
                 Crear estación
               </UiButton>
+              <UiButton type="button" variant="ghost" :disabled="busy" @click="newModal = null">
+                Cancelar
+              </UiButton>
             </div>
-          </form>
-        </Card>
+            </form>
+          </div>
+        </div>
+
+        <div v-if="editStation" class="modal" @click.self="editStation = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Editar estación</h3>
+              <p class="modal__sub">{{ editStation.code }} · {{ branchName(editStation.branchId) }}</p>
+              <button type="button" class="modal__x" @click="editStation = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="saveStation">
+              <label class="field">
+                <span class="field__label">Nombre</span>
+                <input v-model="editStation.name" class="input" type="text" required />
+              </label>
+              <label class="field">
+                <span class="field__label">Sede</span>
+                <select
+                  v-model="editStation.branchId"
+                  class="input"
+                  required
+                  @change="editStation && (editStation.defaultSectorId = null)"
+                >
+                  <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">Tipo</span>
+                <select v-model="editStation.type" class="input" required>
+                  <option v-for="t in STATION_TYPES" :key="t.value" :value="t.value">
+                    {{ t.label }}
+                  </option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">Sector por defecto</span>
+                <select v-model="editStation.defaultSectorId" class="input">
+                  <option :value="null">Sin sector</option>
+                  <option v-for="sec in sectorsOf(editStation.branchId)" :key="sec.id" :value="sec.id">
+                    {{ sec.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('station.radius') }">
+                <span class="field__label">Radio de la geocerca (m)</span>
+                <input
+                  v-model.number="editStation.radiusM"
+                  class="input"
+                  type="number"
+                  min="20"
+                  max="5000"
+                />
+              </label>
+              <div class="field field--coords">
+                <span class="field__label">Ubicación (geocerca)</span>
+                <div class="coords">
+                  <input
+                    v-model.number="editStation.latitude"
+                    class="input"
+                    type="number"
+                    step="0.000001"
+                    placeholder="Latitud"
+                  />
+                  <input
+                    v-model.number="editStation.longitude"
+                    class="input"
+                    type="number"
+                    step="0.000001"
+                    placeholder="Longitud"
+                  />
+                  <UiButton
+                    type="button"
+                    size="xs"
+                    icon="pin"
+                    :loading="locating === `station-${editStation.id}`"
+                    @click="captureLocation(editStation, `station-${editStation.id}`)"
+                  >
+                    Ubicar
+                  </UiButton>
+                </div>
+              </div>
+              <label class="field">
+                <span class="field__label">Desde</span>
+                <input v-model="editStation.receiveStart" class="input" type="time" />
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('station.receiveEnd') }">
+                <span class="field__label">Hasta</span>
+                <input v-model="editStation.receiveEnd" class="input" type="time" />
+              </label>
+              <label class="field field--check">
+                <input v-model="editStation.isActive" type="checkbox" />
+                <span>Activo</span>
+              </label>
+              <div class="field field--action">
+                <UiButton type="submit" variant="primary" icon="save" :loading="busy">
+                  Guardar cambios
+                </UiButton>
+                <UiButton type="button" variant="ghost" :disabled="busy" @click="editStation = null">
+                  Cancelar
+                </UiButton>
+              </div>
+            </form>
+          </div>
+        </div>
       </div>
     </template>
 
     <!-- ----------------------------- Parqueaderos --------------------------- -->
     <template v-else-if="tab === 'parking'">
-      <div id="panel-parking" class="panels" role="tabpanel" aria-labelledby="tab-parking">
+      <div id="panel-parking" class="panels">
         <Card
           :level="2"
           flush
           icon="parking"
           title="Parqueaderos"
-          hint="Cada parqueadero tiene una geocerca (ubicación y radio) para el seguimiento GPS del valet."
+          :hint="`${filteredLots.length} de ${lots.length} · cada parqueadero tiene una geocerca para el seguimiento GPS.`"
         >
+          <template #actions>
+            <input
+              v-model="lotQuery"
+              class="input input--search"
+              type="search"
+              placeholder="Buscar parqueadero…"
+              aria-label="Buscar parqueaderos"
+            />
+            <UiButton size="sm" variant="primary" icon="plus" :disabled="busy" @click="newModal = 'parking'">
+              Nuevo parqueadero
+            </UiButton>
+          </template>
           <div v-if="lots.length > 0" class="table-wrap table-inset">
             <table class="stations-table">
               <thead>
@@ -1575,53 +1958,20 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="l in lots" :key="l.id">
+                <tr v-if="filteredLots.length === 0">
+                  <td colspan="8" class="empty-row">Sin parqueaderos que coincidan con la búsqueda.</td>
+                </tr>
+                <tr v-for="l in filteredLots" :key="l.id">
                   <td>
                     <span class="cell-strong">{{ l.name }}</span>
                     <span class="cell-sub mono">{{ l.code }}</span>
                   </td>
                   <td>{{ branchName(l.branchId) }}</td>
-                  <td>
-                    <input
-                      v-model="l.address"
-                      class="input"
-                      type="text"
-                      :aria-label="`Dirección de ${l.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="l.latitude"
-                      class="input"
-                      type="number"
-                      step="0.000001"
-                      :aria-label="`Latitud de ${l.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model.number="l.longitude"
-                      class="input"
-                      type="number"
-                      step="0.000001"
-                      :aria-label="`Longitud de ${l.name}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('lot', l.id, 'radius') }">
-                    <input
-                      v-model.number="l.radiusM"
-                      class="input"
-                      type="number"
-                      min="20"
-                      max="5000"
-                      :aria-label="`Radio de ${l.name}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="l.isActive" type="checkbox" :aria-label="`Activar ${l.name}`" />
-                    </div>
-                  </td>
+                  <td>{{ l.address || '—' }}</td>
+                  <td class="mono">{{ coord(l.latitude) ?? '—' }}</td>
+                  <td class="mono">{{ coord(l.longitude) ?? '—' }}</td>
+                  <td class="num mono">{{ l.radiusM }} m</td>
+                  <td>{{ l.isActive ? 'Activo' : 'Inactivo' }}</td>
                   <td class="act">
                     <UiButton
                       size="xs"
@@ -1631,17 +1981,15 @@ onMounted(async () => {
                     >
                       Ubicar
                     </UiButton>
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveLot(l)">
-                      Guardar
-                    </UiButton>
                     <UiButton
                       size="xs"
-                      variant="danger"
-                      icon="trash"
+                      variant="outline"
+                      icon="settings"
                       :disabled="busy"
-                      @click="removeLot(l)"
+                      :aria-label="`Editar el parqueadero ${l.name}`"
+                      @click="openLot(l)"
                     >
-                      Eliminar
+                      Editar
                     </UiButton>
                   </td>
                 </tr>
@@ -1664,16 +2012,22 @@ onMounted(async () => {
               title="Sin parqueaderos."
               hint="Crea un parqueadero con su ubicación para activar el seguimiento."
             >
-              <a class="jump" href="#nuevo-parqueadero">
+              <button class="jump" type="button" @click="newModal = 'parking'">
                 <Icon name="plus" :size="14" />
                 Crear el primero
-              </a>
+              </button>
             </EmptyState>
           </div>
         </Card>
 
-        <Card id="nuevo-parqueadero" :level="2" icon="plus" title="Nuevo parqueadero">
-          <form novalidate class="form form-grid" @submit.prevent="addLot">
+        <div v-if="newModal === 'parking'" class="modal" @click.self="newModal = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Nuevo parqueadero</h3>
+              <p class="modal__sub">Ubicación y radio de la geocerca para el seguimiento GPS.</p>
+              <button type="button" class="modal__x" @click="newModal = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="submitNew(addLot)">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lotCode') }">
               <span class="field__label">Código</span>
               <input v-model="lotForm.code" class="input" type="text" required />
@@ -1728,9 +2082,86 @@ onMounted(async () => {
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
                 Crear parqueadero
               </UiButton>
+              <UiButton type="button" variant="ghost" :disabled="busy" @click="newModal = null">
+                Cancelar
+              </UiButton>
             </div>
-          </form>
-        </Card>
+            </form>
+          </div>
+        </div>
+
+        <div v-if="editLot" class="modal" @click.self="editLot = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Editar parqueadero</h3>
+              <p class="modal__sub">{{ editLot.code }} · {{ branchName(editLot.branchId) }}</p>
+              <button type="button" class="modal__x" @click="editLot = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="saveLot">
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lot.name') }">
+                <span class="field__label">Nombre</span>
+                <input v-model="editLot.name" class="input" type="text" required />
+              </label>
+              <label class="field">
+                <span class="field__label">Dirección</span>
+                <input v-model="editLot.address" class="input" type="text" />
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('lot.radius') }">
+                <span class="field__label">Radio de la geocerca (m)</span>
+                <input v-model.number="editLot.radiusM" class="input" type="number" min="20" max="5000" />
+              </label>
+              <div class="field field--coords">
+                <span class="field__label">Ubicación (geocerca)</span>
+                <div class="coords">
+                  <input
+                    v-model.number="editLot.latitude"
+                    class="input"
+                    type="number"
+                    step="0.000001"
+                    placeholder="Latitud"
+                  />
+                  <input
+                    v-model.number="editLot.longitude"
+                    class="input"
+                    type="number"
+                    step="0.000001"
+                    placeholder="Longitud"
+                  />
+                  <UiButton
+                    type="button"
+                    size="xs"
+                    icon="pin"
+                    :loading="locating === `lot-${editLot.id}`"
+                    @click="captureLocation(editLot, `lot-${editLot.id}`)"
+                  >
+                    Ubicar
+                  </UiButton>
+                </div>
+              </div>
+              <label class="field field--check">
+                <input v-model="editLot.isActive" type="checkbox" />
+                <span>Activo</span>
+              </label>
+              <div class="field field--action">
+                <UiButton type="submit" variant="primary" icon="save" :loading="busy">
+                  Guardar cambios
+                </UiButton>
+                <UiButton type="button" variant="ghost" :disabled="busy" @click="editLot = null">
+                  Cancelar
+                </UiButton>
+                <UiButton
+                  type="button"
+                  variant="danger"
+                  icon="trash"
+                  :disabled="busy"
+                  @click="removeLot(editLot!)"
+                >
+                  Eliminar
+                </UiButton>
+              </div>
+            </form>
+          </div>
+        </div>
 
         <Card
           :level="2"
@@ -1785,14 +2216,23 @@ onMounted(async () => {
 
     <!-- -------------------------------- Turnos ------------------------------ -->
     <template v-else-if="tab === 'shifts'">
-      <div id="panel-shifts" class="panels" role="tabpanel" aria-labelledby="tab-shifts">
+      <div id="panel-shifts" class="panels">
         <Card
           :level="2"
           flush
           icon="clock"
           title="Turnos operativos"
-          hint="Fuera de turno, quien cierre la operación se encarga de las solicitudes de retiro pendientes."
+          :hint="`${filteredShifts.length} de ${shifts.length} · fuera de turno, quien cierre la operación atiende los retiros pendientes.`"
         >
+          <template #actions>
+            <input
+              v-model="shiftQuery"
+              class="input input--search"
+              type="search"
+              placeholder="Buscar turno…"
+              aria-label="Buscar turnos"
+            />
+          </template>
           <div class="banner-zone">
             <p v-if="currentShift" class="banner banner--info alert" role="status">
               <Icon name="info" :size="15" />
@@ -1820,35 +2260,25 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="s in shifts" :key="s.id">
+                <tr v-if="filteredShifts.length === 0">
+                  <td colspan="6" class="empty-row">Sin turnos que coincidan con la búsqueda.</td>
+                </tr>
+                <tr v-for="s in filteredShifts" :key="s.id">
                   <td class="mono">{{ s.code }}</td>
-                  <td :class="{ 'field--invalid': rowInvalid('shift', s.id, 'name') }">
-                    <input v-model="s.name" class="input" type="text" :aria-label="`Nombre de ${s.code}`" />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('shift', s.id, 'startTime') }">
-                    <input
-                      v-model="s.startTime"
-                      class="input input--time"
-                      type="time"
-                      :aria-label="`Hora de inicio de ${s.code}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('shift', s.id, 'endTime') }">
-                    <input
-                      v-model="s.endTime"
-                      class="input input--time"
-                      type="time"
-                      :aria-label="`Hora de cierre de ${s.code}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="s.isActive" type="checkbox" :aria-label="`Activar ${s.code}`" />
-                    </div>
-                  </td>
+                  <td><span class="cell-strong">{{ s.name }}</span></td>
+                  <td class="mono">{{ s.startTime }}</td>
+                  <td class="mono">{{ s.endTime }}</td>
+                  <td>{{ s.isActive ? 'Activo' : 'Inactivo' }}</td>
                   <td class="act">
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveShift(s)">
-                      Guardar
+                    <UiButton
+                      size="xs"
+                      variant="outline"
+                      icon="settings"
+                      :disabled="busy"
+                      :aria-label="`Editar el turno ${s.code}`"
+                      @click="openShift(s)"
+                    >
+                      Editar
                     </UiButton>
                   </td>
                 </tr>
@@ -1866,19 +2296,67 @@ onMounted(async () => {
 
           <EmptyState v-else compact icon="clock" tone="warn" title="Sin turnos configurados." />
         </Card>
+
+        <div v-if="editShift" class="modal" @click.self="editShift = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Editar turno</h3>
+              <p class="modal__sub">{{ editShift.code }}</p>
+              <button type="button" class="modal__x" @click="editShift = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="saveShift">
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('shift.name') }">
+                <span class="field__label">Nombre</span>
+                <input v-model="editShift.name" class="input" type="text" required />
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('shift.startTime') }">
+                <span class="field__label">Desde</span>
+                <input v-model="editShift.startTime" class="input" type="time" required />
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('shift.endTime') }">
+                <span class="field__label">Hasta</span>
+                <input v-model="editShift.endTime" class="input" type="time" required />
+              </label>
+              <label class="field field--check">
+                <input v-model="editShift.isActive" type="checkbox" />
+                <span>Activo</span>
+              </label>
+              <div class="field field--action">
+                <UiButton type="submit" variant="primary" icon="save" :loading="busy">
+                  Guardar cambios
+                </UiButton>
+                <UiButton type="button" variant="ghost" :disabled="busy" @click="editShift = null">
+                  Cancelar
+                </UiButton>
+              </div>
+            </form>
+          </div>
+        </div>
       </div>
     </template>
 
     <!-- --------------------------------- Sedes ------------------------------ -->
     <template v-else-if="tab === 'sedes'">
-      <div id="panel-sedes" class="panels" role="tabpanel" aria-labelledby="tab-sedes">
+      <div id="panel-sedes" class="panels">
         <Card
           :level="2"
           flush
           icon="building"
           title="Sedes"
-          hint="Cada sede agrupa sus parqueaderos, estaciones y cuentas."
+          :hint="`${filteredSedes.length} de ${sedes.length} · cada sede agrupa sus parqueaderos, estaciones y cuentas.`"
         >
+          <template #actions>
+            <input
+              v-model="sedeQuery"
+              class="input input--search"
+              type="search"
+              placeholder="Buscar sede…"
+              aria-label="Buscar sedes"
+            />
+            <UiButton size="sm" variant="primary" icon="plus" :disabled="busy" @click="newModal = 'branch'">
+              Nueva sede
+            </UiButton>
+          </template>
           <div v-if="sedes.length > 0" class="table-wrap table-inset">
             <table class="stations-table">
               <thead>
@@ -1893,61 +2371,29 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="b in sedes" :key="b.id">
+                <tr v-if="filteredSedes.length === 0">
+                  <td colspan="7" class="empty-row">Sin sedes que coincidan con la búsqueda.</td>
+                </tr>
+                <tr v-for="b in filteredSedes" :key="b.id">
                   <td>
                     <span class="cell-strong">{{ b.name }}</span>
                     <span class="cell-sub mono">{{ b.code }}</span>
                   </td>
-                  <td>
-                    <input
-                      v-model="b.city"
-                      class="input"
-                      type="text"
-                      :aria-label="`Ciudad de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model="b.address"
-                      class="input"
-                      type="text"
-                      :aria-label="`Dirección de ${b.name}`"
-                    />
-                  </td>
-                  <td :class="{ 'field--invalid': rowInvalid('branch', b.id, 'capacity') }">
-                    <input
-                      v-model.number="b.totalCapacity"
-                      class="input"
-                      type="number"
-                      min="0"
-                      :aria-label="`Capacidad de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      v-model="b.timezone"
-                      class="input"
-                      type="text"
-                      :aria-label="`Zona horaria de ${b.name}`"
-                    />
-                  </td>
-                  <td>
-                    <div class="check">
-                      <input v-model="b.isActive" type="checkbox" :aria-label="`Activar ${b.name}`" />
-                    </div>
-                  </td>
+                  <td>{{ b.city || '—' }}</td>
+                  <td>{{ b.address || '—' }}</td>
+                  <td class="num mono">{{ b.totalCapacity }}</td>
+                  <td class="mono">{{ b.timezone }}</td>
+                  <td>{{ b.isActive ? 'Activa' : 'Inactiva' }}</td>
                   <td class="act">
-                    <UiButton size="xs" icon="save" :disabled="busy" @click="saveBranch(b)">
-                      Guardar
-                    </UiButton>
                     <UiButton
                       size="xs"
-                      variant="danger"
-                      icon="trash"
+                      variant="outline"
+                      icon="settings"
                       :disabled="busy"
-                      @click="removeBranch(b)"
+                      :aria-label="`Editar la sede ${b.name}`"
+                      @click="openBranch(b)"
                     >
-                      Eliminar
+                      Editar
                     </UiButton>
                   </td>
                 </tr>
@@ -1970,16 +2416,22 @@ onMounted(async () => {
               title="Sin sedes."
               hint="Crea la primera sede para empezar a organizar tus lugares."
             >
-              <a class="jump" href="#nueva-sede">
+              <button class="jump" type="button" @click="newModal = 'branch'">
                 <Icon name="plus" :size="14" />
                 Crear la primera
-              </a>
+              </button>
             </EmptyState>
           </div>
         </Card>
 
-        <Card id="nueva-sede" :level="2" icon="plus" title="Nueva sede">
-          <form novalidate class="form form-grid" @submit.prevent="addBranch">
+        <div v-if="newModal === 'branch'" class="modal" @click.self="newModal = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Nueva sede</h3>
+              <p class="modal__sub">Agrupa sus parqueaderos, estaciones y cuentas.</p>
+              <button type="button" class="modal__x" @click="newModal = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="submitNew(addBranch)">
             <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branchCode') }">
               <span class="field__label">Código</span>
               <input v-model="sedesForm.code" class="input" type="text" placeholder="33" required />
@@ -2017,11 +2469,70 @@ onMounted(async () => {
               <UiButton type="submit" variant="primary" icon="plus" :loading="busy">
                 Crear sede
               </UiButton>
+              <UiButton type="button" variant="ghost" :disabled="busy" @click="newModal = null">
+                Cancelar
+              </UiButton>
             </div>
-          </form>
-        </Card>
+            </form>
+          </div>
+        </div>
+
+        <div v-if="editBranch" class="modal" @click.self="editBranch = null">
+          <div class="modal__box">
+            <header class="modal__head">
+              <h3>Editar sede</h3>
+              <p class="modal__sub">{{ editBranch.code }}</p>
+              <button type="button" class="modal__x" @click="editBranch = null">×</button>
+            </header>
+            <form novalidate class="form form-grid" @submit.prevent="saveBranch">
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branch.name') }">
+                <span class="field__label">Nombre</span>
+                <input v-model="editBranch.name" class="input" type="text" required />
+              </label>
+              <label class="field">
+                <span class="field__label">Ciudad</span>
+                <input v-model="editBranch.city" class="input" type="text" />
+              </label>
+              <label class="field">
+                <span class="field__label">Dirección</span>
+                <input v-model="editBranch.address" class="input" type="text" />
+              </label>
+              <label class="field" :class="{ 'field--invalid': invalidKeys.includes('branch.capacity') }">
+                <span class="field__label">Capacidad (vehículos)</span>
+                <input v-model.number="editBranch.totalCapacity" class="input" type="number" min="0" />
+              </label>
+              <label class="field">
+                <span class="field__label">Zona horaria</span>
+                <input v-model="editBranch.timezone" class="input" type="text" />
+              </label>
+              <label class="field field--check">
+                <input v-model="editBranch.isActive" type="checkbox" />
+                <span>Activa</span>
+              </label>
+              <div class="field field--action">
+                <UiButton type="submit" variant="primary" icon="save" :loading="busy">
+                  Guardar cambios
+                </UiButton>
+                <UiButton type="button" variant="ghost" :disabled="busy" @click="editBranch = null">
+                  Cancelar
+                </UiButton>
+                <UiButton
+                  type="button"
+                  variant="danger"
+                  icon="trash"
+                  :disabled="busy"
+                  @click="removeBranch(editBranch!)"
+                >
+                  Eliminar
+                </UiButton>
+              </div>
+            </form>
+          </div>
+        </div>
       </div>
     </template>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -2046,68 +2557,143 @@ onMounted(async () => {
   gap: 0.7rem;
 }
 
-/* --------------------------------- Pestanas -------------------------------- */
+/* ------------------------ Navegacion vertical del admin -------------------- */
 
-.tabs {
+.admin {
+  display: grid;
+  grid-template-columns: 15.5rem minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  min-width: 0;
+}
+
+.admin__rail {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 0.3rem;
-  padding: 0.3rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.5rem;
   background: var(--surface-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  border-radius: var(--radius-lg);
 }
 
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-
-:root[data-theme='dark'] .tabs {
+:root[data-theme='dark'] .admin__rail {
   border-color: var(--border);
 }
 
-.tabs__btn {
-  flex: none;
-  display: inline-flex;
+.admin__section {
+  margin: 0.75rem 0 0.2rem;
+  padding-left: 0.7rem;
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.admin__section:first-child {
+  margin-top: 0.15rem;
+}
+
+.admin__link {
+  display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.65rem;
   min-height: var(--tap);
-  padding: 0 1.05rem;
+  padding: 0.5rem 0.8rem;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   color: var(--text-2);
   font-family: inherit;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
   font-weight: 600;
-  white-space: nowrap;
+  text-align: left;
   cursor: pointer;
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
 }
 
-.tabs__btn:hover {
+.admin__link:hover {
   background: var(--surface-3);
   color: var(--text);
 }
 
-.tabs__btn:focus-visible {
+.admin__link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-/* Activo = relleno en acento: no basta un cambio de tono. */
-.tabs__btn--on,
-.tabs__btn--on:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+.admin__link--on,
+.admin__link--on:hover {
+  background: var(--ink);
+  color: var(--on-ink);
   font-weight: 700;
+}
+
+.admin__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.admin__head {
+  min-width: 0;
+}
+
+.admin__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.admin__hint {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/*
+ * En pantallas angostas el rail pasa a una fila con scroll horizontal: misma
+ * navegacion, sin ocupar media pantalla. Los titulos de grupo se ocultan para
+ * no romper el flujo de chips.
+ */
+@media (max-width: 900px) {
+  .admin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin__rail {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin__rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin__section {
+    display: none;
+  }
+
+  .admin__link {
+    flex: none;
+    border-radius: var(--radius-pill);
+  }
 }
 
 /* --------------------------------- Banners --------------------------------- */
@@ -2130,7 +2716,9 @@ onMounted(async () => {
 
 .field--action {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
+  gap: 0.5rem;
 }
 
 .input--time {
@@ -2139,6 +2727,13 @@ onMounted(async () => {
 
 .input--num {
   width: 7rem;
+}
+
+/* Buscador de la cabecera de cada lista: compacto, pero con un minimo util. */
+.input--search {
+  width: 12rem;
+  max-width: 100%;
+  min-height: var(--tap);
 }
 
 .assign {
@@ -2152,7 +2747,7 @@ onMounted(async () => {
   min-height: 3.2rem;
 }
 
-/* Enlace de receso al formulario asociado desde el estado vacio. */
+/* Boton de receso al alta asociada, desde el estado vacio. */
 .jump {
   display: inline-flex;
   align-items: center;
@@ -2163,8 +2758,10 @@ onMounted(async () => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-text);
+  font-family: inherit;
   font-size: 0.78rem;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .jump:hover {
@@ -2218,6 +2815,15 @@ onMounted(async () => {
   padding: 0.95rem 1.05rem 1.05rem;
 }
 
+/* Fila unica de "sin resultados" cuando un filtro deja la tabla vacia. */
+.empty-row {
+  padding: 1.1rem 1.05rem !important;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+  background: transparent !important;
+}
+
 .cell-strong {
   display: block;
   color: var(--text);
@@ -2255,6 +2861,22 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+/* Casilla simple dentro de un formulario de modal (p. ej. "Activo"). */
+.field--check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+
+.field--check input {
+  accent-color: var(--accent);
+  width: 1.15rem;
+  height: 1.15rem;
+  cursor: pointer;
 }
 
 .rolecheck {
