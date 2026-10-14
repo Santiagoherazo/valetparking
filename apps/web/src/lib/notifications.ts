@@ -110,9 +110,17 @@ function platform(): string {
 
 type PushPlugin = typeof import('@capacitor/push-notifications')['PushNotifications'];
 
-async function nativePlugin(): Promise<PushPlugin> {
+/**
+ * Capacitor expone cada plugin como un Proxy que responde a CUALQUIER
+ * propiedad, incluida `then`. Devolver ese Proxy desde una funcion `async`
+ * hace que el motor de promesas lo trate como "thenable" e intente invocar el
+ * metodo nativo `then` (que no existe): "PushNotifications.then() is not
+ * implemented on android". Envolviendolo en un objeto plano evitamos ese
+ * chequeo.
+ */
+async function nativePlugin(): Promise<{ plugin: PushPlugin }> {
   const mod = await import('@capacitor/push-notifications');
-  return mod.PushNotifications;
+  return { plugin: mod.PushNotifications };
 }
 
 let listenersPromise: Promise<void> | null = null;
@@ -156,7 +164,7 @@ async function ensureListeners(userId: string): Promise<void> {
   listenerUserId = userId;
   if (!listenersPromise) {
     listenersPromise = (async () => {
-      const push = await nativePlugin();
+      const { plugin: push } = await nativePlugin();
       await push.addListener('registration', (token) => {
         storePushToken(token.value);
         if (listenerUserId) {
@@ -214,7 +222,7 @@ function mapNativePermission(receive: string): PushPermission {
 
 async function nativePermission(): Promise<PushPermission> {
   try {
-    const push = await nativePlugin();
+    const { plugin: push } = await nativePlugin();
     const status = await push.checkPermissions();
     return mapNativePermission(status.receive);
   } catch {
@@ -230,7 +238,7 @@ async function nativePermission(): Promise<PushPermission> {
 export async function requestNativeNotificationPermission(): Promise<PushPermission> {
   if (!isNative()) return 'unsupported';
   try {
-    const push = await nativePlugin();
+    const { plugin: push } = await nativePlugin();
     let status = await push.checkPermissions();
     if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') {
       status = await push.requestPermissions();
@@ -291,7 +299,7 @@ async function enableNative(userId: string): Promise<string | null> {
   const permission = await requestNativeNotificationPermission();
   if (permission !== 'granted') return null;
 
-  const push = await nativePlugin();
+  const { plugin: push } = await nativePlugin();
   await ensureListeners(userId);
   await ensureNativeChannel(push);
 
@@ -315,7 +323,7 @@ async function releaseNative(): Promise<string | null> {
   settle(null);
   listenerUserId = null;
   try {
-    const push = await nativePlugin();
+    const { plugin: push } = await nativePlugin();
     await push.unregister();
     await push.removeAllListeners();
   } catch {
