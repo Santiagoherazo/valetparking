@@ -198,3 +198,19 @@ el BANCO ve la ruta actualizarse sola cuando el valet sale del parqueadero
 `dataset_load()` con el bloque `tracking` (ultimos 1000 eventos),
 `dataset_change_marker()` con la tabla y publica `tracking_events` en Realtime.
 
+
+`20260101006300` agrega los **modulos de la aplicacion** y la **bitacora de
+auditoria**. Crea el catalogo `modules` (key estable, label, icono, orden,
+`is_active`, `is_system`) con su visibilidad por rol en `module_roles`
+(fk a `roles.code`): un modulo se ve si `is_active` y el rol activo esta
+mapeado; el rol `DEVELOPER` siempre ve todo (helper `has_module(key)`). Se
+seedearon 20 modulos (areas del panel admin y de operacion) con visibilidad por
+defecto ADMIN+DEVELOPER, salvo `audit` y `modules` que son solo DEVELOPER. Crea
+`audit_log` (actor, rol, sede, tipo, fuente, modulo, accion, entidad, resultado
+`success`/`error`, mensaje, detalle jsonb, duracion) con RLS de solo lectura para
+quien tenga `audit.view`. Agrega los permisos `modules.manage` y `audit.view`
+(otorgados a DEVELOPER) y las RPC `set_module_active`, `set_module_role`,
+`log_audit_event` (actor derivado de `auth.uid()`) y `list_audit_log`
+(filtrable). Recrea `dataset_load()` con el bloque `modules` (con sus roles),
+`dataset_change_marker()` con `modules`/`module_roles` y publica ambas tablas en
+Realtime.

@@ -24,6 +24,7 @@ import StatTile from '@/components/ui/StatTile.vue';
 import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { ADMIN_TAB_MODULES, isModuleVisible } from '@/lib/modules';
 import { required, rule } from '@/lib/validation';
 import {
   adminUsers,
@@ -169,9 +170,33 @@ const ADMIN_NAV: AdminNavGroup[] = [
   },
 ];
 
+/** Navegacion filtrada por visibilidad de modulos (el DEVELOPER ve todo). */
+const visibleAdminNav = computed<AdminNavGroup[]>(() =>
+  ADMIN_NAV.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      const key = ADMIN_TAB_MODULES[item.id];
+      return !key || isModuleVisible(key);
+    }),
+  })).filter((group) => group.items.length > 0),
+);
+
 /** Descripcion corta de la seccion activa (para el encabezado del panel). */
 const activeSection = computed(
-  () => ADMIN_NAV.flatMap((g) => g.items).find((i) => i.id === tab.value) ?? null,
+  () => visibleAdminNav.value.flatMap((g) => g.items).find((i) => i.id === tab.value) ?? null,
+);
+
+// Si el modulo de la seccion activa no es visible, saltar a la primera visible.
+watch(
+  visibleAdminNav,
+  (groups) => {
+    const ids = groups.flatMap((g) => g.items.map((i) => i.id));
+    const first = ids[0];
+    if (first && !ids.includes(tab.value)) {
+      tab.value = first;
+    }
+  },
+  { immediate: true },
 );
 
 /**
@@ -1227,7 +1252,7 @@ watch(tab, (value) => {
 
     <div class="admin">
       <nav class="admin__rail" aria-label="Secciones de administración">
-        <template v-for="group in ADMIN_NAV" :key="group.section">
+        <template v-for="group in visibleAdminNav" :key="group.section">
           <p class="admin__section">{{ group.section }}</p>
           <button
             v-for="item in group.items"

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { STAFF_ROLES, useAuthStore } from '@/stores/auth';
+import { canAccessPath } from '@/lib/modules';
 
 /**
  * Rutas de la app.
@@ -83,6 +84,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'Administración', adminOnly: true },
   },
   {
+    path: '/desarrollo',
+    name: 'developer',
+    component: () => import('@/views/DeveloperView.vue'),
+    meta: { title: 'Desarrollo', developerOnly: true },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
@@ -140,5 +147,13 @@ router.beforeEach(async (to) => {
   if (to.meta.adminOnly && !['ADMIN', 'DEVELOPER'].includes(auth.role ?? '')) {
     return { path: '/' };
   }
+  if (to.meta.developerOnly && auth.role !== 'DEVELOPER') {
+    return { path: '/' };
+  }
+
+  if (!canAccessPath(to.path)) {
+    return { path: '/' };
+  }
+
   return true;
 });

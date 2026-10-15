@@ -74,6 +74,10 @@ export const {
   registerPushToken,
   removePushToken,
   sendWhatsAppMessage,
+  setModuleActive,
+  setModuleRole,
+  logAuditEvent,
+  listAuditLog,
 } = container.operations;
 
 export type {
@@ -125,4 +129,10 @@ export type {
   SendWhatsAppInput,
   SendWhatsAppResult,
   WhatsAppPushNotice,
+  AuditKind,
+  AuditStatus,
+  AuditSource,
+  AuditEventInput,
+  AuditLogRecord,
+  AuditLogFilters,
 } from '@/data/operations';

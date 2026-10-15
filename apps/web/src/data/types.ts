@@ -289,6 +289,19 @@ export interface DemoShift {
   isActive: boolean;
 }
 
+export interface DemoModule {
+  id: string;
+  key: string;
+  label: string;
+  description: string | null;
+  icon: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  isSystem: boolean;
+  /** Codigos de rol que ven el modulo. */
+  roles: string[];
+}
+
 export interface DemoDataset {
   roles: DemoRole[];
   branches: DemoBranch[];
@@ -309,6 +322,7 @@ export interface DemoDataset {
   ratings: Rating[];
   shifts: DemoShift[];
   tracking: DemoTrackingEvent[];
+  modules: DemoModule[];
 }
 
 export const ACTIVE_OPERATION_STATUSES: readonly ParkingOperationStatus[] = [

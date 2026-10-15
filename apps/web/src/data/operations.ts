@@ -2360,3 +2360,149 @@ export async function sendWhatsAppMessage(input: SendWhatsAppInput): Promise<Sen
   if (result?.error) throw new Error(result.error);
   return result ?? { ok: true };
 }
+
+/* ------------------------------- Modulos ---------------------------------- */
+
+/**
+ * Activa o desactiva un modulo para toda la plataforma (salvo DEVELOPER).
+ * Requiere el permiso `modules.manage`.
+ */
+export async function setModuleActive(moduleKey: string, active: boolean): Promise<void> {
+  const { error } = await requireSupabase().rpc('set_module_active', {
+    p_key: moduleKey,
+    p_active: active,
+  });
+  if (error) throw new Error(describeError(error));
+}
+
+/**
+ * Muestra u oculta un modulo para un rol. Requiere `modules.manage`.
+ */
+export async function setModuleRole(
+  moduleKey: string,
+  roleCode: string,
+  enabled: boolean,
+): Promise<void> {
+  const { error } = await requireSupabase().rpc('set_module_role', {
+    p_key: moduleKey,
+    p_role: roleCode,
+    p_enabled: enabled,
+  });
+  if (error) throw new Error(describeError(error));
+}
+
+/* ------------------------------- Auditoria -------------------------------- */
+
+export type AuditKind = 'user_action' | 'process' | 'system';
+export type AuditStatus = 'success' | 'error';
+export type AuditSource = 'web' | 'rpc' | 'edge' | 'cron' | 'db';
+
+export interface AuditEventInput {
+  action: string;
+  kind?: AuditKind;
+  module?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  status?: AuditStatus;
+  message?: string | null;
+  detail?: Record<string, unknown> | null;
+  durationMs?: number | null;
+  source?: AuditSource;
+  requestId?: string | null;
+}
+
+/**
+ * Registra un evento de auditoria a nombre del usuario de la sesion.
+ *
+ * Es best-effort: si falla (p.ej. sin red) no lanza, para no romper la accion
+ * del usuario que se estaba registrando.
+ */
+export async function logAuditEvent(input: AuditEventInput): Promise<void> {
+  try {
+    const { error } = await requireSupabase().rpc('log_audit_event', {
+      p_action: input.action,
+      p_kind: input.kind ?? 'user_action',
+      p_module: input.module ?? null,
+      p_entity_type: input.entityType ?? null,
+      p_entity_id: input.entityId ?? null,
+      p_status: input.status ?? 'success',
+      p_message: input.message ?? null,
+      p_detail: input.detail ?? null,
+      p_duration_ms: input.durationMs ?? null,
+      p_source: input.source ?? 'web',
+      p_request_id: input.requestId ?? null,
+    });
+    if (error) throw new Error(describeError(error));
+  } catch {
+    /* la auditoria nunca debe romper el flujo del usuario */
+  }
+}
+
+export interface AuditLogRecord {
+  id: string;
+  createdAt: string;
+  actorId: string | null;
+  actorRole: string | null;
+  branchId: string | null;
+  kind: string;
+  source: string | null;
+  module: string | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  status: AuditStatus;
+  message: string | null;
+  detail: Record<string, unknown> | null;
+  durationMs: number | null;
+  requestId: string | null;
+  actor: { name: string; lastName: string } | null;
+  branch: { name: string } | null;
+}
+
+export interface AuditLogFilters {
+  limit?: number;
+  before?: string | null;
+  actorId?: string | null;
+  kind?: AuditKind | null;
+  status?: AuditStatus | null;
+  module?: string | null;
+  search?: string | null;
+}
+
+/** Bitacora filtrable. Requiere el permiso `audit.view`. */
+export async function listAuditLog(filters: AuditLogFilters = {}): Promise<AuditLogRecord[]> {
+  const { data, error } = await requireSupabase().rpc('list_audit_log', {
+    p_limit: filters.limit ?? 100,
+    p_before: filters.before ?? null,
+    p_actor: filters.actorId ?? null,
+    p_kind: filters.kind ?? null,
+    p_status: filters.status ?? null,
+    p_module: filters.module ?? null,
+    p_search: filters.search ?? null,
+  });
+  if (error) throw new Error(describeError(error));
+  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+    const actor = row.actor as { name?: string; last_name?: string } | null;
+    const branch = row.branch as { name?: string } | null;
+    return {
+      id: row.id as string,
+      createdAt: row.created_at as string,
+      actorId: (row.actor_id as string | null) ?? null,
+      actorRole: (row.actor_role as string | null) ?? null,
+      branchId: (row.branch_id as string | null) ?? null,
+      kind: (row.kind as string) ?? 'user_action',
+      source: (row.source as string | null) ?? null,
+      module: (row.module as string | null) ?? null,
+      action: row.action as string,
+      entityType: (row.entity_type as string | null) ?? null,
+      entityId: (row.entity_id as string | null) ?? null,
+      status: (row.status as AuditStatus) ?? 'success',
+      message: (row.message as string | null) ?? null,
+      detail: (row.detail as Record<string, unknown> | null) ?? null,
+      durationMs: row.duration_ms == null ? null : Number(row.duration_ms),
+      requestId: (row.request_id as string | null) ?? null,
+      actor: actor ? { name: actor.name ?? '', lastName: actor.last_name ?? '' } : null,
+      branch: branch ? { name: branch.name ?? '' } : null,
+    };
+  });
+}

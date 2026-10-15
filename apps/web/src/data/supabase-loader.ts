@@ -37,6 +37,7 @@ import type {
   DemoDataset,
   DemoInspection,
   DemoInspectionPhoto,
+  DemoModule,
   DemoOrder,
   DemoOrderItem,
   DemoOrderStatusEvent,
@@ -345,6 +346,18 @@ interface RawShift {
   is_active: boolean;
 }
 
+interface RawModule {
+  id: string;
+  key: string;
+  label: string;
+  description: string | null;
+  icon: string | null;
+  sort_order: number;
+  is_active: boolean;
+  is_system: boolean;
+  roles: string[];
+}
+
 /* -------------------------------- Mapeadores ------------------------------ */
 
 function mapOrderItem(row: RawOrderItem): DemoOrderItem {
@@ -380,6 +393,7 @@ interface DatasetLoadPayload {
   ratings?: RawRating[];
   shifts?: RawShift[];
   tracking?: RawTracking[];
+  modules?: RawModule[];
 }
 
 /**
@@ -431,6 +445,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
   const ratings = payload.ratings ?? [];
   const shifts = payload.shifts ?? [];
   const tracking = payload.tracking ?? [];
+  const modules = payload.modules ?? [];
 
   const mappedRoles: DemoRole[] = roles.map((r) => ({ id: r.id, code: r.code, name: r.name }));
 
@@ -683,6 +698,18 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     occurredAt: e.occurred_at,
   }));
 
+  const mappedModules: DemoModule[] = modules.map((m) => ({
+    id: m.id,
+    key: m.key,
+    label: m.label,
+    description: m.description,
+    icon: m.icon,
+    sortOrder: m.sort_order,
+    isActive: m.is_active,
+    isSystem: m.is_system,
+    roles: m.roles ?? [],
+  }));
+
   return {
     roles: mappedRoles,
     branches: mappedBranches,
@@ -703,5 +730,6 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     ratings: mappedRatings,
     shifts: mappedShifts,
     tracking: mappedTracking,
+    modules: mappedModules,
   };
 }

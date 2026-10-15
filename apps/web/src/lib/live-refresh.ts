@@ -90,6 +90,8 @@ const REALTIME_TABLES = [
   'ratings',
   'shift_schedules',
   'tracking_events',
+  'modules',
+  'module_roles',
 ] as const;
 
 export function startAutoRefresh(

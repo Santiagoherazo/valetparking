@@ -29,6 +29,7 @@ import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
 import { releasePushToken } from '@/lib/notifications';
 import { useTheme, type ThemePreference } from '@/lib/theme';
+import { isDeveloper, isModuleVisible } from '@/lib/modules';
 import { startStackTables } from '@/lib/stack-tables';
 import { time, dateLong } from '@/lib/format';
 import type { RoleCode } from '@valetparking/shared';
@@ -45,6 +46,8 @@ interface NavItem {
   icon: IconName;
   /** Destacado en la barra: son las acciones que el rol ejecuta a diario. */
   primary?: boolean;
+  /** Modulo que debe estar visible para mostrar el item. */
+  module?: string;
 }
 
 interface NavGroup {
@@ -56,39 +59,48 @@ const ADMIN_NAV: NavGroup[] = [
   {
     section: 'Inicio',
     items: [
-      { to: '/', label: 'Resumen', icon: 'dashboard' },
-      { to: '/operacion', label: 'En vivo', icon: 'activity' },
+      { to: '/', label: 'Resumen', icon: 'dashboard', module: 'dashboard' },
+      { to: '/operacion', label: 'En vivo', icon: 'activity', module: 'live' },
     ],
   },
   {
     section: 'Operar',
     items: [
-      { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check', primary: true },
-      { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse', primary: true },
-      { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', primary: true },
-      { to: '/operar/inspecciones', label: 'Inspecciones', icon: 'shield', primary: true },
-      { to: '/operar/asignaciones', label: 'Asignaciones', icon: 'user-cog', primary: true },
+      { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check', primary: true, module: 'orders' },
+      { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse', primary: true, module: 'parking' },
+      { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', primary: true, module: 'payments' },
+      { to: '/operar/inspecciones', label: 'Inspecciones', icon: 'shield', primary: true, module: 'inspections' },
+      { to: '/operar/asignaciones', label: 'Asignaciones', icon: 'user-cog', primary: true, module: 'assignments' },
     ],
   },
   {
     section: 'Administración',
     items: [
-      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users' },
-      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes' },
-      { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse' },
-      { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock' },
-      { to: '/admin?tab=cronograma', label: 'Cronograma', icon: 'calendar' },
+      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users', module: 'admin.users' },
+      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes', module: 'admin.services' },
+      { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse', module: 'admin.stations' },
+      { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock', module: 'admin.shifts' },
+      { to: '/admin?tab=cronograma', label: 'Cronograma', icon: 'calendar', module: 'admin.schedule' },
     ],
   },
   {
     section: 'Consultar',
     items: [
-      { to: '/ordenes', label: 'Historial', icon: 'clipboard' },
-      { to: '/espacios', label: 'Espacios', icon: 'parking' },
-      { to: '/kpis', label: 'KPIs', icon: 'gauge' },
+      { to: '/ordenes', label: 'Historial', icon: 'clipboard', module: 'history' },
+      { to: '/espacios', label: 'Espacios', icon: 'parking', module: 'spaces' },
+      { to: '/kpis', label: 'KPIs', icon: 'gauge', module: 'kpis' },
     ],
   },
 ];
+
+/** Panel exclusivo del DEVELOPER. */
+const DEV_NAV: NavGroup = {
+  section: 'Desarrollo',
+  items: [
+    { to: '/desarrollo?tab=modules', label: 'Módulos', icon: 'settings', module: 'modules' },
+    { to: '/desarrollo?tab=audit', label: 'Auditoría', icon: 'file', module: 'audit' },
+  ],
+};
 
 /** Navegacion minima por rol: cada uno ve solo su estacion de trabajo. */
 const ROLE_NAV: Record<string, NavGroup[]> = {
@@ -159,7 +171,15 @@ const nav = computed<NavGroup[]>(() => {
   }
   // Un rol sin espacio de trabajo (o perfil todavia sin rol) no debe ver el
   // menu administrativo: antes caia aqui y el guard bloqueaba cada clic.
-  return ROLE_NAV[auth.role ?? ''] ?? [];
+  const groups = (ROLE_NAV[auth.role ?? ''] ?? [])
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.module || isModuleVisible(item.module)),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  // El DEVELOPER suma su panel; el resto de modulos ya los ve.
+  return isDeveloper() ? [DEV_NAV, ...groups] : groups;
 });
 const firstName = computed(() => (auth.displayName.trim().split(/\s+/)[0] || 'equipo'));
 const greeting = computed(() => {

@@ -40,6 +40,7 @@ function emptyDataset(): DemoDataset {
     ratings: [],
     shifts: [],
     tracking: [],
+    modules: [],
   };
 }
 

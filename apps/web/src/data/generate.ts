@@ -994,5 +994,6 @@ export function generateDataset(seed = 20260101): DemoDataset {
     ratings,
     shifts,
     tracking: [],
+    modules: [],
   };
 }
