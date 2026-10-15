@@ -138,7 +138,7 @@ const KIND_LABEL: Record<string, string> = {
   padding: 0.12rem 0.3rem;
   border-radius: var(--radius-pill);
   background: var(--overlay);
-  color: var(--on-ink);
+  color: #fff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

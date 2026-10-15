@@ -2,7 +2,7 @@
  * Tokens de diseno v2: fuente unica de verdad, con dos temas.
  *
  * Lenguaje visual: fondo gris suave, tarjetas blancas muy redondeadas sin borde
- * duro, tarjetas "ink" (carbon) para lo importante, acciones en pildora y rojo
+ * duro, tarjetas de enfasis para lo importante, acciones en pildora y rojo
  * de marca solo en la accion principal y en el elemento activo.
  *
  * - Claro (por defecto): gris frio suave + tarjetas blancas.
@@ -14,7 +14,7 @@
  *
  * `--accent` es el rojo de marca para FONDOS (botones, estado activo).
  * `--accent-text` es su version legible para TEXTO e iconos sobre superficies.
- * `--ink*` es la tarjeta oscura de enfasis (en ambos temas es oscura).
+ * `--ink*` es la superficie de enfasis; sigue el tema (clara en claro, carbon en oscuro).
  */
 
 :root,
@@ -41,11 +41,11 @@
   --accent-line: #d91e1840;
   --on-accent: #ffffff;
 
-  /* Tarjeta de enfasis (oscura en ambos temas) */
-  --ink: #161a21;
-  --ink-2: #222833;
-  --on-ink: #f4f6fa;
-  --on-ink-muted: #9aa3b2;
+  /* Tarjeta de enfasis (clara en tema claro, carbon en tema oscuro) */
+  --ink: #e9ebf0;
+  --ink-2: #dfe2e8;
+  --on-ink: #14181f;
+  --on-ink-muted: #5d6677;
 
   /* Estados: color fuerte de texto + fondo suave + borde */
   --good: #0b7a54;
