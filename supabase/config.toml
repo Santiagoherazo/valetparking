@@ -392,6 +392,11 @@ deno_version = 2
 [functions.whatsapp-webhook]
 verify_jwt = false
 
+# `retiro-reminder` la invoca pg_cron (via pg_net) sin JWT de Supabase; se
+# autentica con la cabecera `x-cron-secret` contra public.internal_secrets.
+[functions.retiro-reminder]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

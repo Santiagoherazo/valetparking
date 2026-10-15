@@ -112,6 +112,7 @@ supabase migration list   # `20260101001500` debe aparecer como Local | Remote
 | `20260101005000` | `enable_customers_rls.sql`                                   | Aplicada (remoto)   |
 | `20260101005100` | `fix_set_user_roles_order.sql`                               | Aplicada (remoto)   |
 | `20260101005200` | `whatsapp.sql`                                               | Aplicada (remoto)   |
+| `20260101005800` | `retiro_reminder.sql`                                        | Aplicada (remoto)   |
 
 `20260101005200` monta la integración con la WhatsApp Cloud API de Meta:
 agrega el valor `WHATSAPP` al enum `order_source`, la función
@@ -145,3 +146,18 @@ salidas del valet a la geocerca de un parqueadero). Reutiliza los permisos
 (restaurantes y puntos de referencia de la ruta), para el sistema de progreso
 del valet. Los permisos siguen siendo `stations.view` / `stations.manage`.
 Aplicada con `supabase db push --db-url` (pooler `us-east-2`).
+
+`20260101005800` avisa al KEY cuando un vehiculo lleva 15 minutos con el retiro
+pedido (`parking_operations.status = 'EXIT_REQUESTED'`) sin marcarse listo. El
+aviso debe llegar con la app abierta o cerrada, en web y en nativo, asi que lo
+dispara el **servidor**: habilita `pg_cron` + `pg_net`, y programa el job
+`retiro-reminder` (cada minuto) que llama a `public.retiro_reminder_dispatch()`;
+este hace `net.http_post` a la Edge Function `retiro-reminder` (desplegada con
+`--no-verify-jwt`), que resuelve los usuarios `KEY` de la sede y delega el push
+en `push-send`. La funcion se autentica con la cabecera `x-cron-secret` contra
+`public.internal_secrets.retiro_reminder` (valor aleatorio que genera la
+migracion; la tabla solo es legible por `service_role`). La columna
+`parking_operations.exit_reminder_at` marca cuando ya se aviso para no repetir.
+Verificado en remoto: el tick del cron llamo a la funcion y esta respondio
+`{"stale":1,"notified":1}`.
+

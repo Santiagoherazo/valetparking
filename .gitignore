@@ -28,6 +28,9 @@ apps/web/android/app/google-services.json
 # Archivo de version generado por scripts/write-version.mjs
 apps/web/src/version.ts
 
+# Volcados de respaldo de la base (locales, con datos)
+backups/
+
 
 .vercel
 .env*
