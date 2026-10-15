@@ -733,6 +733,32 @@ const receivedList = computed(() =>
     .slice(0, 30),
 );
 
+/**
+ * Estado del vehiculo recibido segun su operacion de parqueo:
+ *   sin operacion -> en espera de que el valet recoja las llaves;
+ *   RECEIVED      -> llaves tomadas, va hacia el parqueadero;
+ *   PARKED        -> confirmado en el parqueadero;
+ *   EXIT_REQUESTED-> lo piden, se esta alistando;
+ *   READY_FOR_DELIVERY -> listo y en camino a la entrega.
+ */
+function receivedStatus(orderId: string): { status: string; label: string } {
+  const status = dataset.value.parkingOperations.find((p) => p.orderId === orderId)?.status;
+  switch (status) {
+    case undefined:
+      return { status: 'PENDING', label: 'En espera de recogida' };
+    case 'RECEIVED':
+      return { status: 'IN_PROGRESS', label: 'En movimiento' };
+    case 'PARKED':
+      return { status: 'PARKED', label: 'Parqueado' };
+    case 'EXIT_REQUESTED':
+      return { status: 'EXIT_REQUESTED', label: 'Alistando' };
+    case 'READY_FOR_DELIVERY':
+      return { status: 'READY_FOR_DELIVERY', label: 'En camino' };
+    default:
+      return { status: 'DELIVERED', label: 'Entregado' };
+  }
+}
+
 function plateOf(orderId: string): string {
   const order = dataset.value.orders.find((o) => o.id === orderId);
   return dataset.value.vehicles.find((v) => v.id === order?.vehicleId)?.plate ?? '—';
@@ -994,58 +1020,78 @@ function spaceLabel(spaceId: string | null): string {
   return space ? `Espacio ${space.code} · ${space.zone}` : 'En el parqueadero';
 }
 
+type TimelinePhase = 'ingreso' | 'retiro';
+
 /**
- * Paso a paso de cada vehiculo en la sede/estacion: del punto A (donde se
- * reporto) al punto B (parqueadero) y de ahi hasta la entrega al cliente. Los
- * hitos salen de la orden, la operacion de parqueo y las asignaciones, sin
- * depender del GPS.
+ * Fase de seguimiento activa de una orden (o `null` si no debe listarse):
+ * `ingreso` mientras llega (sin llaves o en camino al parqueadero), `retiro`
+ * cuando ya lo pidieron hasta la entrega. Una vez parqueado y confirmado, el
+ * vehiculo sale de la bitacora hasta que el cliente vuelva a pedirlo.
+ */
+function timelinePhase(orderId: string): TimelinePhase | null {
+  const status = dataset.value.parkingOperations.find((p) => p.orderId === orderId)?.status;
+  if (status === undefined || status === 'RECEIVED') return 'ingreso';
+  if (status === 'EXIT_REQUESTED' || status === 'READY_FOR_DELIVERY' || status === 'DELIVERED') {
+    return 'retiro';
+  }
+  return null; // PARKED (en espera), COMPLETED/CANCELLED (cerrado)
+}
+
+/**
+ * Paso a paso de cada vehiculo en seguimiento. Al ingresar se ve la llegada y
+ * el parqueo; una vez confirmado el parqueo desaparece y solo vuelve cuando el
+ * cliente pide el carro, mostrando la salida del parqueadero y la entrega.
  */
 const timeline = computed<TimelineItem[]>(() =>
   dataset.value.orders
-    .filter((o) => inScope(o))
+    .filter((o) => o.status !== 'CANCELLED' && inScope(o) && timelinePhase(o.id) !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 30)
     .map((order) => {
       const op = dataset.value.parkingOperations.find((p) => p.orderId === order.id);
       const station = stations.value.find((s) => s.id === order.stationId);
-      const raw: Omit<TimelineStep, 'done' | 'now'>[] = [
-        {
-          key: 'recibido',
-          label: 'Recibido · punto A',
-          hint: `${station?.name ?? 'Recepción'} · ${receiverName(order.receivedBy ?? null)}`,
-          at: order.createdAt,
-        },
-        {
-          key: 'llaves',
-          label: 'Llaves tomadas',
-          hint: 'El valet se lleva el vehículo',
-          at: pickupAt(order.id),
-        },
-        {
-          key: 'parqueado',
-          label: 'Parqueado · punto B',
-          hint: spaceLabel(op?.parkingSpaceId ?? null),
-          at: op?.parkedAt ?? null,
-        },
-        {
-          key: 'retiro',
-          label: 'Retiro solicitado',
-          hint: 'El cliente pidió su vehículo',
-          at: op?.exitRequestedAt ?? null,
-        },
-        {
-          key: 'listo',
-          label: 'Listo para entrega',
-          hint: 'El patio lo dejó listo',
-          at: op?.readyAt ?? null,
-        },
-        {
-          key: 'entregado',
-          label: 'Entregado',
-          hint: 'Devuelto al cliente y cobrado',
-          at: op?.exitAt ?? order.completedAt ?? null,
-        },
-      ];
+      const raw: Omit<TimelineStep, 'done' | 'now'>[] =
+        timelinePhase(order.id) === 'retiro'
+          ? [
+              {
+                key: 'retiro',
+                label: 'Retiro solicitado',
+                hint: 'El cliente pidió su vehículo',
+                at: op?.exitRequestedAt ?? null,
+              },
+              {
+                key: 'listo',
+                label: 'Listo en el parqueadero',
+                hint: spaceLabel(op?.parkingSpaceId ?? null),
+                at: op?.readyAt ?? null,
+              },
+              {
+                key: 'entrega',
+                label: 'Entregado',
+                hint: 'Llegó al punto de entrega',
+                at: op?.exitAt ?? null,
+              },
+            ]
+          : [
+              {
+                key: 'recibido',
+                label: 'Recibido · punto A',
+                hint: `${station?.name ?? 'Recepción'} · ${receiverName(order.receivedBy ?? null)}`,
+                at: order.createdAt,
+              },
+              {
+                key: 'llaves',
+                label: 'Llaves tomadas',
+                hint: 'El valet se lleva el vehículo',
+                at: op?.entryAt ?? pickupAt(order.id),
+              },
+              {
+                key: 'parqueado',
+                label: 'Parqueado · punto B',
+                hint: spaceLabel(op?.parkingSpaceId ?? null),
+                at: op?.parkedAt ?? null,
+              },
+            ];
       const firstPending = raw.findIndex((step) => !step.at);
       const steps: TimelineStep[] = raw.map((step, index) => ({
         ...step,
@@ -1596,7 +1642,10 @@ function assigneeName(orderId: string): string {
               <PlateTag :plate="plateOf(o.id)" size="lg" />
               <p class="task__sub">Orden {{ o.orderNumber }}</p>
             </div>
-            <StatusBadge status="IN_PROGRESS" label="En operación" />
+            <StatusBadge
+              :status="receivedStatus(o.id).status"
+              :label="receivedStatus(o.id).label"
+            />
           </div>
           <dl class="facts">
             <div class="facts__item">
@@ -1801,7 +1850,7 @@ function assigneeName(orderId: string): string {
     <Card
       icon="pin"
       title="Bitácora de seguimiento"
-      hint="Paso a paso de cada vehículo: del punto A (donde se reportó) hasta la entrega"
+      hint="Aparece al recibir el vehículo y vuelve a aparecer cuando lo piden para entregarlo"
     >
       <ul v-if="timeline.length" class="tl-list">
         <li v-for="item in timeline" :key="item.orderId" class="tl">
@@ -1849,7 +1898,7 @@ function assigneeName(orderId: string): string {
         icon="pin"
         tone="neutral"
         title="Sin vehículos para seguir."
-        hint="Cuando recibas un vehículo aparece aquí su recorrido paso a paso."
+        hint="Al recibir un vehículo aparece aquí su llegada; ya parqueado, vuelve cuando lo pidan para entregarlo."
       />
     </Card>
     </div>
