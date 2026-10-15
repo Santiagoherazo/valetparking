@@ -13,7 +13,7 @@
  * que un store con indices.
  */
 
-import { kvGet, kvSet } from '@/lib/offline/db';
+import { kvGet, kvSet, withKvLock } from '@/lib/offline/db';
 import { blockedCount, pendingCount } from '@/lib/offline/connectivity';
 
 export type PendingOpKind = 'CREATE' | 'UPDATE' | 'MEDIA' | 'RPC';
@@ -37,9 +37,14 @@ export interface PendingOp {
   createdAt: string;
   /** Orden global de encolado (monotono, persiste entre sesiones). */
   seq: number;
+  /** Aplazamientos acumulados (sin red, numero por reservar, FK pendiente). */
+  tries?: number;
   /** `BLOCKED` = conflicto de negocio; queda visible hasta resolver/manual. */
   blocked?: string;
 }
+
+/** Aplazamientos tolerados antes de bloquear una operacion (evita reintento infinito). */
+export const MAX_DEFER_TRIES = 8;
 
 const QUEUE_KEY = 'queue.meta';
 const SEQ_KEY = 'op.seq';
@@ -71,24 +76,32 @@ export async function listPending(): Promise<PendingOp[]> {
 }
 
 export async function enqueue(op: Omit<PendingOp, 'seq'>): Promise<void> {
-  const rows = await readAll();
-  const seq = await nextSeq();
-  const row: PendingOp = { ...op, seq };
-  const next = [...rows, row].sort((a, b) => a.seq - b.seq);
-  await kvSet(QUEUE_KEY, next);
-  pendingCount.value = next.length;
+  // La recepcion sube la evidencia con hasta 3 `enqueue` en paralelo: sin el
+  // candado cada uno relee la lista y la ultima escritura borra las demas.
+  await withKvLock(async () => {
+    const rows = await readAll();
+    const seq = await nextSeq();
+    const row: PendingOp = { ...op, seq };
+    const next = [...rows, row].sort((a, b) => a.seq - b.seq);
+    await kvSet(QUEUE_KEY, next);
+    pendingCount.value = next.length;
+  });
 }
 
 export async function removeOp(id: string): Promise<void> {
-  const next = (await readAll()).filter((op) => op.id !== id);
-  await kvSet(QUEUE_KEY, next);
-  await syncRefs();
+  await withKvLock(async () => {
+    const next = (await readAll()).filter((op) => op.id !== id);
+    await kvSet(QUEUE_KEY, next);
+    await syncRefs();
+  });
 }
 
 export async function blockOp(id: string, reason: string): Promise<void> {
-  const next = (await readAll()).map((op) => (op.id === id ? { ...op, blocked: reason } : op));
-  await kvSet(QUEUE_KEY, next);
-  blockedCount.value = next.filter((r) => Boolean(r.blocked)).length;
+  await withKvLock(async () => {
+    const next = (await readAll()).map((op) => (op.id === id ? { ...op, blocked: reason } : op));
+    await kvSet(QUEUE_KEY, next);
+    blockedCount.value = next.filter((r) => Boolean(r.blocked)).length;
+  });
 }
 
 /**
@@ -97,8 +110,27 @@ export async function blockOp(id: string, reason: string): Promise<void> {
  * el sync hace sobre su copia en memoria se perderian al reintentar.
  */
 export async function updateOpPayload(id: string, payload: Record<string, unknown>): Promise<void> {
-  const next = (await readAll()).map((op) => (op.id === id ? { ...op, payload } : op));
-  await kvSet(QUEUE_KEY, next);
+  await withKvLock(async () => {
+    const next = (await readAll()).map((op) => (op.id === id ? { ...op, payload } : op));
+    await kvSet(QUEUE_KEY, next);
+  });
+}
+
+/**
+ * Registra un aplazamiento. Al superar `MAX_DEFER_TRIES` la operacion se
+ * bloquea con `reason` para dejar de reintentar en silencio y hacerse visible.
+ */
+export async function deferOp(id: string, reason: string): Promise<void> {
+  await withKvLock(async () => {
+    const next = await readAll();
+    const row = next.find((r) => r.id === id);
+    if (!row) return;
+    const tries = (row.tries ?? 0) + 1;
+    row.tries = tries;
+    if (tries >= MAX_DEFER_TRIES) row.blocked = reason;
+    await kvSet(QUEUE_KEY, next);
+    blockedCount.value = next.filter((r) => Boolean(r.blocked)).length;
+  });
 }
 
 export async function listBlocked(): Promise<PendingOp[]> {

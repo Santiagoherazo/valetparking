@@ -11,7 +11,7 @@
  * operacion del outbox que las creo se sincroniza (lo hace `lib/offline/sync`).
  */
 
-import { kvGet, kvSet } from '@/lib/offline/db';
+import { kvGet, kvSet, withKvLock } from '@/lib/offline/db';
 
 const LOCAL_CUSTOMERS_KEY = 'local.customers';
 const LOCAL_VEHICLES_KEY = 'local.vehicles';
@@ -58,22 +58,28 @@ export async function listLocalVehicles(): Promise<LocalVehicleRow[]> {
 }
 
 export async function addLocalCustomer(row: LocalCustomerRow): Promise<void> {
-  const rows = await listLocalCustomers();
-  await writeRows(LOCAL_CUSTOMERS_KEY, [...rows, row]);
+  await withKvLock(async () => {
+    const rows = await listLocalCustomers();
+    await writeRows(LOCAL_CUSTOMERS_KEY, [...rows, row]);
+  });
 }
 
 export async function addLocalVehicle(row: LocalVehicleRow): Promise<void> {
-  const rows = await listLocalVehicles();
-  await writeRows(LOCAL_VEHICLES_KEY, [...rows, row]);
+  await withKvLock(async () => {
+    const rows = await listLocalVehicles();
+    await writeRows(LOCAL_VEHICLES_KEY, [...rows, row]);
+  });
 }
 
 export async function removeLocalRow(
   table: 'customers' | 'vehicles',
   id: string,
 ): Promise<void> {
-  const key = table === 'vehicles' ? LOCAL_VEHICLES_KEY : LOCAL_CUSTOMERS_KEY;
-  const rows = await readRows<{ id: string }>(key);
-  await writeRows(key, rows.filter((r) => r.id !== id));
+  await withKvLock(async () => {
+    const key = table === 'vehicles' ? LOCAL_VEHICLES_KEY : LOCAL_CUSTOMERS_KEY;
+    const rows = await readRows<{ id: string }>(key);
+    await writeRows(key, rows.filter((r) => r.id !== id));
+  });
 }
 
 /* ------------------------------- Roles (ids) ------------------------------ */
@@ -83,6 +89,8 @@ export async function listRoleIdCache(): Promise<Record<string, string>> {
 }
 
 export async function rememberRoleIds(map: Record<string, string>): Promise<void> {
-  const merged = { ...(await listRoleIdCache()), ...map };
-  await kvSet(ROLES_KEY, merged);
+  await withKvLock(async () => {
+    const merged = { ...(await listRoleIdCache()), ...map };
+    await kvSet(ROLES_KEY, merged);
+  });
 }

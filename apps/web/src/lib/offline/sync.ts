@@ -18,7 +18,7 @@
  * (order_media / vehicle_inspection_photos) con la URL real.
  */
 
-import { blobGet, blobDel, kvGet, kvSet } from '@/lib/offline/db';
+import { blobGet, blobDel, kvGet, kvSet, withKvLock } from '@/lib/offline/db';
 import {
   likelyOffline,
   isNetworkFailure,
@@ -30,6 +30,7 @@ import {
   listPending,
   removeOp,
   blockOp,
+  deferOp,
   updateOpPayload,
   type PendingOp,
 } from '@/lib/offline/queue';
@@ -125,9 +126,11 @@ async function renumberOrderPayload(payload: Record<string, unknown>): Promise<b
 
 /** Las filas que referencian un id local reconciliado pasan a usar el real. */
 async function rememberMapped(op: PendingOp, realId: string): Promise<void> {
-  const map = await loadIdMap();
-  map[String((op.payload as { id?: unknown }).id ?? '')] = realId;
-  await kvSet(IDMAP_KEY, map);
+  await withKvLock(async () => {
+    const map = await loadIdMap();
+    map[String((op.payload as { id?: unknown }).id ?? '')] = realId;
+    await kvSet(IDMAP_KEY, map);
+  });
 }
 
 async function applyCreate(op: PendingOp): Promise<void> {
@@ -367,7 +370,13 @@ export async function flushQueue(): Promise<void> {
         }
         moved = true;
       } catch (error) {
-        if ((error as { defer?: boolean }).defer) continue; // lo aplaza el proximo flush
+        if ((error as { defer?: boolean }).defer) {
+          // Aplazar es transitorio (sin red, numero por reservar, FK que aun no
+          // existe). Tras varios intentos se bloquea para que el aviso sea
+          // visible en vez de reintentar en silencio para siempre.
+          await deferOp(op.id, (error as Error).message || 'La operacion no pudo completarse.');
+          continue;
+        }
         if (isNetworkFailure(error)) {
           markOffline();
           break;

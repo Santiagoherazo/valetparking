@@ -72,7 +72,12 @@ export async function ensureCork(): Promise<void> {
         batch: BATCH,
       });
       if (error) throw error as unknown;
-      const fresh: Cork = { day: today(), numbers: (data as string[]) ?? [] };
+      // Conserva los numeros que aun quedan del cork del dia y añade el bloque
+      // nuevo: reemplazar el bloque entero tiraria numeros ya reservados y
+      // dejaria huecos en la numeracion.
+      const leftover = cork && cork.day === today() ? cork.numbers : [];
+      const numbers = [...new Set([...leftover, ...((data as string[]) ?? [])])];
+      const fresh: Cork = { day: today(), numbers };
       if (fresh.numbers.length > 0) {
         corkCache = fresh;
         void kvSet(CORK_KEY, fresh);

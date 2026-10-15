@@ -86,6 +86,43 @@ async function withStore<T>(
   });
 }
 
+/* ---------------------- Serializacion de escrituras ----------------------- */
+
+/**
+ * Serializa las lecturas-modificaciones-escrituras sobre `kv` (la cola de
+ * operaciones, el espejo local, el idMap y la cache de roles).
+ *
+ * Sin esto, dos flujos concurrentes (p. ej. las 3 subidas en paralelo de la
+ * recepcion) leen la misma lista, cada uno le agrega lo suyo y la reescribe: la
+ * ultima escritura gana y borra las demas operaciones. El candado cubre dos
+ * niveles: una cadena de promesas dentro del mismo documento (varias llamadas de
+ * la misma pestana) y, cuando el navegador lo soporta, Web Locks
+ * (`navigator.locks`) para coordinar tambien entre pestanas.
+ */
+let kvChain: Promise<unknown> = Promise.resolve();
+
+/** Lo minimo que usamos de `navigator.locks` (no todos los navegadores lo traen). */
+interface LockRunner {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+export function withKvLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = (): Promise<T> => {
+    const locks =
+      typeof navigator !== 'undefined'
+        ? (navigator.locks as unknown as LockRunner | undefined)
+        : undefined;
+    return locks ? locks.request('valetparking-kv', () => fn()) : fn();
+  };
+  const result = kvChain.then(run, run);
+  // La cadena no debe propagar rechazos: romperia los candados siguientes.
+  kvChain = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 /* ------------------------------- Clave/valor ------------------------------ */
 
 export function kvGet<T>(key: string): Promise<T | undefined> {
