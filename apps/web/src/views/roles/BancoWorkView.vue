@@ -48,8 +48,6 @@ import {
   listUserStations,
   listSectors,
   listStations,
-  listParkingLots,
-  listTrackingEvents,
   saveSignature,
   sendWhatsAppMessage,
   setOrderDeliveryAssignment,
@@ -63,7 +61,6 @@ import {
   type ServiceOption,
   type StaffOption,
   type StationOption,
-  type TrackingEventRecord,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 
@@ -148,17 +145,8 @@ function defaultRetiro(): { destinationStationId: string; sectorId: string } {
   };
 }
 
-/** Cambio de fase visible: recibe, pide retiro, entrega o revisa novedades. */
-const tab = ref<'recibir' | 'retiros' | 'entregas' | 'novedades' | 'bitacora'>('recibir');
-
-/**
- * Bitácora cronológica de seguimiento: entradas y salidas de parqueadero que
- * capturan los valets por GPS. La RLS ya limita los eventos a la sede del
- * banco, asi que no hace falta filtrar aqui.
- */
-const tracking = ref<TrackingEventRecord[]>([]);
-const trackingBusy = ref(false);
-const lots = ref<{ id: string; name: string }[]>([]);
+/** Cambio de fase visible: recibe, pide retiro, entrega o sigue la bitácora. */
+const tab = ref<'recibir' | 'retiros' | 'entregas' | 'bitacora'>('recibir');
 
 /** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
 const STEPS = [
@@ -766,38 +754,6 @@ function orderOfId(orderId: string) {
   return dataset.value.orders.find((o) => o.id === orderId);
 }
 
-async function loadTracking(): Promise<void> {
-  trackingBusy.value = true;
-  try {
-    [tracking.value, lots.value] = await Promise.all([
-      listTrackingEvents(),
-      listParkingLots(branchId.value),
-    ]);
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    trackingBusy.value = false;
-  }
-}
-
-watch(tab, (value) => {
-  if (value === 'bitacora') void loadTracking();
-});
-
-function lotName(id: string | null): string {
-  if (!id) return '—';
-  return lots.value.find((l) => l.id === id)?.name ?? 'Parqueadero';
-}
-
-function orderNumberOf(orderId: string | null): string {
-  if (!orderId) return '—';
-  return orderOfId(orderId)?.orderNumber ?? '—';
-}
-
-function trackingEventLabel(type: TrackingEventRecord['eventType']): string {
-  return type === 'ENTER' ? 'Dentro del parqueadero' : 'Fuera del parqueadero';
-}
-
 function vehiclePlateOf(vehicleId: string): string {
   return dataset.value.vehicles.find((v) => v.id === vehicleId)?.plate ?? '—';
 }
@@ -1003,6 +959,127 @@ const shiftHint = computed(() => {
   return shift ? `${shift.code} · ${shift.startTime}–${shift.endTime}` : 'Sin turno en curso';
 });
 
+/* ------------------------------- Bitácora ---------------------------------- */
+
+interface TimelineStep {
+  key: string;
+  label: string;
+  hint: string;
+  at: string | null;
+  done: boolean;
+  now: boolean;
+}
+
+interface TimelineItem {
+  orderId: string;
+  orderNumber: string;
+  plate: string;
+  client: string;
+  currentLabel: string;
+  steps: TimelineStep[];
+}
+
+/** Cuando el valet tomó el vehículo (su primera asignación de la orden). */
+function pickupAt(orderId: string): string | null {
+  const assignment = dataset.value.assignments
+    .filter((a) => a.orderId === orderId)
+    .sort((a, b) => (a.assignedAt ?? '').localeCompare(b.assignedAt ?? ''))[0];
+  return assignment?.acceptedAt ?? assignment?.startedAt ?? assignment?.assignedAt ?? null;
+}
+
+/** Descripcion del espacio (punto B) cuando el vehiculo ya esta parqueado. */
+function spaceLabel(spaceId: string | null): string {
+  if (!spaceId) return 'En el parqueadero';
+  const space = dataset.value.spaces.find((s) => s.id === spaceId);
+  return space ? `Espacio ${space.code} · ${space.zone}` : 'En el parqueadero';
+}
+
+/**
+ * Paso a paso de cada vehiculo en la sede/estacion: del punto A (donde se
+ * reporto) al punto B (parqueadero) y de ahi hasta la entrega al cliente. Los
+ * hitos salen de la orden, la operacion de parqueo y las asignaciones, sin
+ * depender del GPS.
+ */
+const timeline = computed<TimelineItem[]>(() =>
+  dataset.value.orders
+    .filter((o) => inScope(o))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 30)
+    .map((order) => {
+      const op = dataset.value.parkingOperations.find((p) => p.orderId === order.id);
+      const station = stations.value.find((s) => s.id === order.stationId);
+      const raw: Omit<TimelineStep, 'done' | 'now'>[] = [
+        {
+          key: 'recibido',
+          label: 'Recibido · punto A',
+          hint: `${station?.name ?? 'Recepción'} · ${receiverName(order.receivedBy ?? null)}`,
+          at: order.createdAt,
+        },
+        {
+          key: 'llaves',
+          label: 'Llaves tomadas',
+          hint: 'El valet se lleva el vehículo',
+          at: pickupAt(order.id),
+        },
+        {
+          key: 'parqueado',
+          label: 'Parqueado · punto B',
+          hint: spaceLabel(op?.parkingSpaceId ?? null),
+          at: op?.parkedAt ?? null,
+        },
+        {
+          key: 'retiro',
+          label: 'Retiro solicitado',
+          hint: 'El cliente pidió su vehículo',
+          at: op?.exitRequestedAt ?? null,
+        },
+        {
+          key: 'listo',
+          label: 'Listo para entrega',
+          hint: 'El patio lo dejó listo',
+          at: op?.readyAt ?? null,
+        },
+        {
+          key: 'entregado',
+          label: 'Entregado',
+          hint: 'Devuelto al cliente y cobrado',
+          at: op?.exitAt ?? order.completedAt ?? null,
+        },
+      ];
+      const firstPending = raw.findIndex((step) => !step.at);
+      const steps: TimelineStep[] = raw.map((step, index) => ({
+        ...step,
+        done: step.at !== null,
+        now: index === firstPending,
+      }));
+      const lastDone = [...steps].reverse().find((step) => step.done);
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        plate: plateOf(order.id),
+        client: clientOf(order.id),
+        currentLabel: lastDone?.label ?? 'Reportado',
+        steps,
+      };
+    }),
+);
+
+const expandedTimeline = ref<string | null>(null);
+
+watch(
+  timeline,
+  (items) => {
+    if (!items.some((item) => item.orderId === expandedTimeline.value)) {
+      expandedTimeline.value = items[0]?.orderId ?? null;
+    }
+  },
+  { immediate: true },
+);
+
+function toggleTimeline(orderId: string): void {
+  expandedTimeline.value = expandedTimeline.value === orderId ? null : orderId;
+}
+
 const delegatee = reactive<Record<string, string>>({});
 
 async function delegate(row: DeliveryTarget): Promise<void> {
@@ -1120,24 +1197,13 @@ function assigneeName(orderId: string): string {
         type="button"
         role="tab"
         class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'novedades' }"
-        :aria-selected="tab === 'novedades'"
-        @click="tab = 'novedades'"
-      >
-        <Icon name="warning" :size="14" />
-        Novedades
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
         :class="{ 'tabs__btn--on': tab === 'bitacora' }"
         :aria-selected="tab === 'bitacora'"
         @click="tab = 'bitacora'"
       >
         <Icon name="pin" :size="14" />
         Bitácora
-        <span v-if="tracking.length" class="tabs__count">{{ tracking.length }}</span>
+        <span v-if="timeline.length" class="tabs__count">{{ timeline.length }}</span>
       </button>
     </div>
 
@@ -1731,106 +1797,60 @@ function assigneeName(orderId: string): string {
     </Card>
     </div>
 
-    <div v-show="tab === 'novedades'" class="stack">
+    <div v-show="tab === 'bitacora'" class="stack">
     <Card
-      class="phase phase--novedad"
-      icon="warning"
-      title="Novedades"
-      hint="Paso 4 · Daños reportados en entregas de tu estación"
+      icon="pin"
+      title="Bitácora de seguimiento"
+      hint="Paso a paso de cada vehículo: del punto A (donde se reportó) hasta la entrega"
     >
-      <ul v-if="dataset.damageClaims.filter(opInScope).length" class="claim-list">
-        <li v-for="claim in dataset.damageClaims.filter(opInScope)" :key="claim.id" class="claim task">
-          <div class="claim__top">
+      <ul v-if="timeline.length" class="tl-list">
+        <li v-for="item in timeline" :key="item.orderId" class="tl">
+          <button
+            type="button"
+            class="tl__head"
+            :aria-expanded="expandedTimeline === item.orderId"
+            @click="toggleTimeline(item.orderId)"
+          >
             <div class="task__car"><CarTop /></div>
-            <PlateTag :plate="plateOf(claim.orderId)" size="lg" />
-            <StatusBadge
-              :status="claim.status"
-              :label="
-                claim.status === 'OPEN'
-                  ? 'Abierta'
-                  : claim.status === 'IN_REVIEW'
-                    ? 'En revision'
-                    : claim.status === 'APPROVED'
-                      ? 'Aprobada'
-                      : claim.status === 'PAID'
-                        ? 'Pagada'
-                        : 'Rechazada'
-              "
+            <PlateTag :plate="item.plate" size="lg" />
+            <span class="tl__meta">
+              <span class="tl__order">{{ item.orderNumber }}</span>
+              <span class="tl__client">{{ item.client }}</span>
+            </span>
+            <span class="tl__now">{{ item.currentLabel }}</span>
+            <Icon
+              :name="expandedTimeline === item.orderId ? 'chevron-up' : 'chevron-down'"
+              :size="16"
             />
-          </div>
-          <p class="claim__note">{{ claim.description }}</p>
-          <dl class="facts">
-            <div class="facts__item">
-              <dt class="facts__label">Orden</dt>
-              <dd class="facts__value">{{ orderOfId(claim.orderId)?.orderNumber ?? '—' }}</dd>
-            </div>
-            <div class="facts__item">
-              <dt class="facts__label">Cliente</dt>
-              <dd class="facts__value">{{ clientOf(claim.orderId) }}</dd>
-            </div>
-            <div class="facts__item">
-              <dt class="facts__label">Abierta</dt>
-              <dd class="facts__value">{{ dateTime(claim.openedAt) }}</dd>
-            </div>
-          </dl>
+          </button>
+          <ol v-if="expandedTimeline === item.orderId" class="tl__steps">
+            <li
+              v-for="s in item.steps"
+              :key="s.key"
+              class="tlstep"
+              :class="{ 'tlstep--done': s.done, 'tlstep--now': s.now }"
+            >
+              <span class="tlstep__dot">
+                <Icon v-if="s.done" name="check" :size="12" />
+              </span>
+              <div class="tlstep__body">
+                <span class="tlstep__label">{{ s.label }}</span>
+                <span class="tlstep__hint">{{ s.hint }}</span>
+              </div>
+              <time v-if="s.at" class="tlstep__when">{{ dateTime(s.at) }}</time>
+              <span v-else class="tlstep__when tlstep__when--pending">Pendiente</span>
+            </li>
+          </ol>
         </li>
       </ul>
       <EmptyState
         v-else
         compact
-        icon="shield"
-        tone="neutral"
-        title="Sin novedades registradas."
-        hint="La novedad se reporta durante el paso 3, al entregar el vehículo: queda en el historial de esa orden."
-      />
-    </Card>
-    </div>
-
-    <div v-show="tab === 'bitacora'" class="stack">
-    <Card
-      icon="pin"
-      title="Bitácora de seguimiento"
-      hint="Entradas y salidas de parqueadero registradas por GPS"
-    >
-      <template #actions>
-        <UiButton size="xs" icon="refresh" :loading="trackingBusy" @click="loadTracking">
-          Actualizar
-        </UiButton>
-      </template>
-      <ol v-if="tracking.length" class="tracking-list">
-        <li v-for="ev in tracking" :key="ev.id" class="tracking">
-          <span
-            class="tracking__dot"
-            :class="ev.eventType === 'ENTER' ? 'tracking__dot--in' : 'tracking__dot--out'"
-          />
-          <div class="tracking__body">
-            <div class="tracking__top">
-              <span class="tracking__what">{{ trackingEventLabel(ev.eventType) }}</span>
-              <time class="tracking__when">{{ dateTime(ev.occurredAt) }}</time>
-            </div>
-            <div class="tracking__meta">
-              <span class="plate">{{ plateOf(ev.orderId ?? '') }}</span>
-              <span class="tracking__sep">·</span>
-              <span>{{ orderNumberOf(ev.orderId) }}</span>
-              <span class="tracking__sep">·</span>
-              <span>{{ lotName(ev.parkingLotId) }}</span>
-              <template v-if="ev.distanceM !== null">
-                <span class="tracking__sep">·</span>
-                <span>{{ Math.round(ev.distanceM) }} m</span>
-              </template>
-            </div>
-          </div>
-        </li>
-      </ol>
-      <EmptyState
-        v-else-if="!trackingBusy"
-        compact
         icon="pin"
         tone="neutral"
-        title="Sin eventos de seguimiento."
-        hint="El valet registra la entrada y salida del parqueadero automáticamente por GPS cuando tiene una orden activa."
+        title="Sin vehículos para seguir."
+        hint="Cuando recibas un vehículo aparece aquí su recorrido paso a paso."
       />
-      <EmptyState v-else compact icon="loader" tone="info" title="Cargando bitácora." />
     </Card>
     </div>
 
@@ -2343,36 +2363,6 @@ function assigneeName(orderId: string): string {
   max-width: 12rem;
 }
 
-.claim-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.claim {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  padding: 1rem;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-}
-
-.claim__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.claim__note {
-  font-size: 0.9rem;
-  color: var(--text);
-}
-
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
@@ -2861,8 +2851,7 @@ function assigneeName(orderId: string): string {
   justify-content: center;
 }
 
-.job.task,
-.claim.task {
+.job.task {
   background: var(--surface);
 }
 
@@ -2870,93 +2859,163 @@ function assigneeName(orderId: string): string {
   align-items: center;
 }
 
-.claim__top {
-  justify-content: flex-start;
-}
-
-.claim__top > :last-child {
-  margin-left: auto;
-}
-
 .hero :deep(.stat) {
   box-shadow: none;
 }
 
-/* Bitácora de seguimiento (GPS): entradas y salidas de parqueadero. */
-.tracking-list {
+/* Bitácora: paso a paso de cada vehículo. */
+.tl-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
 }
 
-.tracking {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.55rem 0.7rem;
+.tl {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+  overflow: hidden;
 }
 
-.tracking__dot {
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  margin-top: 0.35rem;
-  border-radius: 50%;
-  background: var(--muted);
+.tl__head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.tracking__dot--in {
-  background: var(--good);
-  box-shadow: 0 0 0 3px var(--good-soft);
-}
-
-.tracking__dot--out {
-  background: var(--warn);
-  box-shadow: 0 0 0 3px var(--warn-soft);
-}
-
-.tracking__body {
+.tl__meta {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.tl__order {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.tl__client {
+  font-size: 0.82rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl__now {
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  padding: 0.2rem 0.55rem;
+}
+
+.tl__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.9rem 0.8rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.tlstep {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.1rem 1fr auto;
+  align-items: start;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+}
+
+/* Línea vertical que conecta los hitos. */
+.tlstep::before {
+  content: '';
+  position: absolute;
+  left: 0.52rem;
+  top: 1.5rem;
+  bottom: -0.45rem;
+  width: 2px;
+  background: var(--border);
+}
+
+.tlstep:last-child::before {
+  display: none;
+}
+
+.tlstep__dot {
+  grid-column: 1;
+  display: grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.1rem;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--on-accent);
+  z-index: 1;
+}
+
+.tlstep--done .tlstep__dot {
+  background: var(--good);
+  border-color: var(--good);
+}
+
+.tlstep--now .tlstep__dot {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.tlstep__body {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
   min-width: 0;
 }
 
-.tracking__top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.tracking__what {
-  font-size: 0.82rem;
+.tlstep__label {
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--text);
 }
 
-.tracking__when {
-  flex: none;
-  font-size: 0.7rem;
-  color: var(--muted);
+.tlstep--now .tlstep__label {
+  color: var(--accent-text);
 }
 
-.tracking__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
+.tlstep__hint {
   font-size: 0.75rem;
-  color: var(--text-2);
+  color: var(--muted);
 }
 
-.tracking__sep {
+.tlstep__when {
+  grid-column: 3;
+  flex: none;
+  font-size: 0.72rem;
   color: var(--muted);
+  white-space: nowrap;
+}
+
+.tlstep__when--pending {
+  font-style: italic;
+  opacity: 0.7;
 }
 </style>

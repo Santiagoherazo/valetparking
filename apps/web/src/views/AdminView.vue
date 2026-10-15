@@ -56,6 +56,7 @@ import {
   type ParkingLotOption,
 } from '@/core/operations';
 import { activeShift } from '@/lib/shifts';
+import { dateTime } from '@/lib/format';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
@@ -74,7 +75,7 @@ function windowOk(start: string, end: string): boolean {
   return end > start;
 }
 
-type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts' | 'cronograma';
+type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts' | 'cronograma' | 'novedades';
 const VALID_TABS: readonly Tab[] = [
   'sedes',
   'users',
@@ -83,6 +84,7 @@ const VALID_TABS: readonly Tab[] = [
   'parking',
   'shifts',
   'cronograma',
+  'novedades',
 ];
 
 const route = useRoute();
@@ -146,6 +148,12 @@ const ADMIN_NAV: AdminNavGroup[] = [
         label: 'Cronograma',
         icon: 'calendar',
         hint: 'Turnos, puestos y personal por fecha',
+      },
+      {
+        id: 'novedades',
+        label: 'Novedades',
+        icon: 'warning',
+        hint: 'Daños reportados en las entregas',
       },
     ],
   },
@@ -789,6 +797,36 @@ async function loadShifts(): Promise<void> {
     shiftsBusy.value = false;
   }
 }
+
+/* ------------------------------- Novedades --------------------------------- */
+
+function orderById(orderId: string) {
+  return dataset.value.orders.find((o) => o.id === orderId);
+}
+
+function claimPlate(orderId: string): string {
+  const vehicleId = orderById(orderId)?.vehicleId;
+  return dataset.value.vehicles.find((v) => v.id === vehicleId)?.plate ?? '—';
+}
+
+function claimClient(orderId: string): string {
+  const customerId = orderById(orderId)?.userId;
+  const customer = dataset.value.customers.find((c) => c.id === customerId);
+  return customer ? `${customer.name} ${customer.lastName}`.trim() : '—';
+}
+
+const CLAIM_STATUS_LABELS: Record<string, string> = {
+  OPEN: 'Abierta',
+  IN_REVIEW: 'En revisión',
+  APPROVED: 'Aprobada',
+  PAID: 'Pagada',
+  REJECTED: 'Rechazada',
+};
+
+/** Daños reportados en las entregas, mas recientes primero. */
+const damageClaims = computed(() =>
+  [...dataset.value.damageClaims].sort((a, b) => b.openedAt.localeCompare(a.openedAt)),
+);
 
 const editShift = ref<ShiftRecord | null>(null);
 
@@ -2618,6 +2656,53 @@ watch(tab, (value) => {
         </div>
       </div>
     </template>
+
+    <!-- ------------------------------ Novedades ----------------------------- -->
+    <template v-else-if="tab === 'novedades'">
+      <div id="panel-novedades" class="panels">
+        <Card
+          :level="2"
+          icon="warning"
+          title="Novedades"
+          :hint="`${damageClaims.length} daño(s) reportado(s) en las entregas.`"
+        >
+          <ul v-if="damageClaims.length" class="claim-list">
+            <li v-for="claim in damageClaims" :key="claim.id" class="claim">
+              <div class="claim__top">
+                <span class="claim__plate">{{ claimPlate(claim.orderId) }}</span>
+                <StatusBadge
+                  :status="claim.status"
+                  :label="CLAIM_STATUS_LABELS[claim.status] ?? claim.status"
+                />
+              </div>
+              <p class="claim__note">{{ claim.description }}</p>
+              <dl class="claim__facts">
+                <div>
+                  <dt>Orden</dt>
+                  <dd>{{ orderById(claim.orderId)?.orderNumber ?? '—' }}</dd>
+                </div>
+                <div>
+                  <dt>Cliente</dt>
+                  <dd>{{ claimClient(claim.orderId) }}</dd>
+                </div>
+                <div>
+                  <dt>Reportada</dt>
+                  <dd>{{ dateTime(claim.openedAt) }}</dd>
+                </div>
+              </dl>
+            </li>
+          </ul>
+          <EmptyState
+            v-else
+            compact
+            icon="circle-check"
+            tone="neutral"
+            title="Sin novedades registradas."
+            hint="Cuando el equipo reporte un daño en una entrega aparecerá aquí."
+          />
+        </Card>
+      </div>
+    </template>
       </div>
     </div>
   </section>
@@ -3165,6 +3250,77 @@ watch(tab, (value) => {
 
 .coords .input {
   flex: 1 1 8rem;
+}
+
+/* ------------------------------- Novedades --------------------------------- */
+
+.claim-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.claim {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.claim__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.claim__plate {
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.claim__note {
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.claim__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.5rem 0.9rem;
+  margin: 0;
+}
+
+.claim__facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.claim__facts dt {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.claim__facts dd {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
 

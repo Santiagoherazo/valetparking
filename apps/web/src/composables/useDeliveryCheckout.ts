@@ -27,6 +27,7 @@ import {
   type StaffOption,
 } from '@/core/operations';
 import { mediaProblem, uploadParallel } from '@/lib/media';
+import { notifyPush } from '@/lib/notifications';
 
 export interface DeliveryTarget {
   opId: string;
@@ -187,6 +188,18 @@ export function useDeliveryCheckout(run: Run) {
           await createDamageClaim({
             orderId: target.orderId,
             description: payload.incidentNote || 'Novedad reportada en la entrega',
+          });
+          // La novedad ya no tiene pestaña en el BANCO: se avisa al administrador
+          // (best-effort) y queda listada en su panel.
+          const adminIds = dataset.value.users
+            .filter((u) => u.roles.includes('ADMIN'))
+            .map((u) => u.id);
+          void notifyPush({
+            userIds: adminIds,
+            title: 'Novedad reportada en una entrega',
+            body: `${target.plate} · ${target.client}`,
+            url: '/admin?tab=novedades',
+            data: { orderId: target.orderId },
           });
           await uploadParallel(payload.incidentMedia, 3, (media) =>
             uploadOrderMedia({
