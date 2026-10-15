@@ -95,6 +95,9 @@ const form = reactive({
   countryCode: '+57',
   plate: '',
   serviceId: '',
+  // Restaurante donde se recibe el vehiculo: un mismo operario puede cubrir
+  // mas de uno, asi que se elige en cada recepcion (no se asume la estacion).
+  receivedStationId: '',
   hasDamage: false,
   observations: '',
 });
@@ -145,8 +148,19 @@ function defaultRetiro(): { destinationStationId: string; sectorId: string } {
   };
 }
 
-/** Cambio de fase visible: recibe, pide retiro, entrega o sigue la bitácora. */
-const tab = ref<'recibir' | 'retiros' | 'entregas' | 'bitacora'>('recibir');
+/**
+ * Restaurante de recogida por defecto: el que tenga asignado el operario si es
+ * un restaurante valido, o el unico de la sede (para no obligar a elegir cuando
+ * no hay con que comparar). Con varios siempre arranca en la estacion asignada.
+ */
+function defaultReceivedStation(): string {
+  const assigned = restaurants.value.find((r) => r.id === assignedStation.value?.id);
+  if (assigned) return assigned.id;
+  return restaurants.value.length === 1 ? restaurants.value[0]?.id ?? '' : '';
+}
+
+/** Cambio de fase visible: recibe, pide retiro o entrega. */
+const tab = ref<'recibir' | 'retiros' | 'entregas'>('recibir');
 
 /** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
 const STEPS = [
@@ -165,6 +179,7 @@ const STEP_OF_KEY: Record<string, number> = {
   phone: 1,
   plate: 2,
   serviceId: 2,
+  receivedStationId: 2,
   vehicleMedia: 3,
   signature: 4,
 };
@@ -197,6 +212,9 @@ function nextStep(): void {
       !validate([
         required('plate', 'Placa', form.plate),
         required('serviceId', 'Servicio', form.serviceId),
+        ...(restaurants.value.length > 0
+          ? [required('receivedStationId', 'Restaurante de recogida', form.receivedStationId)]
+          : []),
       ])
     ) {
       return;
@@ -221,6 +239,11 @@ const selectedService = computed(() => services.value.find((s) => s.id === form.
 /** Destino: los restaurantes de la sede, que es a donde va el cliente. */
 const restaurants = computed(() =>
   stations.value.filter((s) => s.type === 'RESTAURANT' && s.isActive),
+);
+
+/** Restaurante elegido en el formulario de recepcion (donde se recibe el carro). */
+const receivedStation = computed(
+  () => restaurants.value.find((r) => r.id === form.receivedStationId) ?? null,
 );
 
 const staffSelectOptions = computed(() =>
@@ -324,6 +347,7 @@ onMounted(async () => {
     // el restaurante no: es el que el cliente esta visitando. Solo se
     // preselecciona si no hay mas remedio (un unico restaurante en la sede).
     Object.assign(retiro, defaultRetiro());
+    form.receivedStationId = defaultReceivedStation();
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
   } catch (cause) {
@@ -346,6 +370,7 @@ function resetForm(): void {
   form.countryCode = '+57';
   form.plate = '';
   form.serviceId = '';
+  form.receivedStationId = defaultReceivedStation();
   form.hasDamage = false;
   form.observations = '';
   hasValuables.value = false;
@@ -522,6 +547,9 @@ async function receive(): Promise<void> {
       required('phone', 'Celular', form.phone),
       required('plate', 'Placa', form.plate),
       required('serviceId', 'Servicio', form.serviceId),
+      ...(restaurants.value.length > 0
+        ? [required('receivedStationId', 'Restaurante de recogida', form.receivedStationId)]
+        : []),
     ])
   ) {
     return;
@@ -624,7 +652,7 @@ async function receive(): Promise<void> {
       branchId: branchId.value as string,
       userId: customer.id,
       vehicleId: vehicle.id,
-      stationId: assignedStationId.value,
+      stationId: form.receivedStationId || assignedStationId.value,
       // El destino (restaurante/sector) se registra mas adelante, al solicitar
       // el retiro del vehiculo.
       destinationStationId: null,
@@ -689,7 +717,7 @@ async function receive(): Promise<void> {
       plate: form.plate.toUpperCase(),
       service: service.name,
       total: service.price,
-      station: assignedStation.value?.name ?? branchName.value,
+      station: receivedStation.value?.name ?? assignedStation.value?.name ?? branchName.value,
       receiver: receiverName(receiver),
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
@@ -719,10 +747,15 @@ async function receive(): Promise<void> {
 
 /* ------------------------------- Listados --------------------------------- */
 
-function inScope(order: { stationId?: string | null; branchId: string }): boolean {
-  if (assignedStationId.value) return order.stationId === assignedStationId.value;
+/**
+ * Alcance del BANCO: su sede completa.
+ *
+ * Un mismo operario puede cubrir varios restaurantes de la sede y elige en
+ * cada recepcion desde cual recibe, asi que la vista no se limita a una sola
+ * estacion. Sin sede el filtro no se relaja en live (en demo se ve todo).
+ */
+function inScope(order: { branchId: string }): boolean {
   if (branchId.value) return order.branchId === branchId.value;
-  // Sin estacion ni sede el filtro no se relaja en live (en demo se ve todo).
   return !store.live;
 }
 
@@ -1034,18 +1067,18 @@ function spaceLabel(spaceId: string | null): string {
 type TimelinePhase = 'ingreso' | 'retiro';
 
 /**
- * Fase de seguimiento activa de una orden (o `null` si no debe listarse):
- * `ingreso` mientras llega (sin llaves o en camino al parqueadero), `retiro`
- * cuando ya lo pidieron hasta la entrega. Una vez parqueado y confirmado, el
- * vehiculo sale de la bitacora hasta que el cliente vuelva a pedirlo.
+ * Fase de seguimiento activa de una orden (o `null` si no debe listarse). Solo
+ * hay dos casos en los que el vehiculo aparece en la bitacora:
+ *   `ingreso`: se recibio en el banco y va hacia el parqueadero (sin llaves o
+ *              en camino, hasta que queda parqueado);
+ *   `retiro`:  el banco lo pidio y va hacia el destino (alistando / en camino).
+ * Ya parqueado (esperando) o ya entregado/cerrado, sale de la bitacora.
  */
 function timelinePhase(orderId: string): TimelinePhase | null {
   const status = dataset.value.parkingOperations.find((p) => p.orderId === orderId)?.status;
   if (status === undefined || status === 'RECEIVED') return 'ingreso';
-  if (status === 'EXIT_REQUESTED' || status === 'READY_FOR_DELIVERY' || status === 'DELIVERED') {
-    return 'retiro';
-  }
-  return null; // PARKED (en espera), COMPLETED/CANCELLED (cerrado)
+  if (status === 'EXIT_REQUESTED' || status === 'READY_FOR_DELIVERY') return 'retiro';
+  return null; // PARKED (en espera), DELIVERED/COMPLETED/CANCELLED (cerrado)
 }
 
 /**
@@ -1214,6 +1247,63 @@ function assigneeName(orderId: string): string {
       </StatRail>
     </header>
 
+    <div class="stack">
+      <Card
+        icon="pin"
+        title="Bitácora de seguimiento"
+        hint="Aparece al recibir el vehículo y vuelve a aparecer cuando lo piden para entregarlo"
+      >
+        <ul v-if="timeline.length" class="tl-list">
+          <li v-for="item in timeline" :key="item.orderId" class="tl">
+            <button
+              type="button"
+              class="tl__head"
+              :aria-expanded="expandedTimeline === item.orderId"
+              @click="toggleTimeline(item.orderId)"
+            >
+              <div class="task__car"><CarTop /></div>
+              <PlateTag :plate="item.plate" size="lg" />
+              <span class="tl__meta">
+                <span class="tl__order">{{ item.orderNumber }}</span>
+                <span class="tl__client">{{ item.client }}</span>
+              </span>
+              <span class="tl__now">{{ item.currentLabel }}</span>
+              <Icon
+                :name="expandedTimeline === item.orderId ? 'chevron-up' : 'chevron-down'"
+                :size="16"
+              />
+            </button>
+            <ol v-if="expandedTimeline === item.orderId" class="tl__steps">
+              <li
+                v-for="s in item.steps"
+                :key="s.key"
+                class="tlstep"
+                :class="{ 'tlstep--done': s.done, 'tlstep--now': s.now }"
+              >
+                <span class="tlstep__dot">
+                  <Icon v-if="s.done" name="check" :size="12" />
+                </span>
+                <div class="tlstep__body">
+                  <span class="tlstep__label">{{ s.label }}</span>
+                  <span class="tlstep__hint">{{ s.hint }}</span>
+                </div>
+                <time v-if="s.at" class="tlstep__when">{{ dateTime(s.at) }}</time>
+                <span v-else class="tlstep__when tlstep__when--pending">Pendiente</span>
+              </li>
+            </ol>
+          </li>
+        </ul>
+        <EmptyState
+          v-else
+          compact
+          icon="pin"
+          tone="neutral"
+          title="Sin vehículos para seguir."
+          hint="Al recibir un vehículo aparece aquí su llegada; ya parqueado, vuelve cuando lo pidan para entregarlo."
+        />
+      </Card>
+    </div>
+
     <div class="tabs" role="tablist" aria-label="Fases del turno del banco">
       <button
         type="button"
@@ -1250,18 +1340,6 @@ function assigneeName(orderId: string): string {
         <Icon name="circle-dollar" :size="14" />
         Entregas
         <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'bitacora' }"
-        :aria-selected="tab === 'bitacora'"
-        @click="tab = 'bitacora'"
-      >
-        <Icon name="pin" :size="14" />
-        Bitácora
-        <span v-if="timeline.length" class="tabs__count">{{ timeline.length }}</span>
       </button>
     </div>
 
@@ -1456,6 +1534,17 @@ function assigneeName(orderId: string): string {
               <option v-for="s in services" :key="s.id" :value="s.id">
                 {{ s.name }} · {{ money(s.price) }}
               </option>
+            </select>
+          </label>
+          <label
+            v-if="restaurants.length > 0"
+            class="field field--span"
+            :class="{ 'field--invalid': invalidKeys.includes('receivedStationId') }"
+          >
+            <span class="field__label">Restaurante de recogida *</span>
+            <select v-model="form.receivedStationId" class="input">
+              <option value="" disabled>Seleccione...</option>
+              <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
             </select>
           </label>
         </div>
@@ -1855,63 +1944,6 @@ function assigneeName(orderId: string): string {
       >
         <button type="button" class="jump" @click="tab = 'retiros'">Ir a solicitar retiro</button>
       </EmptyState>
-    </Card>
-    </div>
-
-    <div v-show="tab === 'bitacora'" class="stack">
-    <Card
-      icon="pin"
-      title="Bitácora de seguimiento"
-      hint="Aparece al recibir el vehículo y vuelve a aparecer cuando lo piden para entregarlo"
-    >
-      <ul v-if="timeline.length" class="tl-list">
-        <li v-for="item in timeline" :key="item.orderId" class="tl">
-          <button
-            type="button"
-            class="tl__head"
-            :aria-expanded="expandedTimeline === item.orderId"
-            @click="toggleTimeline(item.orderId)"
-          >
-            <div class="task__car"><CarTop /></div>
-            <PlateTag :plate="item.plate" size="lg" />
-            <span class="tl__meta">
-              <span class="tl__order">{{ item.orderNumber }}</span>
-              <span class="tl__client">{{ item.client }}</span>
-            </span>
-            <span class="tl__now">{{ item.currentLabel }}</span>
-            <Icon
-              :name="expandedTimeline === item.orderId ? 'chevron-up' : 'chevron-down'"
-              :size="16"
-            />
-          </button>
-          <ol v-if="expandedTimeline === item.orderId" class="tl__steps">
-            <li
-              v-for="s in item.steps"
-              :key="s.key"
-              class="tlstep"
-              :class="{ 'tlstep--done': s.done, 'tlstep--now': s.now }"
-            >
-              <span class="tlstep__dot">
-                <Icon v-if="s.done" name="check" :size="12" />
-              </span>
-              <div class="tlstep__body">
-                <span class="tlstep__label">{{ s.label }}</span>
-                <span class="tlstep__hint">{{ s.hint }}</span>
-              </div>
-              <time v-if="s.at" class="tlstep__when">{{ dateTime(s.at) }}</time>
-              <span v-else class="tlstep__when tlstep__when--pending">Pendiente</span>
-            </li>
-          </ol>
-        </li>
-      </ul>
-      <EmptyState
-        v-else
-        compact
-        icon="pin"
-        tone="neutral"
-        title="Sin vehículos para seguir."
-        hint="Al recibir un vehículo aparece aquí su llegada; ya parqueado, vuelve cuando lo pidan para entregarlo."
-      />
     </Card>
     </div>
 

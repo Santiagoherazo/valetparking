@@ -113,6 +113,7 @@ supabase migration list   # `20260101001500` debe aparecer como Local | Remote
 | `20260101005100` | `fix_set_user_roles_order.sql`                               | Aplicada (remoto)   |
 | `20260101005200` | `whatsapp.sql`                                               | Aplicada (remoto)   |
 | `20260101005800` | `retiro_reminder.sql`                                        | Aplicada (remoto)   |
+| `20260101005900` | `order_delivery_location.sql`                                | Aplicada (remoto)   |
 
 `20260101005200` monta la integración con la WhatsApp Cloud API de Meta:
 agrega el valor `WHATSAPP` al enum `order_source`, la función
@@ -160,4 +161,9 @@ migracion; la tabla solo es legible por `service_role`). La columna
 `parking_operations.exit_reminder_at` marca cuando ya se aviso para no repetir.
 Verificado en remoto: el tick del cron llamo a la funcion y esta respondio
 `{"stale":1,"notified":1}`.
+
+`20260101005900` agrega `orders.delivery_location` (texto libre) para anotar en
+que ubicacion quedo el vehiculo al entregarse (el punto de entrega puede no ser
+el restaurante/sector pedido al solicitar el retiro) y recrea `dataset_load()`
+para exponer la columna en el RPC que carga el tablero.
 

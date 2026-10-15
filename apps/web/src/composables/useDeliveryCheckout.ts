@@ -19,6 +19,7 @@ import {
   listAssignableValets,
   listStaffOptions,
   setOrderDeliveredBy,
+  setOrderDeliveryLocation,
   setOrderItemStatus,
   setOrderStatus,
   setParkingOperationStatus,
@@ -212,6 +213,10 @@ export function useDeliveryCheckout(run: Run) {
             }),
           );
         }
+
+        // Nuevo lugar donde quedo el vehiculo (el punto de entrega puede no ser
+        // el mismo que se pidio al solicitar el retiro).
+        await setOrderDeliveryLocation(target.orderId, payload.deliveryLocation || null);
 
         if (payload.amount > 0) {
           await createPayment({

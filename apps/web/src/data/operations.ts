@@ -1322,6 +1322,25 @@ export async function setOrderDestination(
   }
 }
 
+/** Ubicacion de entrega (texto libre): a donde llego el vehiculo al entregarse. */
+export async function setOrderDeliveryLocation(
+  orderId: string,
+  location: string | null,
+): Promise<void> {
+  const patch = { delivery_location: location };
+  try {
+    const { error } = await requireSupabase()
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, patch);
+  }
+}
+
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   try {
     const { error } = await requireSupabase()

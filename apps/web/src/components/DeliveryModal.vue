@@ -12,6 +12,8 @@ export interface DeliveryPayload {
   amount: number;
   tip: number;
   collectedBy: string | null;
+  /** Nuevo lugar donde se entrega el vehiculo (texto libre). */
+  deliveryLocation: string;
   /** `true` si el vehículo sale con saldo pendiente (confirmado por el operario). */
   deliverWithBalance: boolean;
   transferMedia: DeliveryMediaDraft[];
@@ -100,6 +102,8 @@ let seq = 1;
 const incidentMedia = ref<Draft[]>([]);
 const incidentNote = ref('');
 const transferMedia = ref<Draft[]>([]);
+/** Nueva ubicacion donde se entrega el vehiculo (texto libre). */
+const deliveryLocation = ref('');
 
 function toAmount(value: number): number {
   const parsed = Number(value);
@@ -157,6 +161,12 @@ const invalidKeys = ref<string[]>([]);
 function confirm(): void {
   const result = validate([
     rule(
+      'deliveryLocation',
+      'Lugar de entrega',
+      deliveryLocation.value.trim().length > 0,
+      'Escribe dónde se entrega el vehículo.',
+    ),
+    rule(
       'amount',
       'Valor entregado',
       Number.isFinite(Number(received.value)) && Number(received.value) >= 0,
@@ -194,6 +204,7 @@ function confirm(): void {
     amount: charged.value,
     tip: tipValue.value,
     collectedBy: collectedBy.value || props.meId,
+    deliveryLocation: deliveryLocation.value.trim(),
     deliverWithBalance: remaining.value > 0 && deliverWithBalance.value,
     transferMedia: toPayload(transferMedia.value),
     incidentHas: hasIncident.value,
@@ -207,7 +218,8 @@ function requestCancel(): void {
   const dirty =
     transferMedia.value.length > 0 ||
     incidentMedia.value.length > 0 ||
-    incidentNote.value.trim() !== '';
+    incidentNote.value.trim() !== '' ||
+    deliveryLocation.value.trim() !== '';
   if (dirty && !window.confirm('Hay archivos o notas sin guardar. ¿Descartarlos?')) return;
   emit('cancel');
 }
@@ -229,6 +241,20 @@ function requestCancel(): void {
         <div><dt>Abonado</dt><dd>{{ money(paid) }}</dd></div>
         <div><dt>Saldo</dt><dd>{{ money(due) }}</dd></div>
       </dl>
+
+      <h4 class="subhead">Lugar de entrega</h4>
+      <label
+        class="field field--wide"
+        :class="{ 'field--invalid': invalidKeys.includes('deliveryLocation') }"
+      >
+        <span>¿Dónde se entrega? (nueva ubicación) *</span>
+        <input
+          v-model="deliveryLocation"
+          class="input"
+          type="text"
+          placeholder="Ej. entrada principal, restaurante X, parqueadero…"
+        />
+      </label>
 
       <template v-if="due > 0">
         <h4 class="subhead">Cobro y delegación</h4>

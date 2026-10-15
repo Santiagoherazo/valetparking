@@ -42,6 +42,7 @@ export const {
   setOrderDeliveredBy,
   setOrderDeliveryAssignment,
   setOrderDestination,
+  setOrderDeliveryLocation,
   setOrderItemStatus,
   createInspection,
   addInspectionPhoto,
