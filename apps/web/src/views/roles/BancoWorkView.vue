@@ -38,6 +38,7 @@ import {
   createVehicle,
   discardPendingOrder,
   findCustomerByPhone,
+  findOpenOrderForVehicle,
   findVehicleByPlate,
   listServiceOptions,
   listStaffOptions,
@@ -449,6 +450,27 @@ async function receive(): Promise<void> {
   if (badFile) {
     reject(badFile, 'vehicleMedia');
     return;
+  }
+
+  // Un mismo carro no puede estar dos veces en el sistema: si la placa ya
+  // tiene una orden sin cerrar (PENDING/IN_PROGRESS), se avisa y no se recibe.
+  // Se comprueba contra el servidor para cubrir el caso de otro dispositivo;
+  // si la comprobacion falla (offline) se intenta recibir igual.
+  const normalizedPlate = form.plate.toUpperCase().replace(/[\s.-]/g, '');
+  try {
+    const knownVehicle = await findVehicleByPlate(form.plate);
+    if (knownVehicle) {
+      const openOrder = await findOpenOrderForVehicle(knownVehicle.id);
+      if (openOrder) {
+        reject(
+          `La placa ${normalizedPlate} ya tiene una orden abierta (${openOrder.orderNumber}). Ciérrala o cancélala antes de recibirla de nuevo.`,
+          'plate',
+        );
+        return;
+      }
+    }
+  } catch {
+    // Sin red: el alta valida igual y el numero de orden no se pierde.
   }
 
   const receiver = auth.profile?.id ?? null;

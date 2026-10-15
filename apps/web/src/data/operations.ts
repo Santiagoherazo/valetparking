@@ -1015,6 +1015,43 @@ function labelFor(id: string, ds: DemoDataset): string {
   return `${known.plate}${known.brand ? ` · ${known.brand}` : ''}${known.model ? ` ${known.model}` : ''}`;
 }
 
+/** Estados de una orden que significan "el vehiculo sigue dentro del servicio". */
+const OPEN_ORDER_STATUSES: readonly OrderStatus[] = ['PENDING', 'IN_PROGRESS'];
+
+export interface OpenOrderMatch {
+  id: string;
+  orderNumber: string;
+}
+
+/**
+ * Busca una orden sin cerrar del mismo vehiculo. Evita que el banco reciba dos
+ * veces el mismo carro: mientras la orden anterior siga PENDING o IN_PROGRESS,
+ * el vehiculo ya esta en el sistema y no debe generar otra orden.
+ *
+ * Offline devuelve `null` (no se puede comprobar): el chequeo local del dataset
+ * en la vista es el que cubre ese caso.
+ */
+export async function findOpenOrderForVehicle(vehicleId: string): Promise<OpenOrderMatch | null> {
+  try {
+    const { data, error } = await requireSupabase()
+      .from('orders')
+      .select('id, order_number')
+      .eq('vehicle_id', vehicleId)
+      .in('status', OPEN_ORDER_STATUSES)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(describeError(error));
+    markOnline();
+    if (!data) return null;
+    return { id: data.id as string, orderNumber: data.order_number as string };
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    return null;
+  }
+}
+
 /* --------------------------------- Ordenes --------------------------------- */
 
 export interface CreateOrderItemInput {
@@ -1044,6 +1081,15 @@ export interface CreatedOrder {
 
 export async function createOrder(input: CreateOrderInput): Promise<CreatedOrder> {
   if (input.items.length === 0) throw new Error('La orden necesita al menos un servicio');
+  // Regla de negocio: un vehiculo no puede tener dos ordenes abiertas a la vez.
+  // Se centraliza aqui para cubrir cualquier punto de alta (banco, consola) y
+  // se comprueba antes de consumir un numero de orden.
+  const open = await findOpenOrderForVehicle(input.vehicleId);
+  if (open) {
+    throw new Error(
+      `El vehículo ya tiene una orden abierta (${open.orderNumber}). Ciérrala o cancélala antes de crear otra.`,
+    );
+  }
   // El id se genera una sola vez y viaja por la via online y la offline: si el
   // INSERT remoto llega al servidor pero la respuesta se pierde, el reintento
   // (offline) usa el mismo id y la PK lo delata como ya sincronizado en lugar

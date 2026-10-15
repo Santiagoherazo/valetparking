@@ -34,6 +34,7 @@ export const {
   setUserRoles,
   createVehicle,
   findVehicleByPlate,
+  findOpenOrderForVehicle,
   createOrder,
   setOrderStatus,
   discardPendingOrder,
