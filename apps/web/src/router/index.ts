@@ -82,7 +82,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/AdminView.vue'),
     meta: { title: 'Administración', adminOnly: true },
   },
-  { path: '/:pathMatch(.*)*', redirect: '/' },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/NotFoundView.vue'),
+    meta: { title: 'Página no encontrada', public: true },
+  },
 ];
 
 export const router = createRouter({
@@ -110,7 +115,10 @@ router.beforeEach(async (to) => {
   }
 
   if (!auth.isAuthenticated) {
-    return { path: '/login', query: { redirect: to.fullPath } };
+    const redirect = to.fullPath || to.path;
+    // Solo permitir rutas internas (no open redirect a dominios externos)
+    const safeRedirect = (redirect.startsWith('/') && !redirect.startsWith('//')) ? redirect : '/';
+    return { path: '/login', query: { redirect: safeRedirect } };
   }
 
   // Defensa en profundidad ademas del chequeo en `signIn`: una sesion ya
