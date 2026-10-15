@@ -2576,29 +2576,25 @@ function assigneeName(orderId: string): string {
   }
 }
 
-/* Tabs de fase: segmentado en pildora, desplazable en el movil. */
+/* Tabs de fase: segmentado en pildora; los 3 botones se reparten el ancho. */
 .tabs {
   display: flex;
   gap: 0.25rem;
   padding: 0.3rem;
   background: var(--surface-3);
   border-radius: var(--radius-pill);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tabs::-webkit-scrollbar {
-  display: none;
+  overflow: hidden;
 }
 
 .tabs__btn {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   min-height: var(--tap);
-  padding: 0 1rem;
+  padding: 0 0.5rem;
   background: transparent;
   border: 0;
   border-radius: var(--radius-pill);
@@ -2633,6 +2629,7 @@ function assigneeName(orderId: string): string {
 }
 
 .tabs__count {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
