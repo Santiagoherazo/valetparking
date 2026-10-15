@@ -382,10 +382,6 @@ function resetForm(): void {
   signaturePad.value?.clear();
 }
 
-function clearMessages(): void {
-  clear();
-}
-
 const lookupState = ref<'idle' | 'found' | 'new'>('idle');
 let lookupTimer: ReturnType<typeof setTimeout> | undefined;
 /** El nombre en pantalla vino del autocompletado (no lo escribio el operador). */
@@ -731,9 +727,13 @@ async function receive(): Promise<void> {
         `(orden ${created.orderNumber}) en ${receipt.value.station}. ` +
         'Responde "retiro" por aquí cuando quieras que lo traigamos a la recepción.',
     }).catch(() => undefined);
+
+    return created;
   }, 'Vehiculo recibido');
 
-  if (ok !== undefined) {
+  // Limpieza automatica al terminar: el formulario queda listo para el siguiente
+  // vehiculo sin que el operador tenga que pulsar nada.
+  if (ok) {
     resetForm();
     step.value = 1;
   }
@@ -1005,9 +1005,6 @@ function assigneeName(orderId: string): string {
     <header class="hero">
       <div class="hero__top">
         <span class="hero__eyebrow">Banco · {{ assignedStation?.name ?? branchName }}</span>
-        <UiButton variant="ghost" size="sm" icon="x" class="hero__clear" @click="clearMessages">
-          Limpiar
-        </UiButton>
       </div>
       <h1 class="hero__title">
         <span class="hero__count">{{ receivedList.length }}</span>
