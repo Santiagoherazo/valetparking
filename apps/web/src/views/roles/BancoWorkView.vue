@@ -62,7 +62,7 @@ import {
   type TrackingEventRecord,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
-import { VEHICLE_BRANDS, VEHICLE_MODELS_BY_BRAND, VEHICLE_COLORS } from '@/lib/vehicle-catalog';
+
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
@@ -93,35 +93,13 @@ const form = reactive({
   phone: '',
   countryCode: '+57',
   plate: '',
-  brandId: '',
-  brandName: '',
-  model: '',
-  color: '',
   serviceId: '',
   hasDamage: false,
   observations: '',
 });
 
 /** Modelos del catalogo para la marca elegida (`otro` = texto libre). */
-const modelOptions = computed(() => {
-  const bid = form.brandId;
-  if (!bid || bid === 'otro') return [] as string[];
-  return (VEHICLE_MODELS_BY_BRAND[bid] as string[]) ?? ([] as string[]);
-});
-
-watch(
-  () => form.brandId,
-  (bid) => {
-    const b = VEHICLE_BRANDS.find((x) => x.id === bid);
-    form.brandName = b?.name ?? '';
-    if (bid !== 'otro') {
-      const opts = modelOptions.value;
-      if (opts.length > 0 && !opts.includes(form.model)) form.model = '';
-    } else {
-      form.model = '';
-    }
-  },
-);
+// (marca, modelo y color fueron eliminados del formulario de recepción)
 
 /** Escáner de placa en vivo: lee la placa desde la cámara, sin tomar foto. */
 const showPlateScanner = ref(false);
@@ -377,10 +355,7 @@ function resetForm(): void {
   form.phone = '';
   form.countryCode = '+57';
   form.plate = '';
-  form.brandId = '';
-  form.brandName = '';
-  form.model = '';
-  form.color = '';
+  form.serviceId = '';
   form.hasDamage = false;
   form.observations = '';
   hasValuables.value = false;
@@ -455,8 +430,8 @@ async function receive(): Promise<void> {
     return;
   }
 
-  // El video es la prueba del estado con el que entra el carro: es lo unico que
-  // permite responder despues por rayones o golpes. La foto solo complementa.
+  // El video es la prueba del estado con el que entra el carro: es OBLIGATORIO.
+  // La foto es opcional y sirve para enfocar un detalle.
   const vehicleItems = vehicleMedia.value.filter((v) => v.file);
   if (!vehicleItems.some((item) => item.mediaType === 'VIDEO')) {
     reject('El video del vehículo es obligatorio.', 'vehicleMedia');
@@ -494,9 +469,9 @@ async function receive(): Promise<void> {
       const vehicleId = await createVehicle({
         userId: customer.id,
         plate: form.plate,
-        brand: form.brandName || undefined,
-        model: form.model || undefined,
-        color: form.color || undefined,
+    brand: undefined,
+    model: undefined,
+    color: undefined,
         vehicleType: 'CAR',
       });
       vehicle = { id: vehicleId, plate: form.plate.toUpperCase(), label: form.plate };
@@ -1133,48 +1108,6 @@ function assigneeName(orderId: string): string {
               Leer placa
             </UiButton>
           </div>
-          <label class="field">
-            <span class="field__label">Marca</span>
-            <select v-model="form.brandId" class="input">
-              <option value="">Seleccione marca</option>
-              <option v-for="b in VEHICLE_BRANDS" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field__label">Modelo</span>
-            <select
-              v-model="form.model"
-              class="input"
-              :disabled="!form.brandId || (form.brandId !== 'otro' && modelOptions.length === 0)"
-            >
-              <option value="">Seleccione modelo</option>
-              <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
-              <option v-if="form.brandId === 'otro'" value="Otro">Otro</option>
-            </select>
-            <input
-              v-if="form.brandId === 'otro'"
-              v-model="form.model"
-              class="input"
-              type="text"
-              placeholder="Especifique modelo"
-              style="margin-top: 8px"
-            />
-          </label>
-          <label class="field">
-            <span class="field__label">Color</span>
-            <select v-model="form.color" class="input">
-              <option value="">Seleccione color</option>
-              <option v-for="c in VEHICLE_COLORS" :key="c" :value="c">{{ c }}</option>
-            </select>
-            <input
-              v-if="form.color === 'Otro'"
-              v-model="form.color"
-              class="input"
-              type="text"
-              placeholder="Especifique color"
-              style="margin-top: 8px"
-            />
-          </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('serviceId') }">
             <span class="field__label">Servicio *</span>
             <select v-model="form.serviceId" class="input">
@@ -1241,9 +1174,13 @@ function assigneeName(orderId: string): string {
 
       <div v-show="step === 3" class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
         <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehículo</h3>
-        <div class="capture-row">
-          <label class="pick pick--primary">
-            <Icon name="camera" :size="14" /> Grabar video
+        <p class="capture-callout">
+          <Icon name="camera" :size="18" />
+          El video del vehículo es <strong>OBLIGATORIO</strong>. La foto es opcional.
+        </p>
+        <div class="capture-row capture-row--highlight">
+          <label class="pick pick--primary pick--large">
+            <Icon name="camera" :size="18" /> Grabar video (obligatorio)
             <input
               class="hidden-input"
               type="file"
@@ -1253,7 +1190,7 @@ function assigneeName(orderId: string): string {
             />
           </label>
           <label class="pick">
-            <Icon name="image" :size="14" /> Subir foto
+            <Icon name="image" :size="16" /> Subir foto (opcional)
             <input
               class="hidden-input"
               type="file"
@@ -1262,7 +1199,6 @@ function assigneeName(orderId: string): string {
               @change="captureVehicleMedia($event, 'PHOTO')"
             />
           </label>
-          <span class="hint">El video del vehículo es obligatorio; la foto es para enfocar algo puntual.</span>
         </div>
         <div v-if="vehicleMedia.length" class="media-list">
           <div v-for="(item, index) in vehicleMedia" :key="item.id" class="media-row">
@@ -1302,12 +1238,12 @@ function assigneeName(orderId: string): string {
         <div class="form-grid">
           <label class="field field--span">
             <span class="field__label">Comentarios / observaciones</span>
-            <input
+            <textarea
               v-model="form.observations"
               class="input"
-              type="text"
+              rows="3"
               placeholder="Rayón lateral, espejo, estado general..."
-            />
+            ></textarea>
           </label>
         </div>
         <label class="field field--check">
@@ -1922,6 +1858,33 @@ function assigneeName(orderId: string): string {
   align-items: center;
   gap: 0.6rem;
   flex-wrap: wrap;
+}
+
+.capture-row--highlight {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 2px dashed color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--radius-lg);
+  padding: 0.75rem;
+}
+
+.capture-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.pick--large {
+  min-height: calc(var(--tap) + 4px);
+  padding: 0 1.25rem;
+  font-size: 0.95rem;
 }
 
 .media-list {
