@@ -77,6 +77,7 @@ const ADMIN_NAV: NavGroup[] = [
       { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes' },
       { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse' },
       { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock' },
+      { to: '/admin?tab=cronograma', label: 'Cronograma', icon: 'calendar' },
     ],
   },
   {
