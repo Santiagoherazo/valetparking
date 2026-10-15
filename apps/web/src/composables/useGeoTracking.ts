@@ -1,15 +1,22 @@
 /**
  * Seguimiento GPS del valet con geocercas.
  *
- * Mientras el valet tiene un traslado activo, se vigila su ubicacion y, cuando
- * cruza el radio de un parqueadero, se registra ENTER/EXIT en `tracking_events`
- * (lo que el banco ve como bitacora). Es "best-effort": ningun fallo de red o
- * de permiso debe interrumpir la operacion.
+ * Mientras el valet tiene un trabajo activo, se vigila su ubicacion y, cuando
+ * cruza el radio de un parqueadero o de una estacion (punto de referencia de la
+ * ruta), se registra ENTER/EXIT en `tracking_events` (lo que el banco ve como
+ * bitacora). Asi la bitacora se actualiza sola: aunque el valet no marque
+ * "iniciar ruta", al salir del parqueadero y al pasar por cada punto de
+ * referencia el BANCO lo ve sin intervencion. Es "best-effort": ningun fallo de
+ * red o de permiso debe interrumpir la operacion.
  */
 
 import { onBeforeUnmount, ref } from 'vue';
-import { recordTrackingEvent, type ParkingLotOption } from '@/core/operations';
-import { haversineMeters, nearestGeofence, type GeoPoint } from '@/lib/geo';
+import {
+  recordTrackingEvent,
+  type ParkingLotOption,
+  type StationOption,
+} from '@/core/operations';
+import { haversineMeters, nearestGeofence, withinGeofence, type GeoPoint } from '@/lib/geo';
 
 export interface GeoTrackingContext {
   /** Orden en curso (la bitacora del banco se filtra por orden). */
@@ -17,10 +24,17 @@ export interface GeoTrackingContext {
   branchId: () => string | null;
   userId: () => string | null;
   lots: () => ParkingLotOption[];
+  stations: () => StationOption[];
 }
 
 /** No se evalua mas de una vez cada 10 s: el estado solo cambia al cruzar. */
 const THROTTLE_MS = 10_000;
+
+interface Fence extends GeoPoint {
+  id: string;
+  kind: 'lot' | 'station';
+  radiusM: number;
+}
 
 export function useGeoTracking(context: GeoTrackingContext) {
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
@@ -32,36 +46,55 @@ export function useGeoTracking(context: GeoTrackingContext) {
 
   let watchId: number | null = null;
   let lastEvalAt = 0;
-  let inside = false;
+  /** Geocercas (parqueadero o punto) en las que esta el valet ahora. */
+  let insideFences = new Map<string, Fence>();
 
-  function fencesWithCoords(): Array<ParkingLotOption & GeoPoint> {
+  function lotFences(): Fence[] {
     return context
       .lots()
       .filter(
         (lot): lot is ParkingLotOption & GeoPoint =>
           lot.isActive && lot.latitude != null && lot.longitude != null,
-      );
+      )
+      .map((lot) => ({
+        id: lot.id,
+        kind: 'lot' as const,
+        radiusM: lot.radiusM,
+        latitude: lot.latitude,
+        longitude: lot.longitude,
+      }));
+  }
+
+  function stationFences(): Fence[] {
+    return context
+      .stations()
+      .filter(
+        (station): station is StationOption & GeoPoint =>
+          station.isActive && station.latitude != null && station.longitude != null,
+      )
+      .map((station) => ({
+        id: station.id,
+        kind: 'station' as const,
+        radiusM: station.radiusM,
+        latitude: station.latitude,
+        longitude: station.longitude,
+      }));
   }
 
   async function logEvent(
     eventType: 'ENTER' | 'EXIT',
-    parkingLotId: string,
+    fence: Fence,
     point: GeoPoint,
     accuracyM: number | null,
   ): Promise<void> {
-    const lot = context.lots().find((l) => l.id === parkingLotId);
-    const distanceM =
-      lot?.latitude != null && lot?.longitude != null
-        ? Math.round(
-            haversineMeters(point, { latitude: lot.latitude, longitude: lot.longitude }),
-          )
-        : null;
+    const distanceM = Math.round(haversineMeters(point, fence));
     try {
       await recordTrackingEvent({
         orderId: context.orderId(),
         branchId: context.branchId(),
         userId: context.userId(),
-        parkingLotId,
+        parkingLotId: fence.kind === 'lot' ? fence.id : null,
+        stationId: fence.kind === 'station' ? fence.id : null,
         eventType,
         latitude: point.latitude,
         longitude: point.longitude,
@@ -82,28 +115,32 @@ export function useGeoTracking(context: GeoTrackingContext) {
       latitude: position.coords.latitude,
       longitude: position.coords.longitude,
     };
-    const nearest = nearestGeofence(point, fencesWithCoords());
-    if (!nearest) return;
-    lastDistanceM.value = Math.round(nearest.distanceM);
     const accuracyM = Number.isFinite(position.coords.accuracy)
       ? position.coords.accuracy
       : null;
 
-    if (nearest.inside) {
-      if (!inside || insideLotId.value !== nearest.fence.id) {
-        if (inside && insideLotId.value) {
-          void logEvent('EXIT', insideLotId.value, point, accuracyM);
-        }
-        inside = true;
-        insideLotId.value = nearest.fence.id;
-        void logEvent('ENTER', nearest.fence.id, point, accuracyM);
-      }
-    } else if (inside && insideLotId.value) {
-      const exited = insideLotId.value;
-      inside = false;
-      insideLotId.value = null;
-      void logEvent('EXIT', exited, point, accuracyM);
+    // Distancia al parqueadero mas cercano (solo para la pista de UI).
+    const nearestLot = nearestGeofence(point, lotFences());
+    lastDistanceM.value = nearestLot ? Math.round(nearestLot.distanceM) : null;
+
+    // Geocercas activas ahora (parqueaderos + puntos de referencia).
+    const nextInside = new Map<string, Fence>();
+    for (const fence of [...lotFences(), ...stationFences()]) {
+      if (withinGeofence(point, fence).inside) nextInside.set(fence.id, fence);
     }
+
+    // Salidas: estaba dentro y ya no.
+    for (const [id, fence] of insideFences) {
+      if (!nextInside.has(id)) void logEvent('EXIT', fence, point, accuracyM);
+    }
+    // Entradas: no estaba y ahora si.
+    for (const [id, fence] of nextInside) {
+      if (!insideFences.has(id)) void logEvent('ENTER', fence, point, accuracyM);
+    }
+    insideFences = nextInside;
+
+    const insideLot = [...nextInside.values()].find((fence) => fence.kind === 'lot');
+    insideLotId.value = insideLot?.id ?? null;
   }
 
   function onError(err: GeolocationPositionError): void {
@@ -115,10 +152,11 @@ export function useGeoTracking(context: GeoTrackingContext) {
 
   function start(): void {
     if (!supported || active.value) return;
-    if (fencesWithCoords().length === 0) return;
+    if (lotFences().length + stationFences().length === 0) return;
     active.value = true;
     error.value = null;
     lastEvalAt = 0;
+    insideFences = new Map();
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
       maximumAge: 15_000,
@@ -132,7 +170,7 @@ export function useGeoTracking(context: GeoTrackingContext) {
       watchId = null;
     }
     active.value = false;
-    inside = false;
+    insideFences = new Map();
     insideLotId.value = null;
   }
 

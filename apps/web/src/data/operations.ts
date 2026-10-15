@@ -823,6 +823,7 @@ export interface TrackingEventRecord {
   branchId: string | null;
   userId: string | null;
   parkingLotId: string | null;
+  stationId: string | null;
   eventType: TrackingEventType;
   latitude: number | null;
   longitude: number | null;
@@ -835,7 +836,7 @@ export async function listTrackingEvents(orderId?: string | null): Promise<Track
   let query = requireSupabase()
     .from('tracking_events')
     .select(
-      'id, order_id, branch_id, user_id, parking_lot_id, event_type, latitude, longitude, accuracy_m, distance_m, occurred_at',
+      'id, order_id, branch_id, user_id, parking_lot_id, station_id, event_type, latitude, longitude, accuracy_m, distance_m, occurred_at',
     )
     .order('occurred_at', { ascending: false })
     .limit(200);
@@ -848,6 +849,7 @@ export async function listTrackingEvents(orderId?: string | null): Promise<Track
     branchId: (row.branch_id as string | null) ?? null,
     userId: (row.user_id as string | null) ?? null,
     parkingLotId: (row.parking_lot_id as string | null) ?? null,
+    stationId: (row.station_id as string | null) ?? null,
     eventType: row.event_type as TrackingEventType,
     latitude: row.latitude == null ? null : Number(row.latitude),
     longitude: row.longitude == null ? null : Number(row.longitude),
@@ -861,7 +863,8 @@ export interface RecordTrackingEventInput {
   orderId?: string | null;
   branchId?: string | null;
   userId?: string | null;
-  parkingLotId: string;
+  parkingLotId?: string | null;
+  stationId?: string | null;
   eventType: TrackingEventType;
   latitude: number;
   longitude: number;
@@ -876,7 +879,8 @@ export async function recordTrackingEvent(input: RecordTrackingEventInput): Prom
       order_id: input.orderId ?? null,
       branch_id: input.branchId ?? null,
       user_id: input.userId ?? null,
-      parking_lot_id: input.parkingLotId,
+      parking_lot_id: input.parkingLotId ?? null,
+      station_id: input.stationId ?? null,
       event_type: input.eventType,
       latitude: input.latitude,
       longitude: input.longitude,

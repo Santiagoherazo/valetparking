@@ -89,6 +89,7 @@ const REALTIME_TABLES = [
   'damage_claims',
   'ratings',
   'shift_schedules',
+  'tracking_events',
 ] as const;
 
 export function startAutoRefresh(

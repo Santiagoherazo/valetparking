@@ -33,9 +33,11 @@ import {
   createParkingOperation,
   listOrderMedia,
   listParkingLots,
+  listStations,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
+  type StationOption,
 } from '@/core/operations';
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
@@ -194,12 +196,21 @@ const retiros = computed<DeliveryTarget[]>(() =>
 /* ------------------------ Rastreo GPS de las geocercas --------------------- */
 
 const lots = ref<ParkingLotOption[]>([]);
+const stations = ref<StationOption[]>([]);
 
 async function loadLots(): Promise<void> {
   try {
     lots.value = await listParkingLots(branchId.value);
   } catch {
     lots.value = [];
+  }
+}
+
+async function loadStations(): Promise<void> {
+  try {
+    stations.value = await listStations(branchId.value);
+  } catch {
+    stations.value = [];
   }
 }
 
@@ -221,6 +232,7 @@ const geo = useGeoTracking({
   branchId: () => branchId.value,
   userId: () => auth.profile?.id ?? null,
   lots: () => lots.value,
+  stations: () => stations.value,
 });
 const {
   active: geoActive,
@@ -230,7 +242,9 @@ const {
 } = geo;
 
 /** Solo se rastrea cuando hay trabajo en curso y hay geocercas que vigilar. */
-const trackingReady = computed(() => hasActiveJob.value && lots.value.length > 0);
+const trackingReady = computed(
+  () => hasActiveJob.value && lots.value.length + stations.value.length > 0,
+);
 watch(
   trackingReady,
   (on) => {
@@ -240,7 +254,10 @@ watch(
   { immediate: true },
 );
 
-onMounted(loadLots);
+onMounted(() => {
+  void loadLots();
+  void loadStations();
+});
 
 /* ------------------------------- Historial --------------------------------- */
 

@@ -1075,6 +1075,12 @@ function spaceLabel(spaceId: string | null): string {
   return space ? `Espacio ${space.code} · ${space.zone}` : 'En el parqueadero';
 }
 
+/** Nombre del punto de referencia (estacion) al que corresponde un evento GPS. */
+function stationNameOf(stationId: string | null): string {
+  if (!stationId) return 'Punto de referencia';
+  return stations.value.find((s) => s.id === stationId)?.name ?? 'Punto de referencia';
+}
+
 type TimelinePhase = 'ingreso' | 'retiro';
 
 /**
@@ -1105,6 +1111,36 @@ const timeline = computed<TimelineItem[]>(() =>
     .map((order) => {
       const op = dataset.value.parkingOperations.find((p) => p.orderId === order.id);
       const station = stations.value.find((s) => s.id === order.stationId);
+
+      // La ruta se arma sola con los eventos GPS de la orden: cuando el valet
+      // sale del parqueadero (inicio de ruta) y cada vez que cruza un punto de
+      // referencia, sin que tenga que marcar nada a mano. Si el retiro ya se
+      // pidio, se ignoran los eventos del ingreso (recien recibido el carro).
+      const after = op?.exitRequestedAt ?? null;
+      const events = (dataset.value.tracking ?? [])
+        .filter((e) => e.orderId === order.id)
+        .filter((e) => after == null || e.occurredAt >= after);
+      const gpsExitAt =
+        events
+          .filter((e) => e.eventType === 'EXIT' && e.parkingLotId != null)
+          .map((e) => e.occurredAt)
+          .sort()[0] ?? null;
+      const seenStations = new Set<string>();
+      const pointSteps: Omit<TimelineStep, 'done' | 'now'>[] = [];
+      for (const e of events
+        .filter((e) => e.eventType === 'ENTER' && e.stationId != null)
+        .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt))) {
+        const sid = e.stationId as string;
+        if (seenStations.has(sid)) continue;
+        seenStations.add(sid);
+        pointSteps.push({
+          key: `punto-${sid}`,
+          label: `Paso por ${stationNameOf(sid)}`,
+          hint: 'Detectado por ubicación',
+          at: e.occurredAt,
+        });
+      }
+
       const raw: Omit<TimelineStep, 'done' | 'now'>[] =
         timelinePhase(order.id) === 'retiro'
           ? [
@@ -1115,15 +1151,20 @@ const timeline = computed<TimelineItem[]>(() =>
                 at: op?.exitRequestedAt ?? null,
               },
               {
-                key: 'listo',
-                label: 'Listo en el parqueadero',
-                hint: spaceLabel(op?.parkingSpaceId ?? null),
-                at: op?.readyAt ?? null,
+                key: 'ruta',
+                label: 'En ruta al destino',
+                hint: gpsExitAt
+                  ? 'Salida del parqueadero detectada por ubicación'
+                  : spaceLabel(op?.parkingSpaceId ?? null),
+                at: gpsExitAt ?? op?.readyAt ?? op?.exitAt ?? null,
               },
+              ...pointSteps,
               {
                 key: 'entrega',
                 label: 'Entregado',
-                hint: 'Llegó al punto de entrega',
+                hint: order.deliveryLocation
+                  ? `Punto: ${order.deliveryLocation}`
+                  : 'Llegó al punto de entrega',
                 at: op?.exitAt ?? null,
               },
             ]

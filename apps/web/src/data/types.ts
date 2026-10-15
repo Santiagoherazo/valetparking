@@ -208,8 +208,22 @@ export interface DemoParkingOperation {
   status: ParkingOperationStatus;
 }
 
-export interface DemoAssignment {
+export interface DemoTrackingEvent {
   id: string;
+  orderId: string | null;
+  branchId: string | null;
+  userId: string | null;
+  parkingLotId: string | null;
+  stationId: string | null;
+  eventType: 'ENTER' | 'EXIT';
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  distanceM: number | null;
+  occurredAt: string;
+}
+
+export interface DemoAssignment {  id: string;
   orderItemId: string;
   orderId: string;
   staffId: string;
@@ -294,6 +308,7 @@ export interface DemoDataset {
   damageClaims: DamageClaim[];
   ratings: Rating[];
   shifts: DemoShift[];
+  tracking: DemoTrackingEvent[];
 }
 
 export const ACTIVE_OPERATION_STATUSES: readonly ParkingOperationStatus[] = [

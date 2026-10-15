@@ -47,6 +47,7 @@ import type {
   DemoServiceRate,
   DemoShift,
   DemoSpace,
+  DemoTrackingEvent,
   DemoUser,
   DemoVehicle,
   DamageClaim,
@@ -283,6 +284,21 @@ interface RawPhoto {
   photo_url: string;
 }
 
+interface RawTracking {
+  id: string;
+  order_id: string | null;
+  branch_id: string | null;
+  user_id: string | null;
+  parking_lot_id: string | null;
+  station_id: string | null;
+  event_type: 'ENTER' | 'EXIT';
+  latitude: number | null;
+  longitude: number | null;
+  accuracy_m: number | null;
+  distance_m: number | null;
+  occurred_at: string;
+}
+
 interface RawInspection {
   id: string;
   order_id: string;
@@ -363,6 +379,7 @@ interface DatasetLoadPayload {
   damageClaims?: RawDamageClaim[];
   ratings?: RawRating[];
   shifts?: RawShift[];
+  tracking?: RawTracking[];
 }
 
 /**
@@ -413,6 +430,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
   const damageClaims = payload.damageClaims ?? [];
   const ratings = payload.ratings ?? [];
   const shifts = payload.shifts ?? [];
+  const tracking = payload.tracking ?? [];
 
   const mappedRoles: DemoRole[] = roles.map((r) => ({ id: r.id, code: r.code, name: r.name }));
 
@@ -650,6 +668,21 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     isActive: s.is_active,
   }));
 
+  const mappedTracking: DemoTrackingEvent[] = tracking.map((e) => ({
+    id: e.id,
+    orderId: e.order_id,
+    branchId: e.branch_id,
+    userId: e.user_id,
+    parkingLotId: e.parking_lot_id,
+    stationId: e.station_id,
+    eventType: e.event_type,
+    latitude: e.latitude == null ? null : num(e.latitude),
+    longitude: e.longitude == null ? null : num(e.longitude),
+    accuracyM: e.accuracy_m == null ? null : num(e.accuracy_m),
+    distanceM: e.distance_m == null ? null : num(e.distance_m),
+    occurredAt: e.occurred_at,
+  }));
+
   return {
     roles: mappedRoles,
     branches: mappedBranches,
@@ -669,5 +702,6 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     damageClaims: mappedDamageClaims,
     ratings: mappedRatings,
     shifts: mappedShifts,
+    tracking: mappedTracking,
   };
 }

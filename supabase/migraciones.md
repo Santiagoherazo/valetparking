@@ -190,3 +190,11 @@ job `shift-close-dispatch`) que detecta el turno cuyo `end_time` cae en el minut
 actual y cierra su caja en cada sede. `shift_closures` es de solo lectura para
 `authenticated` (por sede); las funciones solo las ejecuta `service_role`.
 
+`20260101006200` agrega la bitacora por puntos de referencia. Agrega
+`station_id` a `tracking_events` para registrar tambien los cruces de las
+geocercas de `stations` (puntos de referencia), no solo de los parqueaderos: asi
+el BANCO ve la ruta actualizarse sola cuando el valet sale del parqueadero
+(inicio de ruta) y cada vez que pasa por un punto, sin marcarlo a mano. Recrea
+`dataset_load()` con el bloque `tracking` (ultimos 1000 eventos),
+`dataset_change_marker()` con la tabla y publica `tracking_events` en Realtime.
+

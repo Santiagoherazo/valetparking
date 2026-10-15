@@ -993,5 +993,6 @@ export function generateDataset(seed = 20260101): DemoDataset {
     damageClaims,
     ratings,
     shifts,
+    tracking: [],
   };
 }
