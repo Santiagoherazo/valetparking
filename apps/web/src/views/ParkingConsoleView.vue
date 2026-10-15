@@ -25,7 +25,7 @@ import { required } from '@/lib/validation';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run } = useOpsAction();
 
 const live = store.live;
 
@@ -156,7 +156,6 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
     <Card tone="ink" :level="1" icon="warehouse" title="Consola de parqueo" hint="Entrada al patio, permanencia y salida.">
       <template #actions>
         <UiButton variant="primary" size="sm" icon="plus" :disabled="!live" @click="showForm = true">Nuevo parqueo</UiButton>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
       </template>
       <div class="hero">
         <p class="hero__num">{{ activeOperations.filter((op) => op.status === 'PARKED').length }}</p>

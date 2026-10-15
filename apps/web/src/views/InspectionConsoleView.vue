@@ -24,7 +24,7 @@ import { required } from '@/lib/validation';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run } = useOpsAction();
 
 const live = store.live;
 
@@ -115,7 +115,6 @@ async function viewSignature(orderId: string): Promise<void> {
     <Card tone="ink" :level="1" icon="shield" title="Consola de inspecciones" hint="Verificación al recibir y al entregar.">
       <template #actions>
         <UiButton variant="primary" size="sm" icon="plus" :disabled="!live" @click="showForm = true">Nueva inspección</UiButton>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
       </template>
       <div class="hero">
         <p class="hero__num">{{ inspections.length }}</p>

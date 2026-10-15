@@ -35,7 +35,7 @@ import { required, rule } from '@/lib/validation';
 const store = useDataStore();
 const auth = useAuthStore();
 const { dataset, branches, activeBranch } = storeToRefs(store);
-const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, reject, run } = useOpsAction();
 
 const live = store.live;
 
@@ -266,7 +266,6 @@ async function confirmCancel(): Promise<void> {
     <Card tone="ink" :level="1" icon="clipboard-check" title="Consola de órdenes" hint="Arranque de servicios y cierre.">
       <template #actions>
         <UiButton variant="primary" size="sm" icon="plus" :disabled="!live" @click="showForm = true">Nueva orden</UiButton>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
       </template>
       <div class="hero">
         <p class="hero__num">{{ recentOrders.filter((o) => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length }}</p>

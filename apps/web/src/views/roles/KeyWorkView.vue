@@ -40,7 +40,7 @@ import { duration, time } from '@/lib/format';
 const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, run, clear } = useOpsAction();
+const { busy, error, notice, run } = useOpsAction();
 
 const now = useNow();
 
@@ -323,7 +323,6 @@ const pickerRow = ref<ParkRow | null>(null);
           <p class="hero__num">{{ parkable.length + activeOperations.length }}</p>
           <p class="hero__label">vehículos a tu cargo</p>
         </div>
-        <UiButton variant="ghost" size="sm" icon="x" class="hero__btn" @click="clear">Limpiar</UiButton>
       </div>
       <StatRail>
         <StatTile label="Por estacionar" :value="parkable.length" icon="circle-parking" tone="ink" hint="Llaves por recibir" />
@@ -541,11 +540,6 @@ const pickerRow = ref<ParkRow | null>(null);
 .hero__label {
   font-size: 0.82rem;
   color: var(--on-ink-muted);
-}
-
-.hero__btn {
-  color: var(--on-ink);
-  min-height: var(--tap);
 }
 
 .tabs {

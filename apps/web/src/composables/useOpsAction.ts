@@ -3,10 +3,14 @@
  * del dataset tras cada operacion.
  */
 
-import { ref } from 'vue';
+import { onScopeDispose, ref, watch } from 'vue';
 import { useDataStore } from '@/stores/data';
 import { describeError } from '@/lib/supabase';
 import { validate as runChecks, type Check, type ValidationResult } from '@/lib/validation';
+
+/** Cuanto dura en pantalla cada mensaje antes de borrarse solo. */
+const DISMISS_ERROR_MS = 8000;
+const DISMISS_NOTICE_MS = 6000;
 
 export function useOpsAction() {
   const store = useDataStore();
@@ -88,6 +92,37 @@ export function useOpsAction() {
     notice.value = null;
     invalidKeys.value = [];
   }
+
+  /**
+   * Los avisos se borran solos: el operador no deberia tener que pulsar nada
+   * para limpiar el banner. Cada mensaje nuevo reinicia su propio temporizador.
+   */
+  let errorTimer: ReturnType<typeof setTimeout> | undefined;
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  watch(error, (value) => {
+    if (errorTimer) clearTimeout(errorTimer);
+    if (value) {
+      errorTimer = setTimeout(() => {
+        error.value = null;
+        invalidKeys.value = [];
+      }, DISMISS_ERROR_MS);
+    }
+  });
+
+  watch(notice, (value) => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    if (value) {
+      noticeTimer = setTimeout(() => {
+        notice.value = null;
+      }, DISMISS_NOTICE_MS);
+    }
+  });
+
+  onScopeDispose(() => {
+    if (errorTimer) clearTimeout(errorTimer);
+    if (noticeTimer) clearTimeout(noticeTimer);
+  });
 
   return { busy, error, notice, invalidKeys, validate, reject, run, clear };
 }

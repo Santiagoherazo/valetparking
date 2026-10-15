@@ -26,7 +26,7 @@ import { useAuthStore } from '@/stores/auth';
 const store = useDataStore();
 const auth = useAuthStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, invalidKeys, validate, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, validate, run } = useOpsAction();
 
 /** El reembolso es de tesorería: solo Banco y Administrador (permiso payments.refund). */
 const canRefund = auth.can(['ADMIN', 'DEVELOPER', 'BANCO']);
@@ -164,7 +164,6 @@ async function doRefund(id: string): Promise<void> {
     <Card tone="ink" :level="1" icon="circle-dollar" title="Consola de pagos" hint="Cobro de órdenes abiertas y reembolsos.">
       <template #actions>
         <UiButton variant="primary" size="sm" icon="plus" :disabled="!live" @click="showForm = true">Nuevo pago</UiButton>
-        <UiButton variant="ghost" size="sm" icon="x" @click="clear">Limpiar mensajes</UiButton>
       </template>
       <div class="hero">
         <p class="hero__num hero__num--money">
