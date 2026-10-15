@@ -41,11 +41,12 @@
   --accent-line: #d91e1840;
   --on-accent: #ffffff;
 
-  /* Tarjeta de enfasis (clara en tema claro, carbon en tema oscuro) */
-  --ink: #e9ebf0;
-  --ink-2: #dfe2e8;
+  /* Superficie de enfasis: un paso por debajo de las tarjetas blancas para
+     que la tarjeta principal no se pierda sobre el fondo gris. */
+  --ink: #d4dae6;
+  --ink-2: #c3cbdb;
   --on-ink: #14181f;
-  --on-ink-muted: #5d6677;
+  --on-ink-muted: #434d5d;
 
   /* Estados: color fuerte de texto + fondo suave + borde */
   --good: #0b7a54;
