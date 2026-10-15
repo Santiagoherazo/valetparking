@@ -14,7 +14,8 @@
  *
  * `--accent` es el rojo de marca para FONDOS (botones, estado activo).
  * `--accent-text` es su version legible para TEXTO e iconos sobre superficies.
- * `--ink*` es la superficie de enfasis; sigue el tema (clara en claro, carbon en oscuro).
+ * `--ink*` es la superficie de enfasis; sigue el tema (azul suave en claro,
+ * carbon en oscuro). El azul complementa al rojo de marca sin competir con el.
  */
 
 :root,
@@ -43,10 +44,10 @@
 
   /* Superficie de enfasis: un paso por debajo de las tarjetas blancas para
      que la tarjeta principal no se pierda sobre el fondo gris. */
-  --ink: #d4dae6;
-  --ink-2: #c3cbdb;
-  --on-ink: #14181f;
-  --on-ink-muted: #434d5d;
+  --ink: #c6d9f7;
+  --ink-2: #b1c9f3;
+  --on-ink: #0d1e3f;
+  --on-ink-muted: #3a5382;
 
   /* Estados: color fuerte de texto + fondo suave + borde */
   --good: #0b7a54;
