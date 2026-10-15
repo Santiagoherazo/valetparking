@@ -40,6 +40,7 @@ import {
   listStations,
   listParkingLots,
   listShifts,
+  listShiftClosures,
   setSectorParkingLot,
   setUserRoles,
   setUserStations,
@@ -52,11 +53,12 @@ import {
   type SectorOption,
   type ServiceRecord,
   type ShiftRecord,
+  type ShiftClosureRecord,
   type StationOption,
   type ParkingLotOption,
 } from '@/core/operations';
 import { activeShift } from '@/lib/shifts';
-import { dateTime } from '@/lib/format';
+import { dateTime, money } from '@/lib/format';
 
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
@@ -784,6 +786,8 @@ async function onSectorLot(s: SectorOption, event: Event): Promise<void> {
 
 const shifts = ref<ShiftRecord[]>([]);
 const shiftsBusy = ref(false);
+const closures = ref<ShiftClosureRecord[]>([]);
+const closuresBusy = ref(false);
 
 const currentShift = computed(() => activeShift(dataset.value.shifts));
 
@@ -796,6 +800,39 @@ async function loadShifts(): Promise<void> {
   } finally {
     shiftsBusy.value = false;
   }
+}
+
+/** Cierres de caja automaticos: el turno que termino y como quedo su caja. */
+async function loadClosures(): Promise<void> {
+  closuresBusy.value = true;
+  try {
+    closures.value = await listShiftClosures(null, 24);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    closuresBusy.value = false;
+  }
+}
+
+function closureShiftName(shiftId: string): string {
+  return shifts.value.find((s) => s.id === shiftId)?.name ?? '—';
+}
+
+function closureDate(iso: string): string {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function closureAt(iso: string): string {
+  return new Date(iso).toLocaleString('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 /* ------------------------------- Novedades --------------------------------- */
@@ -1147,7 +1184,7 @@ async function loadTab(value: Tab): Promise<void> {
       await loadLots();
       break;
     case 'shifts':
-      await loadShifts();
+      await Promise.all([loadShifts(), loadClosures()]);
       break;
     case 'cronograma':
       await Promise.all([loadStations(), loadShifts()]);
@@ -2420,6 +2457,56 @@ watch(tab, (value) => {
           />
 
           <EmptyState v-else compact icon="clock" tone="warn" title="Sin turnos configurados." />
+        </Card>
+
+        <Card
+          :level="2"
+          flush
+          icon="banknote"
+          title="Cierres de caja"
+          hint="Al terminar cada turno se cierra la caja y los vehículos sin entregar pasan al personal del turno entrante."
+        >
+          <div v-if="closures.length > 0" class="table-wrap table-inset">
+            <table class="shifts-table">
+              <thead>
+                <tr>
+                  <th>Turno</th>
+                  <th>Día</th>
+                  <th>Cierre</th>
+                  <th>Cobrado</th>
+                  <th>Pendientes</th>
+                  <th>Reasignados</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in closures" :key="c.id">
+                  <td><span class="cell-strong">{{ closureShiftName(c.shiftId) }}</span></td>
+                  <td class="mono">{{ closureDate(c.entryDate) }}</td>
+                  <td class="mono">{{ closureAt(c.closedAt) }}</td>
+                  <td class="mono">{{ money(c.collected) }}</td>
+                  <td class="mono">{{ c.pending }}</td>
+                  <td class="mono">{{ c.reassigned }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <EmptyState
+            v-else-if="closuresBusy"
+            compact
+            icon="loader"
+            tone="info"
+            title="Cargando cierres de caja."
+          />
+
+          <EmptyState
+            v-else
+            compact
+            icon="banknote"
+            tone="neutral"
+            title="Aún no hay cierres de caja."
+            hint="Se registran automáticamente al terminar cada turno."
+          />
         </Card>
 
         <div v-if="editShift" class="modal" @click.self="editShift = null">

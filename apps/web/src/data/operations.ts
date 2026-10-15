@@ -2135,6 +2135,47 @@ export async function updateShift(id: string, patch: ShiftPatch): Promise<void> 
   if (error) throw new Error(describeError(error));
 }
 
+export interface ShiftClosureRecord {
+  id: string;
+  branchId: string;
+  shiftId: string;
+  shiftCode: string;
+  entryDate: string;
+  closedAt: string;
+  collected: number;
+  pending: number;
+  reassigned: number;
+}
+
+/** Cierres de caja por turno (los mas recientes primero). */
+export async function listShiftClosures(
+  branchId?: string | null,
+  limit = 30,
+): Promise<ShiftClosureRecord[]> {
+  let query = requireSupabase()
+    .from('shift_closures')
+    .select('id, branch_id, shift_id, entry_date, closed_at, collected, pending, reassigned, shift:shift_schedules(code)')
+    .order('closed_at', { ascending: false })
+    .limit(limit);
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((r) => {
+    const shift = (Array.isArray(r.shift) ? r.shift[0] : r.shift) as { code?: string } | null;
+    return {
+      id: r.id as string,
+      branchId: r.branch_id as string,
+      shiftId: r.shift_id as string,
+      shiftCode: shift?.code ?? '—',
+      entryDate: r.entry_date as string,
+      closedAt: r.closed_at as string,
+      collected: Number(r.collected ?? 0),
+      pending: Number(r.pending ?? 0),
+      reassigned: Number(r.reassigned ?? 0),
+    };
+  });
+}
+
 /* -------------------------------- Cronograma ------------------------------- */
 
 /**

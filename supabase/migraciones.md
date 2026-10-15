@@ -178,3 +178,15 @@ ve "Entregar el vehiculo" sin cobro. Incluye el RPC `delegate_delivery_and_payme
 (SECURITY DEFINER, exige `assignments.manage` + acceso a la sede) y recrea
 `dataset_load()` con la nueva columna.
 
+`20260101006100` agrega el cierre de caja automatico por turno. Nueva tabla
+`shift_closures` (sede, turno, dia operativo, ventana, cobrado, pendientes,
+reasignados) y dos funciones `security definer`: `close_shift(sede, turno, dia)`
+(idempotente por sede/turno/dia) que registra el cierre —cobrado del turno segun
+`payments` y pendientes = ordenes con vehiculo no entregado
+(`RECEIVED`/`PARKED`/`EXIT_REQUESTED`/`READY_FOR_DELIVERY`)— y reasigna esos
+pendientes round-robin al personal del turno entrante tomado de
+`schedule_entries`; y `close_shift_dispatch()` (cada minuto por `pg_cron`,
+job `shift-close-dispatch`) que detecta el turno cuyo `end_time` cae en el minuto
+actual y cierra su caja en cada sede. `shift_closures` es de solo lectura para
+`authenticated` (por sede); las funciones solo las ejecuta `service_role`.
+
