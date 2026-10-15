@@ -38,12 +38,43 @@ const PUSH_SEND_SECRET = Deno.env.get('PUSH_SEND_SECRET') ?? '';
 const TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 
+/** Comparacion de secretos en tiempo constante (evita filtrar por temporizacion). */
+function secretEquals(a: string, b: string): boolean {
+  if (a.length === 0 || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 interface Body {
   userIds?: string[];
   title?: string;
   body?: string;
   url?: string;
   data?: Record<string, string>;
+}
+
+const MAX_TITLE = 120;
+const MAX_BODY = 500;
+
+/**
+ * Solo rutas internas. Un `url` arbitrario llegaba a `clients.openWindow(url)` y
+ * a `fcm_options.link`: `//evil.com`, `/\evil.com` o `https://evil.com` abren
+ * un sitio externo (phishing) desde una notificacion de la app.
+ */
+function internalUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '/';
+  return /^\/(?![/\\])/.test(raw) ? raw : '/';
+}
+
+/** Normaliza el aviso: acota el texto y deja el `url` como ruta interna. */
+function normalizedNotice(body: Body): Body {
+  return {
+    title: (typeof body.title === 'string' ? body.title : '').slice(0, MAX_TITLE) || undefined,
+    body: typeof body.body === 'string' ? body.body.slice(0, MAX_BODY) : undefined,
+    url: internalUrl(body.url),
+    data: body.data,
+  };
 }
 
 interface ServiceAccount {
@@ -160,9 +191,10 @@ async function isPrivilegedCaller(admin: SupabaseClient, req: Request): Promise<
     .select('roles!users_role_id_fkey(code)')
     .eq('id', data.user.id)
     .maybeSingle();
-  const code = Array.isArray(caller?.roles)
-    ? (caller?.roles[0] as { code?: string } | undefined)?.code
-    : (caller?.roles as { code?: string } | null)?.code;
+  const roles = caller?.roles as unknown;
+  const code = Array.isArray(roles)
+    ? (roles[0] as { code?: string } | undefined)?.code
+    : (roles as { code?: string } | null)?.code;
   if (code === 'ADMIN') return true;
 
   const [{ data: canOrders }, { data: canUsers }] = await Promise.all([
@@ -182,7 +214,7 @@ Deno.serve(async (req) => {
     });
 
     const providedSecret = req.headers.get('x-push-secret') ?? '';
-    const secretOk = PUSH_SEND_SECRET.length > 0 && providedSecret === PUSH_SEND_SECRET;
+    const secretOk = PUSH_SEND_SECRET.length > 0 && secretEquals(providedSecret, PUSH_SEND_SECRET);
     if (!secretOk && !(await isPrivilegedCaller(admin, req))) {
       return json({ error: 'No autorizado' }, 403);
     }
@@ -205,11 +237,12 @@ Deno.serve(async (req) => {
     const tokens = [...new Set((rows ?? []).map((r) => r.token as string))];
     if (tokens.length === 0) return json({ ok: true, sent: 0, tokens: 0 });
 
+    const notice = normalizedNotice(body);
     const bearer = await accessToken(account);
     let sent = 0;
     const invalid: string[] = [];
     for (const token of tokens) {
-      const result = await sendToToken(account.project_id, token, bearer, body);
+      const result = await sendToToken(account.project_id, token, bearer, notice);
       if (result === 'ok') sent += 1;
       else if (result === 'invalid') invalid.push(token);
     }

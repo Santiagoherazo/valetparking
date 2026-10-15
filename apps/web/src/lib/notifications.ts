@@ -148,7 +148,8 @@ function detailOf(notification: {
   return {
     title: notification.title ?? (notification.data?.title as string | undefined) ?? 'ValetParking',
     body: notification.body ?? (notification.data?.body as string | undefined) ?? '',
-    url: typeof url === 'string' && url.startsWith('/') ? url : '/',
+    // Solo rutas internas: `startsWith('/')` dejaba pasar `//evil.com` (host externo).
+    url: typeof url === 'string' && /^\/(?![/\\])/.test(url) ? url : '/',
   };
 }
 

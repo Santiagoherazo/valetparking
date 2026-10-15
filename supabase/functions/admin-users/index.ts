@@ -54,13 +54,29 @@ Deno.serve(async (req) => {
     const { data: userData, error: userError } = await callerClient.auth.getUser();
     if (userError || !userData.user) return json({ error: 'Token invalido' }, 401);
 
-    const { data: caller, error: callerError } = await admin
-      .from('users')
-      .select('id, roles!users_role_id_fkey(code)')
-      .eq('id', userData.user.id)
-      .maybeSingle();
+    // El rol activo del frontend es de la interfaz, pero el permiso real es la
+    // union de roles (primario + adicionales): un ADMIN no primario tambien debe
+    // poder gestionar cuentas, no solo quien lo tiene como rol primario.
+    const [{ data: caller, error: callerError }, { data: extraRoles, error: rolesError }] =
+      await Promise.all([
+        admin
+          .from('users')
+          .select('id, roles!users_role_id_fkey(code)')
+          .eq('id', userData.user.id)
+          .maybeSingle(),
+        admin.from('user_roles').select('roles(code)').eq('user_id', userData.user.id),
+      ]);
     if (callerError) return json({ error: callerError.message }, 500);
-    if (roleCodeOf(caller?.roles) !== 'ADMIN' && roleCodeOf(caller?.roles) !== 'DEVELOPER') {
+    if (rolesError) return json({ error: rolesError.message }, 500);
+
+    const codes = new Set<string>();
+    const primary = roleCodeOf(caller?.roles);
+    if (primary) codes.add(primary);
+    for (const row of extraRoles ?? []) {
+      const code = roleCodeOf((row as { roles?: unknown }).roles);
+      if (code) codes.add(code);
+    }
+    if (!codes.has('ADMIN') && !codes.has('DEVELOPER')) {
       return json({ error: 'Solo un administrador puede gestionar cuentas' }, 403);
     }
 

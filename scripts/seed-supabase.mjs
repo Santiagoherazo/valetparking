@@ -38,11 +38,22 @@ loadEnvFile('.env');
 
 const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const PASSWORD = process.env.SEED_PASSWORD ?? 'Valet2026*';
+const PASSWORD = process.env.SEED_PASSWORD;
 
 if (!url || !serviceKey) {
-  console.error('Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY (o VITE_SUPABASE_URL).');
+  console.error('Falta configurar las credenciales del proyecto.');
   process.exit(1);
+}
+
+if (!PASSWORD) {
+  console.error(
+    'Falta SEED_PASSWORD: define una clave para las cuentas sembradas (no hay una por defecto).',
+  );
+  process.exit(1);
+}
+
+if (!/(localhost|127\.0\.0\.1)/.test(url)) {
+  console.warn(`Aviso: el seed apunta a un proyecto no local (${url}); creara cuentas ahi.`);
 }
 
 const supabase = createClient(url, serviceKey, {
@@ -649,7 +660,7 @@ async function main() {
 
   console.log('Seed completado.');
   console.log('');
-  console.log('Cuentas (password: ' + PASSWORD + '):');
+  console.log('Cuentas (password: la definida en SEED_PASSWORD):');
   for (const s of STAFF) console.log(`  ${s.role.padEnd(12)} ${s.email}`);
   console.log(`  CUSTOMER     ${CLIENT_NAMES.length} clientes de datos (sin cuenta)`);
 }

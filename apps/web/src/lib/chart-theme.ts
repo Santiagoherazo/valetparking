@@ -208,6 +208,16 @@ function statusColor(name: string): string | undefined {
   return map[key];
 }
 
+/** El tooltip se pinta como HTML: un nombre con `<`/`&` no debe inyectar markup. */
+function escapeHtml(value: unknown): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** Dona para distribuciones por categoria; en movil la leyenda va debajo. */
 export function pieOption(
   pairs: readonly { name: string; value: number }[],
@@ -222,7 +232,7 @@ export function pieOption(
       ...tooltip(),
       formatter: (params: unknown) => {
         const p = params as { name: string; value: number; percent: number };
-        return `${p.name}<br/><b>${p.value.toLocaleString('es-CO')}${unit}</b> · ${p.percent}%`;
+        return `${escapeHtml(p.name)}<br/><b>${p.value.toLocaleString('es-CO')}${escapeHtml(unit)}</b> · ${p.percent}%`;
       },
     },
     legend: narrow

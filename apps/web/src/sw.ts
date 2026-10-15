@@ -16,6 +16,11 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: unknown };
 
 precacheAndRoute(self.__WB_MANIFEST as never);
 
+/** Solo rutas internas: `//evil.com`, `/\evil.com` y esquemas abren sitios externos. */
+function internalUrl(raw: unknown): string {
+  return typeof raw === 'string' && /^\/(?![/\\])/.test(raw) ? raw : '/';
+}
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -45,7 +50,7 @@ if (firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
         body,
         icon: '/icon-192.png',
         badge: '/icon-192.png',
-        data: { url: data.url ?? '/' },
+        data: { url: internalUrl(data.url) },
       });
     });
   } catch {
@@ -55,11 +60,14 @@ if (firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const url = internalUrl(event.notification.data && event.notification.data.url);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ('focus' in client) return client.focus();
+      // Si ya hay una ventana abierta, enfocarla Y navegar al aviso: antes solo
+      // se enfocaba y el usuario no llegaba a la pantalla de la notificacion.
+      const client = list.find((c) => 'focus' in c);
+      if (client) {
+        return client.focus().then(() => ('navigate' in client ? client.navigate(url) : undefined));
       }
       return self.clients.openWindow(url);
     }),
