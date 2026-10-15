@@ -201,11 +201,8 @@ function onTo(value: string): void {
     min-height: var(--control-h);
   }
 
-  .filters__segmented {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .filters__segment {
+    flex: 1 1 calc(33.333% - 2px);
     min-height: var(--tap);
   }
 }
@@ -240,8 +237,8 @@ function onTo(value: string): void {
 }
 
 .filters__segmented {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   background: var(--surface-3);
   border-radius: var(--radius-lg);
   padding: 3px;
@@ -251,6 +248,7 @@ function onTo(value: string): void {
 }
 
 .filters__segment {
+  flex: 1 1 auto;
   border: 0;
   background: transparent;
   color: var(--text-2);
