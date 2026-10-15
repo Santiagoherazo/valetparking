@@ -238,6 +238,8 @@ export interface VehicleOption {
   id: string;
   plate: string;
   label: string;
+  /** Dueno del vehiculo (para impedir registrar la placa a otro cliente). */
+  customerId?: string | null;
 }
 
 export async function listVehiclesForUser(userId: string): Promise<VehicleOption[]> {
@@ -979,7 +981,7 @@ export async function findVehicleByPlate(plate: string): Promise<VehicleOption |
   try {
     const { data, error } = await requireSupabase()
       .from('vehicles')
-      .select('id, plate, brand, model')
+      .select('id, plate, brand, model, customer_id')
       .eq('plate', normalized)
       .maybeSingle();
     if (error) throw new Error(describeError(error));
@@ -989,6 +991,7 @@ export async function findVehicleByPlate(plate: string): Promise<VehicleOption |
       id: data.id as string,
       plate: data.plate as string,
       label: `${data.plate}${data.brand ? ` · ${data.brand}` : ''}${data.model ? ` ${data.model}` : ''}`,
+      customerId: (data.customer_id as string | null) ?? null,
     };
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
@@ -996,7 +999,7 @@ export async function findVehicleByPlate(plate: string): Promise<VehicleOption |
     const ds = await liveDataset();
     const known = ds.vehicles.find((v) => v.plate === normalized);
     if (known) {
-      return { id: known.id, plate: normalized, label: labelFor(known.id, ds) };
+      return { id: known.id, plate: normalized, label: labelFor(known.id, ds), customerId: known.userId ?? null };
     }
     const local = (await listLocalVehicles()).find((v) => v.plate === normalized);
     if (local) {
@@ -1004,6 +1007,7 @@ export async function findVehicleByPlate(plate: string): Promise<VehicleOption |
         id: local.id,
         plate: normalized,
         label: `${normalized}${local.brand ? ` · ${local.brand}` : ''}${local.model ? ` ${local.model}` : ''}`,
+        customerId: local.customer_id,
       };
     }
     return null;

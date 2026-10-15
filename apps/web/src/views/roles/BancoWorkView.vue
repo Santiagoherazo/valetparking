@@ -464,7 +464,10 @@ function onCustomerTyped(): void {
   autofilled = false;
 }
 
-watch(() => [form.countryCode, form.phone] as const, scheduleLookup);
+watch(() => [form.countryCode, form.phone] as const, () => {
+  scheduleLookup();
+  schedulePlateCheck();
+});
 
 /* --------------------- Placa ya registrada (duplicado) -------------------- */
 /**
@@ -481,16 +484,35 @@ function schedulePlateCheck(): void {
 
 async function checkPlate(): Promise<void> {
   const plate = form.plate.trim();
-  if (!plate) return;
+  if (!plate) {
+    plateAlert.value = null;
+    return;
+  }
+  const phone = `${form.countryCode}${form.phone.trim()}`;
   try {
     const known = await findVehicleByPlate(plate);
-    if (!known) return;
-    const open = await findOpenOrderForVehicle(known.id);
     // Una respuesta lenta no debe pisar una placa que ya cambio.
     if (form.plate.trim() !== plate) return;
-    plateAlert.value = open
-      ? `Ya existe un registro con esta placa (${open.orderNumber}).`
-      : null;
+    if (!known) {
+      plateAlert.value = null;
+      return;
+    }
+    const open = await findOpenOrderForVehicle(known.id);
+    if (form.plate.trim() !== plate) return;
+    if (open) {
+      plateAlert.value = `Ya existe un registro con esta placa (${open.orderNumber}).`;
+      return;
+    }
+    // La placa ya pertenece a otro cliente: no se puede reingresar a otro nombre.
+    if (known.customerId && lookupState.value !== 'idle') {
+      const owner = await findCustomerByPhone(phone);
+      if (form.plate.trim() !== plate) return;
+      if (!owner || owner.id !== known.customerId) {
+        plateAlert.value = 'Esta placa ya está registrada a otro cliente.';
+        return;
+      }
+    }
+    plateAlert.value = null;
   } catch {
     /* sin red: el alta vuelve a validar antes de crear la orden */
   }
@@ -579,6 +601,16 @@ async function receive(): Promise<void> {
         plateAlert.value = message;
         reject(message, 'plate');
         return;
+      }
+      // La placa ya es de otro cliente: no se puede registrar a otro nombre.
+      if (knownVehicle.customerId) {
+        const owner = await findCustomerByPhone(phone);
+        if (!owner || owner.id !== knownVehicle.customerId) {
+          const message = 'Esta placa ya está registrada a otro cliente.';
+          plateAlert.value = message;
+          reject(message, 'plate');
+          return;
+        }
       }
     }
   } catch {
