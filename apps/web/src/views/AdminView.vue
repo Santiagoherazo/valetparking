@@ -18,6 +18,7 @@ import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SearchSelect from '@/components/SearchSelect.vue';
+import ScheduleCalendar from '@/components/ScheduleCalendar.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
@@ -72,7 +73,7 @@ function windowOk(start: string, end: string): boolean {
   return end > start;
 }
 
-type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts';
+type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts' | 'cronograma';
 const tab = ref<Tab>('sedes');
 
 /**
@@ -102,7 +103,15 @@ const ADMIN_NAV: AdminNavGroup[] = [
   },
   {
     section: 'Operación',
-    items: [{ id: 'shifts', label: 'Turnos', icon: 'clock', hint: 'Horarios del personal' }],
+    items: [
+      { id: 'shifts', label: 'Turnos', icon: 'clock', hint: 'Horarios del personal' },
+      {
+        id: 'cronograma',
+        label: 'Cronograma',
+        icon: 'calendar',
+        hint: 'Turnos, puestos y personal por fecha',
+      },
+    ],
   },
   {
     section: 'Catálogo',
@@ -1019,6 +1028,12 @@ const statTiles = computed<AdminStat[]>(() => {
           tone: currentShift.value ? 'ink' : 'warn',
         },
       ];
+    case 'cronograma':
+      return [
+        { label: 'Turnos activos', value: shifts.value.filter((s) => s.isActive).length, icon: 'clock', tone: 'accent' },
+        { label: 'Puestos', value: stations.value.length, icon: 'warehouse' },
+        { label: 'Personal', value: users.value.length, icon: 'users' },
+      ];
     case 'users':
     default: {
       const roles = new Set(users.value.flatMap((u) => u.roles)).size;
@@ -1103,6 +1118,9 @@ onMounted(async () => {
           <Icon name="circle-check" :size="15" />
           {{ notice }}
         </p>
+
+    <!-- ------------------------------ Cronograma ---------------------------- -->
+    <ScheduleCalendar v-if="tab === 'cronograma'" />
 
     <!-- ------------------------------- Cuentas ------------------------------ -->
     <template v-if="tab === 'users'">

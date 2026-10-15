@@ -2028,6 +2028,105 @@ export async function updateShift(id: string, patch: ShiftPatch): Promise<void> 
   if (error) throw new Error(describeError(error));
 }
 
+/* -------------------------------- Cronograma ------------------------------- */
+
+/**
+ * Una entrada del cronograma: una persona en un puesto (estacion) durante un
+ * turno en una fecha concreta. El nombre/ubicacion del puesto se resuelve con
+ * `station_id`; la persona con `user_id`.
+ */
+export interface ScheduleEntryRecord {
+  id: string;
+  entryDate: string;
+  shiftId: string;
+  stationId: string;
+  userId: string;
+  role: string;
+  branchId: string | null;
+  notes: string | null;
+}
+
+export interface ScheduleEntryInput {
+  entryDate: string;
+  shiftId: string;
+  stationId: string;
+  userId: string;
+  role: string;
+  branchId?: string | null;
+  notes?: string | null;
+}
+
+/** Entradas del cronograma dentro de un rango de fechas (inclusive). */
+export async function listScheduleEntries(
+  from: string,
+  to: string,
+): Promise<ScheduleEntryRecord[]> {
+  const { data, error } = await requireSupabase()
+    .from('schedule_entries')
+    .select('id, entry_date, shift_id, station_id, user_id, role, branch_id, notes')
+    .gte('entry_date', from)
+    .lte('entry_date', to)
+    .order('entry_date', { ascending: true });
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((r) => ({
+    id: r.id as string,
+    entryDate: r.entry_date as string,
+    shiftId: r.shift_id as string,
+    stationId: r.station_id as string,
+    userId: r.user_id as string,
+    role: r.role as string,
+    branchId: (r.branch_id as string | null) ?? null,
+    notes: (r.notes as string | null) ?? null,
+  }));
+}
+
+export async function createScheduleEntry(input: ScheduleEntryInput): Promise<string> {
+  const result = await requireSupabase()
+    .from('schedule_entries')
+    .insert({
+      entry_date: input.entryDate,
+      shift_id: input.shiftId,
+      station_id: input.stationId,
+      user_id: input.userId,
+      role: input.role,
+      branch_id: input.branchId ?? null,
+      notes: input.notes ?? null,
+    })
+    .select('id')
+    .single();
+  return unwrap(result as DbResult<{ id: string }>, 'No se pudo crear la entrada del cronograma')
+    .id;
+}
+
+export interface ScheduleEntryPatch {
+  entryDate?: string;
+  shiftId?: string;
+  stationId?: string;
+  userId?: string;
+  role?: string;
+  branchId?: string | null;
+  notes?: string | null;
+}
+
+export async function updateScheduleEntry(id: string, patch: ScheduleEntryPatch): Promise<void> {
+  const row: Record<string, unknown> = {};
+  if (patch.entryDate !== undefined) row.entry_date = patch.entryDate;
+  if (patch.shiftId !== undefined) row.shift_id = patch.shiftId;
+  if (patch.stationId !== undefined) row.station_id = patch.stationId;
+  if (patch.userId !== undefined) row.user_id = patch.userId;
+  if (patch.role !== undefined) row.role = patch.role;
+  if (patch.branchId !== undefined) row.branch_id = patch.branchId;
+  if (patch.notes !== undefined) row.notes = patch.notes;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await requireSupabase().from('schedule_entries').update(row).eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
+export async function deleteScheduleEntry(id: string): Promise<void> {
+  const { error } = await requireSupabase().from('schedule_entries').delete().eq('id', id);
+  if (error) throw new Error(describeError(error));
+}
+
 /* --------------------------- Notificaciones push --------------------------- */
 
 export interface PushTokenRecord {
