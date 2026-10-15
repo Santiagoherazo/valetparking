@@ -167,3 +167,14 @@ que ubicacion quedo el vehiculo al entregarse (el punto de entrega puede no ser
 el restaurante/sector pedido al solicitar el retiro) y recrea `dataset_load()`
 para exponer la columna en el RPC que carga el tablero.
 
+`20260101006000` separa en `orders` la entrega del pago. Agrega
+`payment_delegated_to` / `payment_delegated_at`: cuando el BANCO elige un valet
+en el campo "Delegar a (opcional)" de la entrega, la orden pasa a ese valet la
+entrega **y** el cobro (`delivery_assigned_to` = quien entrega,
+`payment_delegated_to` = quien cobra) sin que el banco entregue; el pago queda
+registrado a nombre del banco que delego. El valet ve "Entregar y pagar" si
+`payment_delegated_to` es el; si solo tiene la entrega (`delivery_assigned_to`)
+ve "Entregar el vehiculo" sin cobro. Incluye el RPC `delegate_delivery_and_payment`
+(SECURITY DEFINER, exige `assignments.manage` + acceso a la sede) y recrea
+`dataset_load()` con la nueva columna.
+

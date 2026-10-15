@@ -1302,6 +1302,36 @@ export async function setOrderDeliveryAssignment(
   }
 }
 
+/**
+ * El BANCO delega en un valet la entrega y el cobro de una orden. A diferencia
+ * de `setOrderDeliveryAssignment` (solo el conductor), este fija tambien
+ * `payment_delegated_to`: el valet vera "Entregar y pagar".
+ */
+export async function delegateDeliveryAndPayment(
+  orderId: string,
+  userId: string | null,
+): Promise<void> {
+  try {
+    const { error } = await requireSupabase().rpc('delegate_delivery_and_payment', {
+      p_order_id: orderId,
+      p_user_id: userId,
+    });
+    if (error) throw new Error(describeError(error));
+    markOnline();
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await enqueue({
+      id: clientId(),
+      kind: 'RPC',
+      rpcName: 'delegate_delivery_and_payment',
+      table: '',
+      payload: { p_order_id: orderId, p_user_id: userId },
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
+
 /** Registra el destino del vehiculo (restaurante/sector) cuando se pide el retiro. */
 export async function setOrderDestination(
   orderId: string,

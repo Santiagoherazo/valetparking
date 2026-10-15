@@ -12,6 +12,8 @@ export interface DeliveryPayload {
   amount: number;
   tip: number;
   collectedBy: string | null;
+  /** Valet al que el BANCO delega entrega + cobro (null = no delega). */
+  delegateTo: string | null;
   /** Nuevo lugar donde se entrega el vehiculo (texto libre). */
   deliveryLocation: string;
   /** `true` si el vehículo sale con saldo pendiente (confirmado por el operario). */
@@ -55,6 +57,13 @@ const props = withDefaults(
     meLabel?: string;
     staff?: { id: string; label: string }[];
     serverError?: string | null;
+    /**
+     * `false` cuando el valet solo entrega (el BANCO no le delego el cobro):
+     * se oculta toda la seccion de pago y no se registra ningun pago.
+     */
+    collectPayment?: boolean;
+    /** El BANCO puede delegar la entrega + cobro a un valet. */
+    delegatable?: boolean;
   }>(),
   {
     title: 'Entregar vehículo',
@@ -64,6 +73,8 @@ const props = withDefaults(
     meLabel: 'Yo',
     staff: () => [],
     serverError: null,
+    collectPayment: true,
+    delegatable: false,
   },
 );
 
@@ -85,7 +96,8 @@ const emit = defineEmits<{
 
 const method = ref<PaymentMethod>('CASH');
 const received = ref(props.due);
-const collectedBy = ref('');
+/** Valet al que el BANCO delega la entrega + cobro ('' = el banco lo hace). */
+const delegateTo = ref('');
 const hasIncident = ref(false);
 /** True = el operario confirma sacar el vehículo aunque quede saldo por cobrar. */
 const deliverWithBalance = ref(false);
@@ -117,6 +129,10 @@ function toAmount(value: number): number {
 const charged = computed(() => Math.min(toAmount(received.value), Math.max(0, props.due)));
 const tipValue = computed(() => Math.max(0, toAmount(received.value) - Math.max(0, props.due)));
 const remaining = computed(() => Math.max(0, props.due - charged.value));
+/** El BANCO delega entrega + cobro en un valet: no entrega ni cobra aqui. */
+const delegating = computed(() => props.delegatable && delegateTo.value !== '');
+/** Solo hay cobro si el flujo lo permite y no se esta delegando. */
+const collecting = computed(() => props.collectPayment && !delegating.value);
 
 function capture(list: Draft[], event: Event, kind: 'PHOTO' | 'VIDEO'): void {
   const input = event.target as HTMLInputElement;
@@ -159,35 +175,40 @@ const formError = ref<string | null>(null);
 const invalidKeys = ref<string[]>([]);
 
 function confirm(): void {
+  // Delegar entrega + cobro a un valet: el BANCO no entrega ni cobra.
+  const delegating = props.delegatable && delegateTo.value !== '';
+  // Solo se cobra si el flujo lo permite y no se esta delegando.
+  const collecting = props.collectPayment && !delegating;
+
   const result = validate([
     rule(
       'deliveryLocation',
       'Lugar de entrega',
-      deliveryLocation.value.trim().length > 0,
+      delegating || deliveryLocation.value.trim().length > 0,
       'Escribe dónde se entrega el vehículo.',
     ),
     rule(
       'amount',
       'Valor entregado',
-      Number.isFinite(Number(received.value)) && Number(received.value) >= 0,
+      !collecting || (Number.isFinite(Number(received.value)) && Number(received.value) >= 0),
       'Indica cuánto entrega el cliente (número mayor o igual a 0).',
     ),
     rule(
       'incidentNote',
       'Descripción de la novedad',
-      !hasIncident.value || incidentNote.value.trim().length > 0,
+      delegating || !hasIncident.value || incidentNote.value.trim().length > 0,
       'Describe la novedad o desmarca "Reportar novedad / daño".',
     ),
     rule(
       'transfer',
       'Comprobante de transferencia',
-      method.value !== 'TRANSFER' || transferMedia.value.length > 0,
+      delegating || !collecting || method.value !== 'TRANSFER' || transferMedia.value.length > 0,
       'Adjunta el comprobante de la transferencia.',
     ),
     rule(
       'dueBalance',
       'Entrega con saldo pendiente',
-      remaining.value <= 0 || deliverWithBalance.value,
+      delegating || !collecting || remaining.value <= 0 || deliverWithBalance.value,
       'Confirma entregar el vehículo con saldo pendiente para continuar.',
     ),
   ]);
@@ -201,15 +222,16 @@ function confirm(): void {
 
   emit('confirm', {
     method: method.value,
-    amount: charged.value,
-    tip: tipValue.value,
-    collectedBy: collectedBy.value || props.meId,
+    amount: collecting ? charged.value : 0,
+    tip: collecting ? tipValue.value : 0,
+    collectedBy: props.meId,
+    delegateTo: delegating ? delegateTo.value : null,
     deliveryLocation: deliveryLocation.value.trim(),
-    deliverWithBalance: remaining.value > 0 && deliverWithBalance.value,
-    transferMedia: toPayload(transferMedia.value),
-    incidentHas: hasIncident.value,
+    deliverWithBalance: collecting && remaining.value > 0 && deliverWithBalance.value,
+    transferMedia: collecting ? toPayload(transferMedia.value) : [],
+    incidentHas: !delegating && hasIncident.value,
     incidentNote: incidentNote.value,
-    incidentMedia: hasIncident.value ? toPayload(incidentMedia.value) : [],
+    incidentMedia: !delegating && hasIncident.value ? toPayload(incidentMedia.value) : [],
   });
 }
 
@@ -219,6 +241,7 @@ function requestCancel(): void {
     transferMedia.value.length > 0 ||
     incidentMedia.value.length > 0 ||
     incidentNote.value.trim() !== '' ||
+    delegateTo.value !== '' ||
     deliveryLocation.value.trim() !== '';
   if (dirty && !window.confirm('Hay archivos o notas sin guardar. ¿Descartarlos?')) return;
   emit('cancel');
@@ -242,61 +265,70 @@ function requestCancel(): void {
         <div><dt>Saldo</dt><dd>{{ money(due) }}</dd></div>
       </dl>
 
-      <h4 class="subhead">Lugar de entrega</h4>
-      <label
-        class="field field--wide"
-        :class="{ 'field--invalid': invalidKeys.includes('deliveryLocation') }"
-      >
-        <span>¿Dónde se entrega? (nueva ubicación) *</span>
-        <input
-          v-model="deliveryLocation"
-          class="input"
-          type="text"
-          placeholder="Ej. entrada principal, restaurante X, parqueadero…"
-        />
-      </label>
-
-      <template v-if="due > 0">
-        <h4 class="subhead">Cobro y delegación</h4>
-        <div class="grid">
-          <label class="field">
-            <span>Forma de pago</span>
-            <select v-model="method" class="input">
-              <option value="CASH">Efectivo</option>
-              <option value="TRANSFER">Transferencia</option>
-            </select>
-          </label>
-          <label class="field" :class="{ 'field--invalid': invalidKeys.includes('amount') }">
-            <span>Valor entregado</span>
-            <input v-model.number="received" class="input" type="number" min="0" step="1000" />
-          </label>
-          <label class="field">
-            <span>Delegar a (opcional)</span>
-            <select v-model="collectedBy" class="input">
-              <option value="">Yo ({{ meLabel }})</option>
-              <option v-for="s in staff" :key="s.id" :value="s.id">{{ s.label }}</option>
-            </select>
-          </label>
-        </div>
-        <p class="hint">
-          Servicio {{ money(charged) }} · Propina {{ money(tipValue) }} · queda debiendo
-          {{ money(remaining) }}
-        </p>
-        <label
-          v-if="remaining > 0"
-          class="field field--check"
-          :class="{ 'field--invalid': invalidKeys.includes('dueBalance') }"
-        >
-          <input v-model="deliverWithBalance" type="checkbox" />
-          <span>Entregar con saldo pendiente</span>
+      <template v-if="delegatable">
+        <h4 class="subhead">Delegar entrega y cobro</h4>
+        <label class="field field--wide">
+          <span>Asignar a un valet (opcional)</span>
+          <select v-model="delegateTo" class="input">
+            <option value="">No delegar: entrego y cobro yo ({{ meLabel }})</option>
+            <option v-for="s in staff" :key="s.id" :value="s.id">{{ s.label }}</option>
+          </select>
         </label>
-        <p v-if="remaining > 0 && !deliverWithBalance" class="hint">
-          El vehículo saldrá y el saldo quedará pendiente de cobro. Marca la casilla
-          para confirmarlo.
+        <p v-if="delegating" class="hint">
+          La entrega y el cobro pasan a este valet; el pago quedará registrado a tu
+          nombre en caja.
         </p>
       </template>
 
-      <template v-if="method === 'TRANSFER'">
+      <template v-if="!delegating">
+        <h4 class="subhead">Lugar de entrega</h4>
+        <label
+          class="field field--wide"
+          :class="{ 'field--invalid': invalidKeys.includes('deliveryLocation') }"
+        >
+          <span>¿Dónde se entrega? (nueva ubicación) *</span>
+          <input
+            v-model="deliveryLocation"
+            class="input"
+            type="text"
+            placeholder="Ej. entrada principal, restaurante X, parqueadero…"
+          />
+        </label>
+
+        <template v-if="due > 0 && collecting">
+          <h4 class="subhead">Cobro</h4>
+          <div class="grid">
+            <label class="field">
+              <span>Forma de pago</span>
+              <select v-model="method" class="input">
+                <option value="CASH">Efectivo</option>
+                <option value="TRANSFER">Transferencia</option>
+              </select>
+            </label>
+            <label class="field" :class="{ 'field--invalid': invalidKeys.includes('amount') }">
+              <span>Valor entregado</span>
+              <input v-model.number="received" class="input" type="number" min="0" step="1000" />
+            </label>
+          </div>
+          <p class="hint">
+            Servicio {{ money(charged) }} · Propina {{ money(tipValue) }} · queda debiendo
+            {{ money(remaining) }}
+          </p>
+          <label
+            v-if="remaining > 0"
+            class="field field--check"
+            :class="{ 'field--invalid': invalidKeys.includes('dueBalance') }"
+          >
+            <input v-model="deliverWithBalance" type="checkbox" />
+            <span>Entregar con saldo pendiente</span>
+          </label>
+          <p v-if="remaining > 0 && !deliverWithBalance" class="hint">
+            El vehículo saldrá y el saldo quedará pendiente de cobro. Marca la casilla
+            para confirmarlo.
+          </p>
+        </template>
+
+        <template v-if="method === 'TRANSFER' && collecting">
         <h4
           class="subhead"
           :class="{ 'field--invalid': invalidKeys.includes('transfer') }"
@@ -379,13 +411,16 @@ function requestCancel(): void {
         </div>
         <p class="hint">La novedad queda en el historial del vehículo; el cobro se arregla con el dueño.</p>
       </template>
+      </template>
 
       <p v-if="props.serverError" class="banner banner--error" role="alert">{{ props.serverError }}</p>
       <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>
 
       <footer class="modal__foot">
         <button type="button" class="btn" @click="requestCancel">Cancelar</button>
-        <button type="button" class="btn btn--primary" @click="confirm">Confirmar entrega</button>
+        <button type="button" class="btn btn--primary" @click="confirm">
+          {{ delegating ? 'Delegar entrega y cobro' : 'Confirmar entrega' }}
+        </button>
       </footer>
     </div>
   </div>

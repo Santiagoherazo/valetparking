@@ -149,6 +149,7 @@ export interface DemoOrder {
   stationId?: string | null;
   destinationStationId?: string | null;
   deliveryLocation?: string | null;
+  paymentDelegatedTo?: string | null;
   sectorId?: string | null;
   receivedBy?: string | null;
   deliveredBy?: string | null;

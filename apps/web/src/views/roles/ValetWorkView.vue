@@ -45,7 +45,7 @@ const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run } = useOpsAction();
-const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
+const { delivering, openDelivery, confirmDelivery, buildTarget } =
   useDeliveryCheckout(run);
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
@@ -407,9 +407,10 @@ const pendingTotal = computed(
           <span class="job__money-value">{{ money(row.due) }}</span>
           <span class="job__money-sub">Abonado {{ money(row.paid) }}</span>
         </p>
-        <UiButton class="job__primary" variant="primary" size="lg" full-width icon="banknote"
+        <UiButton class="job__primary" variant="primary" size="lg" full-width
+          :icon="row.paymentDelegatedTo === auth.profile?.id ? 'banknote' : 'car'"
           :disabled="busy || !store.live" @click="openDelivery(row)">
-          Entregar y cobrar
+          {{ row.paymentDelegatedTo === auth.profile?.id ? 'Entregar y pagar' : 'Entregar el vehículo' }}
         </UiButton>
         <div class="job__row">
           <UiButton class="tap" variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
@@ -531,7 +532,7 @@ const pendingTotal = computed(
       :order-id="delivering.orderId"
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
-      :staff="collectorOptions"
+      :collect-payment="delivering.paymentDelegatedTo === auth.profile?.id"
       :server-error="error"
       @confirm="confirmDelivery"
       @cancel="delivering = null"

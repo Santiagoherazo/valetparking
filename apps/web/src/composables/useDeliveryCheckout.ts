@@ -16,6 +16,7 @@ import {
   createDamageClaim,
   createInspection,
   createPayment,
+  delegateDeliveryAndPayment,
   listAssignableValets,
   listStaffOptions,
   setOrderDeliveredBy,
@@ -42,6 +43,8 @@ export interface DeliveryTarget {
   total: number;
   paid: number;
   due: number;
+  /** Valet a quien el BANCO delego el cobro (null = lo cobra quien entrega). */
+  paymentDelegatedTo: string | null;
 }
 
 type Run = ReturnType<typeof useOpsAction>['run'];
@@ -69,14 +72,15 @@ export function useDeliveryCheckout(run: Run) {
   });
 
   /**
-   * A quien se le puede delegar el cobro: los valets de la sede (RPC que no
-   * depende de `users.view`) mas los compañeros que el rol si pueda listar. Se
-   * deduplica por id y se excluye al usuario actual.
+   * Valets a quienes el BANCO puede delegar la entrega y el cobro: los de la
+   * sede (RPC que no depende de `users.view`) mas los compañeros con rol VALET
+   * que el rol actual si pueda listar. Se deduplica por id y se excluye al
+   * usuario actual.
    */
-  const collectorOptions = computed(() => {
+  const valetOptions = computed(() => {
     const options = staff.value
-      .filter((s) => s.id !== auth.profile?.id)
-      .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · ${s.roles.join(' + ')}` }));
+      .filter((s) => s.id !== auth.profile?.id && s.roles.includes('VALET'))
+      .map((s) => ({ id: s.id, label: `${s.name} ${s.lastName} · Valet` }));
     const seen = new Set(options.map((o) => o.id));
     for (const v of valets.value) {
       if (v.id === auth.profile?.id || seen.has(v.id)) continue;
@@ -114,6 +118,7 @@ export function useDeliveryCheckout(run: Run) {
       total,
       paid,
       due: Math.max(0, total - paid),
+      paymentDelegatedTo: order?.paymentDelegatedTo ?? null,
     };
   }
 
@@ -134,9 +139,18 @@ export function useDeliveryCheckout(run: Run) {
     const target = delivering.value;
     if (!target) return;
 
+    // Delegar entrega + cobro: el BANCO no entrega; el valet lo hara despues y
+    // el pago quedara registrado a nombre del banco que delego.
+    const delegating = Boolean(payload.delegateTo);
+
     submitting.value = true;
     try {
       const ok = await run(async () => {
+        if (payload.delegateTo) {
+          await delegateDeliveryAndPayment(target.orderId, payload.delegateTo);
+          return true;
+        }
+
         if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
           throw new Error('La transferencia requiere comprobante.');
         }
@@ -237,7 +251,7 @@ export function useDeliveryCheckout(run: Run) {
           await setOrderItemStatus(target.itemId, 'COMPLETED');
         }
         return true;
-      }, `Vehiculo entregado · ${target.plate}`);
+      }, delegating ? `Delegado a un valet · ${target.plate}` : `Vehiculo entregado · ${target.plate}`);
 
       if (ok) {
         delivering.value = null;
@@ -250,7 +264,7 @@ export function useDeliveryCheckout(run: Run) {
 
   return {
     delivering,
-    collectorOptions,
+    valetOptions,
     openDelivery,
     confirmDelivery,
     maybeCompleteDelivery,

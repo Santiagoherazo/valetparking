@@ -41,6 +41,7 @@ export const {
   setOrderReceivedBy,
   setOrderDeliveredBy,
   setOrderDeliveryAssignment,
+  delegateDeliveryAndPayment,
   setOrderDestination,
   setOrderDeliveryLocation,
   setOrderItemStatus,

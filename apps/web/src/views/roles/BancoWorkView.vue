@@ -965,7 +965,7 @@ function waMessage(row: ExitRow): string {
   return `Solicitud de retiro: vehiculo ${row.plate} (orden ${row.orderNumber}). Favor traerlo a la recepcion.`;
 }
 
-const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget, paidFor } =
+const { delivering, valetOptions, openDelivery, confirmDelivery, buildTarget, paidFor } =
   useDeliveryCheckout(run);
 
 const deliverable = computed<DeliveryTarget[]>(() => {
@@ -1957,7 +1957,8 @@ function assigneeName(orderId: string): string {
       :order-id="delivering.orderId"
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
-      :staff="collectorOptions"
+      :staff="valetOptions"
+      delegatable
       :server-error="error"
       @confirm="confirmDelivery"
       @cancel="delivering = null"
