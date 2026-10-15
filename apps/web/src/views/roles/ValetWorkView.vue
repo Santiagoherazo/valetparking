@@ -5,14 +5,14 @@
  * Funciones:
  *   1. Recibir las llaves en la estacion y llevar el vehiculo al
  *      parqueadero (crea la operacion de parqueo en RECEIVED).
- *   2. Ver sus asignaciones de traslado.
- *   3. Buscar el vehiculo en el parqueadero, entregarlo y, si la estacion ya cerro,
- *      cobrar el saldo.
+ *   2. Traer el vehiculo desde el parqueadero cuando el KEY le asigna un
+ *      retiro (llaves/exits).
+ *   3. Entregar el vehiculo al cliente (y cobrar si el BANCO delego el cobro).
+ *   4. Ver el historial de entregas del turno.
  */
 
 import { computed, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import type { AssignmentStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
 import UiButton from '@/components/ui/Button.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
@@ -33,7 +33,6 @@ import {
   createParkingOperation,
   listOrderMedia,
   listParkingLots,
-  setAssignmentStatus,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
@@ -58,17 +57,6 @@ function inBranch(orderBranchId: string): boolean {
   if (branchId.value) return orderBranchId === branchId.value;
   return !store.live;
 }
-
-const NEXT: Partial<Record<AssignmentStatus, AssignmentStatus>> = {
-  ASSIGNED: 'ACCEPTED',
-  ACCEPTED: 'IN_PROGRESS',
-  IN_PROGRESS: 'COMPLETED',
-};
-const ACTION: Partial<Record<AssignmentStatus, string>> = {
-  ASSIGNED: 'Aceptar',
-  ACCEPTED: 'Iniciar',
-  IN_PROGRESS: 'Finalizar',
-};
 
 const serviceOf = (id: string) => dataset.value.services.find((s) => s.id === id);
 const vehiclePlate = (vehicleId: string) =>
@@ -174,21 +162,9 @@ async function viewStatus(row: {
   }
 }
 
-/* ----------------------------- 2. Asignaciones ----------------------------- */
+/* ------------------------------- Ordenes ----------------------------------- */
 
-const mine = computed(() =>
-  dataset.value.assignments
-    .filter((a) => a.staffId === auth.profile?.id)
-    .sort((a, b) => (b.assignedAt ?? '').localeCompare(a.assignedAt ?? '')),
-);
-const openAssignments = computed(() =>
-  mine.value.filter((a) => a.status !== 'COMPLETED' && a.status !== 'CANCELLED'),
-);
 const orderOf = (id: string) => dataset.value.orders.find((o) => o.id === id);
-const assignmentPlate = (orderId: string) => {
-  const order = dataset.value.orders.find((o) => o.id === orderId);
-  return order ? vehiclePlate(order.vehicleId) : '—';
-};
 
 /* --------------------------- 3. Entregas delegadas -------------------------- */
 
@@ -215,12 +191,6 @@ const retiros = computed<DeliveryTarget[]>(() =>
     .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
 );
 
-async function advanceAssignment(id: string, current: AssignmentStatus): Promise<void> {
-  const next = NEXT[current];
-  if (!next) return;
-  await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
-}
-
 /* ------------------------ Rastreo GPS de las geocercas --------------------- */
 
 const lots = ref<ParkingLotOption[]>([]);
@@ -239,17 +209,11 @@ const currentOrderId = computed(
     delegated.value[0]?.orderId ??
     retiros.value[0]?.orderId ??
     pickups.value[0]?.orderId ??
-    openAssignments.value[0]?.orderId ??
     null,
 );
 
 const hasActiveJob = computed(
-  () =>
-    pickups.value.length +
-      openAssignments.value.length +
-      retiros.value.length +
-      delegated.value.length >
-    0,
+  () => pickups.value.length + retiros.value.length + delegated.value.length > 0,
 );
 
 const geo = useGeoTracking({
@@ -280,23 +244,26 @@ onMounted(loadLots);
 
 /* ------------------------------- Historial --------------------------------- */
 
-const doneAssignments = computed(() =>
-  mine.value.filter((a) => a.status === 'COMPLETED' || a.status === 'CANCELLED'),
+/** Vehiculos que este valet ya entrego (conductor que cerro la entrega). */
+const history = computed(() =>
+  dataset.value.parkingOperations
+    .filter((op) => op.status === 'DELIVERED' || op.status === 'COMPLETED')
+    .filter((op) => orderOf(op.orderId)?.deliveredBy === auth.profile?.id)
+    .sort((a, b) => (b.exitAt ?? '').localeCompare(a.exitAt ?? '')),
 );
 
 /* ------------------------------ UI: pestañas ------------------------------- */
 
-type TabId = 'keys' | 'deliveries' | 'pickups' | 'transfers' | 'history';
+type TabId = 'keys' | 'deliveries' | 'pickups' | 'history';
 const tab = ref<TabId>('keys');
 const tabs = computed(() => [
   { id: 'keys' as TabId, label: 'Llaves', count: pickups.value.length },
   { id: 'deliveries' as TabId, label: 'Entregas', count: delegated.value.length },
   { id: 'pickups' as TabId, label: 'Retiros', count: retiros.value.length },
-  { id: 'transfers' as TabId, label: 'Traslados', count: openAssignments.value.length },
-  { id: 'history' as TabId, label: 'Historial', count: doneAssignments.value.length },
+  { id: 'history' as TabId, label: 'Historial', count: history.value.length },
 ]);
 const pendingTotal = computed(
-  () => pickups.value.length + delegated.value.length + retiros.value.length + openAssignments.value.length,
+  () => pickups.value.length + delegated.value.length + retiros.value.length,
 );
 </script>
 
@@ -319,9 +286,7 @@ const pendingTotal = computed(
           :tone="delegated.length ? 'warn' : 'neutral'" hint="Listas para entregar y cobrar" />
         <StatTile label="Retiros por recoger" :value="retiros.length" icon="car"
           :tone="retiros.length ? 'accent' : 'neutral'" hint="Ve al parqueadero" />
-        <StatTile label="Traslados activos" :value="openAssignments.length" icon="arrow-right-left"
-          tone="neutral" hint="Aceptar · iniciar · finalizar" />
-        <StatTile label="Completados" :value="doneAssignments.length" icon="circle-check" tone="good"
+        <StatTile label="Entregados" :value="history.length" icon="circle-check" tone="good"
           hint="Histórico del turno" />
       </StatRail>
     </header>
@@ -452,40 +417,16 @@ const pendingTotal = computed(
     <EmptyState v-else-if="tab === 'pickups'" title="No tienes retiros por recoger."
       hint="Las salidas que el BANCO te asigne aparecen aquí." icon="inbox" />
 
-    <!-- Traslados -->
-    <ul v-if="tab === 'transfers' && openAssignments.length" class="job-list">
-      <li v-for="a in openAssignments" :key="a.id" class="job">
-        <div class="job__head">
-          <div class="job__car"><CarTop /></div>
-          <div class="job__ident">
-            <PlateTag :plate="assignmentPlate(a.orderId)" size="lg" />
-            <p class="job__order">Orden {{ orderOf(a.orderId)?.orderNumber ?? '—' }}</p>
-          </div>
-          <StatusBadge :status="a.status" />
-        </div>
-        <p class="job__line"><span class="job__role">{{ a.assignmentRole }}</span></p>
-        <UiButton v-if="NEXT[a.status]" class="job__primary" variant="primary" size="lg" full-width
-          icon="arrow-right-left" icon-position="right" :disabled="busy || !store.live"
-          @click="advanceAssignment(a.id, a.status)">
-          {{ ACTION[a.status] }}
-        </UiButton>
-      </li>
-    </ul>
-    <EmptyState v-else-if="tab === 'transfers'" title="No tienes traslados asignados."
-      hint="Cuando el BANCO te asigne un traslado aparece aquí para aceptar, iniciar y finalizar." icon="inbox">
-      <UiButton variant="outline" icon="refresh" @click="store.reload()">Actualizar</UiButton>
-    </EmptyState>
-
     <!-- Historial -->
-    <ul v-if="tab === 'history' && doneAssignments.length" class="history__list">
-      <li v-for="a in doneAssignments.slice(0, 30)" :key="a.id" class="history__item">
-        <PlateTag :plate="assignmentPlate(a.orderId)" size="sm" />
-        <span class="history__order">{{ orderOf(a.orderId)?.orderNumber ?? '—' }}</span>
-        <StatusBadge :status="a.status" />
+    <ul v-if="tab === 'history' && history.length" class="history__list">
+      <li v-for="op in history.slice(0, 30)" :key="op.id" class="history__item">
+        <PlateTag :plate="vehiclePlate(op.vehicleId)" size="sm" />
+        <span class="history__order">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
+        <StatusBadge status="DELIVERED" />
       </li>
     </ul>
-    <EmptyState v-else-if="tab === 'history'" title="Aún no hay historial."
-      hint="Los traslados completados o cancelados quedan aquí." icon="clipboard" />
+    <EmptyState v-else-if="tab === 'history'" title="Aún no has entregado vehículos."
+      hint="Los vehículos que entregues quedan listados aquí." icon="clipboard" />
 
     <div v-if="viewing" class="overlay" @click.self="viewing = null">
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Estado del vehículo">
