@@ -32,6 +32,7 @@ import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import StatRail from '@/components/ui/StatRail.vue';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
+import { activeShift, shiftWindow } from '@/lib/shifts';
 import {
   createCustomer,
   createInspection,
@@ -971,6 +972,37 @@ const deliverable = computed<DeliveryTarget[]>(() => {
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
 });
 
+/** Turno en curso segun los horarios configurados (null en los huecos). */
+const currentShift = computed(() => activeShift(dataset.value.shifts));
+
+/**
+ * Cobrado del turno en curso: los pagos aprobados (menos reembolsos) cuya hora
+ * de pago cae dentro de la ventana del turno y pertenecen a ordenes de esta
+ * estacion/sede. Asi el total persiste aunque la orden ya se haya entregado y
+ * se reinicia solo al empezar el siguiente turno.
+ */
+const collected = computed(() => {
+  const shift = currentShift.value;
+  if (!shift) return 0;
+  const { from, to } = shiftWindow(shift);
+  return dataset.value.payments
+    .filter((p) => {
+      if (p.status !== 'APPROVED' && p.status !== 'REFUNDED') return false;
+      if (!p.paidAt) return false;
+      const paidAt = new Date(p.paidAt);
+      if (paidAt < from || paidAt >= to) return false;
+      const order = orderOfId(p.orderId);
+      return order ? inScope(order) : false;
+    })
+    .reduce((sum, p) => sum + p.amount - p.refundedAmount, 0);
+});
+
+/** Texto de apoyo del turno (o el hueco entre turnos). */
+const shiftHint = computed(() => {
+  const shift = currentShift.value;
+  return shift ? `${shift.code} · ${shift.startTime}–${shift.endTime}` : 'Sin turno en curso';
+});
+
 const delegatee = reactive<Record<string, string>>({});
 
 async function delegate(row: DeliveryTarget): Promise<void> {
@@ -1033,9 +1065,10 @@ function assigneeName(orderId: string): string {
         />
         <StatTile
           label="Cobrado"
-          :value="money(deliverable.reduce((sum, row) => sum + row.paid, 0))"
+          :value="money(collected)"
           icon="banknote"
           tone="good"
+          :hint="shiftHint"
         />
         <StatTile
           label="Por cobrar"
