@@ -30,6 +30,10 @@ const apkRelease = ref<ReleaseInfo | null>(null);
 const dismissed = ref(false);
 const installDismissed = ref(false);
 const visible = ref(typeof document === 'undefined' || document.visibilityState === 'visible');
+const apkDownloading = ref(false);
+const apkProgress = ref(0);
+const apkDownloaded = ref(false);
+const apkError = ref<string | null>(null);
 
 const android = isAndroid();
 const nativeApp = isNativePlatform();
@@ -125,8 +129,51 @@ async function reload(): Promise<void> {
   window.location.reload();
 }
 
-function downloadApk(): void {
-  if (apkRelease.value?.downloadUrl) window.location.href = apkRelease.value.downloadUrl;
+async function downloadApk(): Promise<void> {
+  const url = apkRelease.value?.downloadUrl;
+  if (!url) return;
+  apkError.value = null;
+  apkDownloading.value = true;
+  apkProgress.value = 0;
+  apkDownloaded.value = false;
+  try {
+    const response = await fetch(url, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`Error ${response.status}`);
+    const total = Number(response.headers.get('content-length') || '0');
+    const reader = response.body?.getReader();
+    const chunks: BlobPart[] = [];
+    if (reader) {
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.length;
+          if (total > 0) {
+            apkProgress.value = Math.min(100, Math.round((received / total) * 100));
+          } else {
+            apkProgress.value = Math.min(95, apkProgress.value + 10);
+          }
+        }
+      }
+    }
+    const blob = new Blob(chunks as BlobPart[], { type: 'application/vnd.android.package-archive' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const filename = url.split('?')[0]?.split('/').pop();
+    a.download = filename && filename.length > 0 ? filename : 'valetparking.apk';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+    apkProgress.value = 100;
+    apkDownloaded.value = true;
+  } catch (e) {
+    apkError.value = e instanceof Error ? e.message : 'No se pudo descargar el APK';
+  } finally {
+    apkDownloading.value = false;
+  }
 }
 
 function dismissInstall(): void {
@@ -184,6 +231,29 @@ function sizeLabel(bytes: number): string {
       <p class="gate__mandatory">
         Se descarga el APK de Android. Si el sistema lo pide, habilita "Instalar apps desconocidas".
       </p>
+    </div>
+  </div>
+
+  <div v-if="apkDownloading || apkDownloaded" class="gate" role="dialog" aria-modal="true">
+    <div class="gate__card">
+      <p class="gate__eyebrow">Actualización de app</p>
+      <h2 class="gate__title">{{ apkDownloaded ? 'Descarga completada' : 'Descargando APK...' }}</h2>
+      <p v-if="apkDownloading && !apkDownloaded" class="gate__text">
+        Descargando la última versión {{ apkRelease?.version }}. Esto puede tardar unos segundos.
+      </p>
+      <div v-if="apkDownloading && !apkDownloaded" class="progress">
+        <div class="progress__bar" :style="{ width: apkProgress + '%' }"></div>
+      </div>
+      <p v-if="apkProgress > 0 && apkDownloading && !apkDownloaded" class="gate__text">{{ apkProgress }}%</p>
+      <p v-if="apkDownloaded" class="gate__text">
+        El archivo se ha descargado. Instala el APK en tu dispositivo y, si es necesario, vuelve a abrir la app.
+      </p>
+      <p v-if="apkError" class="gate__mandatory">{{ apkError }}</p>
+      <div class="gate__actions">
+        <button v-if="apkDownloaded" type="button" class="btn btn--primary" @click="reload">Recargar página</button>
+        <button v-if="apkDownloaded" type="button" class="btn" @click="apkDownloaded = false; installDismissed = true">Cerrar</button>
+      </div>
+      <p v-if="apkDownloading && !apkDownloaded" class="gate__mandatory">No cierres esta ventana hasta que finalice la descarga.</p>
     </div>
   </div>
 
@@ -340,3 +410,18 @@ function sizeLabel(bytes: number): string {
   }
 }
 </style>
+
+.progress {
+  width: 100%;
+  height: 8px;
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  margin-top: 0.75rem;
+}
+
+.progress__bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
