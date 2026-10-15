@@ -293,9 +293,6 @@ const pendingTotal = computed(
           <p class="hero__num">{{ pendingTotal }}</p>
           <p class="hero__label">{{ pendingTotal === 1 ? 'tarea pendiente' : 'tareas pendientes' }}</p>
         </div>
-        <UiButton variant="ghost" size="sm" icon="refresh" class="hero__btn" @click="store.reload()">
-          Actualizar
-        </UiButton>
       </div>
       <StatRail>
         <StatTile label="Por trasladar" :value="pickups.length" icon="car" tone="ink" hint="Llaves por recibir" />
@@ -368,9 +365,7 @@ const pendingTotal = computed(
       </li>
     </ul>
     <EmptyState v-else-if="tab === 'keys'" title="No hay vehículos listos para trasladar."
-      hint="Cuando el BANCO registre el ingreso de un vehículo aparece aquí para recibir las llaves." icon="inbox">
-      <UiButton variant="outline" icon="refresh" @click="store.reload()">Actualizar</UiButton>
-    </EmptyState>
+      hint="Cuando el BANCO registre el ingreso de un vehículo aparece aquí para recibir las llaves." icon="inbox" />
 
     <!-- Entregas delegadas -->
     <ul v-if="tab === 'deliveries' && delegated.length" class="job-list">
@@ -424,11 +419,6 @@ const pendingTotal = computed(
           :disabled="analyzing" @click="viewStatus(row)">
           Ver evidencia
         </UiButton>
-        <div class="job__row">
-          <UiButton class="tap" variant="outline" icon="refresh" :disabled="busy" @click="store.reload()">
-            Actualizar
-          </UiButton>
-        </div>
       </li>
     </ul>
     <EmptyState v-else-if="tab === 'pickups'" title="No tienes retiros por recoger."
