@@ -28,12 +28,14 @@ import {
   createAssignment,
   createParkingOperation,
   listAssignableValets,
+  setOrderDeliveryAssignment,
   setOrderItemStatus,
   setParkingOperationSpace,
   setParkingOperationStatus,
   uploadOrderMedia,
   type AssignableValet,
 } from '@/core/operations';
+import { notifyPush } from '@/lib/notifications';
 import { required, validate, type Check } from '@/lib/validation';
 import { duration, time } from '@/lib/format';
 
@@ -298,7 +300,96 @@ async function advance(op: { id: string; status: ParkingOperationStatus; orderIt
   if (!next) return;
   const ok = await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`);
   if (ok && next === 'COMPLETED') {
-    await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio de parqueo completado');
+    await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio completado');
+  }
+}
+
+/* --------------------------- Marcar listo (retiro) ------------------------- */
+
+/**
+ * El retiro lo pide el BANCO, pero el conductor que trae el vehiculo de vuelta
+ * al punto de entrega se asigna aqui, al marcarlo listo. Elegirlo avisa al
+ * BANCO quien va en camino.
+ */
+interface ReadyRow {
+  opId: string;
+  orderId: string;
+  plate: string;
+  orderNumber: string;
+}
+
+const readying = ref<ReadyRow | null>(null);
+const driverId = ref('');
+const readyError = ref<string | null>(null);
+
+/** Boton de la tarjeta: el retiro pide conductor antes de avanzar. */
+function primaryAction(op: {
+  id: string;
+  orderId: string;
+  vehicleId: string;
+  status: ParkingOperationStatus;
+  orderItemId: string;
+}): void {
+  if (op.status === 'EXIT_REQUESTED') {
+    openReady(op);
+    return;
+  }
+  void advance(op);
+}
+
+function openReady(op: { id: string; orderId: string; vehicleId: string }): void {
+  readyError.value = null;
+  // Si el BANCO ya habia delegado la entrega, se respeta su eleccion.
+  driverId.value = orderOf(op.orderId)?.deliveryAssignedTo ?? '';
+  readying.value = {
+    opId: op.id,
+    orderId: op.orderId,
+    plate: vehicleOf(op.vehicleId)?.plate ?? '—',
+    orderNumber: orderOf(op.orderId)?.orderNumber ?? '—',
+  };
+}
+
+function closeReady(): void {
+  readying.value = null;
+  driverId.value = '';
+  readyError.value = null;
+}
+
+/** Avisa (best-effort) a los BANCO de la sede quien lleva el vehiculo. */
+function notifyBancoOfDriver(row: ReadyRow, driverName: string): void {
+  const order = orderOf(row.orderId);
+  const branch = order?.branchId ?? branchId.value;
+  const userIds = dataset.value.users
+    .filter((u) => u.roles.includes('BANCO'))
+    .filter((u) => !branch || u.branchId === branch)
+    .map((u) => u.id);
+  if (userIds.length === 0) return;
+  void notifyPush({
+    userIds,
+    title: 'Conductor asignado al retiro',
+    body: `${driverName} lleva el vehículo ${row.plate} (orden ${row.orderNumber}) al punto de entrega.`,
+    url: '/',
+  });
+}
+
+async function confirmReady(): Promise<void> {
+  const row = readying.value;
+  if (!row) return;
+  if (!driverId.value) {
+    readyError.value = 'Selecciona quién lleva el vehículo al punto de entrega.';
+    return;
+  }
+  readyError.value = null;
+  const driver = valetName(driverId.value);
+  const ok = await run(async () => {
+    await setOrderDeliveryAssignment(row.orderId, driverId.value);
+    await setParkingOperationStatus(row.opId, 'READY_FOR_DELIVERY');
+    return true;
+  }, `Listo para entrega · ${row.plate}`);
+  if (ok) {
+    notifyBancoOfDriver(row, driver);
+    readying.value = null;
+    driverId.value = '';
   }
 }
 
@@ -402,7 +493,7 @@ const pickerRow = ref<ParkRow | null>(null);
         </div>
         <dl class="facts">
           <div v-if="orderOf(op.orderId)?.deliveryAssignedTo" class="facts__item">
-            <dt class="facts__label"><Icon name="user" :size="13" /> Retiro · valet</dt>
+            <dt class="facts__label"><Icon name="user" :size="13" /> Retiro · conductor</dt>
             <dd class="facts__value">{{ valetName(orderOf(op.orderId)?.deliveryAssignedTo) }}</dd>
           </div>
           <div class="facts__item">
@@ -420,7 +511,7 @@ const pickerRow = ref<ParkRow | null>(null);
         </dl>
         <UiButton v-if="NEXT[op.status]" class="job__primary" variant="primary" size="lg" full-width
           :icon="op.status === 'EXIT_REQUESTED' ? 'check' : op.status === 'DELIVERED' ? 'circle-check' : 'send'"
-          :disabled="busy || !store.live" @click="advance(op)">
+          :disabled="busy || !store.live" @click="primaryAction(op)">
           {{ ACTION[op.status] }}
         </UiButton>
         <p v-else class="job__idle">Sin acción pendiente</p>
@@ -484,6 +575,40 @@ const pickerRow = ref<ParkRow | null>(null);
           <UiButton variant="secondary" @click="closeReceive">Cancelar</UiButton>
           <UiButton variant="primary" icon="parking" :loading="busy" @click="confirmReceipt">
             Recibir vehículo
+          </UiButton>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="readying" class="modal" @click.self="closeReady">
+      <div class="modal__box">
+        <header class="modal__head">
+          <div>
+            <h3>Marcar listo para entrega</h3>
+            <p class="modal__sub">{{ readying.plate }} · quién lo lleva al punto de entrega</p>
+          </div>
+          <button type="button" class="modal__x" @click="closeReady">×</button>
+        </header>
+
+        <label class="field" :class="{ 'field--invalid': readyError !== null }">
+          <span class="field__label">Conductor que lo lleva *</span>
+          <select v-if="valets.length > 0" v-model="driverId" class="input">
+            <option value="" disabled>Seleccione...</option>
+            <option v-for="v in valets" :key="v.id" :value="v.id">
+              {{ v.name }} {{ v.lastName }}
+            </option>
+          </select>
+          <span v-else class="hint-note">Sin valets disponibles en la sede.</span>
+          <span class="hint-note">Se avisará al BANCO quién lleva el vehículo.</span>
+        </label>
+
+        <p v-if="readyError" class="banner banner--error" role="alert">{{ readyError }}</p>
+        <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
+
+        <footer class="modal__foot">
+          <UiButton variant="secondary" @click="closeReady">Cancelar</UiButton>
+          <UiButton variant="primary" icon="check" :loading="busy" @click="confirmReady">
+            Marcar listo
           </UiButton>
         </footer>
       </div>

@@ -1278,20 +1278,27 @@ export async function setOrderDeliveryAssignment(
   orderId: string,
   userId: string | null,
 ): Promise<void> {
-  const patch = {
-    delivery_assigned_to: userId,
-    delivery_assigned_at: userId ? new Date().toISOString() : null,
-  };
+  // Va por RPC y no por UPDATE directo: el KEY elige el conductor del retiro
+  // pero no tiene `orders.manage`, y la politica `orders_update` bloqueaba la
+  // escritura sin lanzar error (afectaba 0 filas y la asignacion se perdia).
   try {
-    const { error } = await requireSupabase()
-      .from('orders')
-      .update(patch)
-      .eq('id', orderId);
+    const { error } = await requireSupabase().rpc('assign_delivery_driver', {
+      p_order_id: orderId,
+      p_user_id: userId,
+    });
     if (error) throw new Error(describeError(error));
+    markOnline();
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();
-    await queueUpdate('orders', orderId, patch);
+    await enqueue({
+      id: clientId(),
+      kind: 'RPC',
+      rpcName: 'assign_delivery_driver',
+      table: '',
+      payload: { p_order_id: orderId, p_user_id: userId },
+      createdAt: new Date().toISOString(),
+    });
   }
 }
 

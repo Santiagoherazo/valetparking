@@ -932,7 +932,7 @@ function waMessage(row: ExitRow): string {
   return `Solicitud de retiro: vehiculo ${row.plate} (orden ${row.orderNumber}). Favor traerlo a la recepcion.`;
 }
 
-const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget } =
+const { delivering, collectorOptions, openDelivery, confirmDelivery, buildTarget, paidFor } =
   useDeliveryCheckout(run);
 
 const deliverable = computed<DeliveryTarget[]>(() => {
@@ -953,6 +953,17 @@ const deliverable = computed<DeliveryTarget[]>(() => {
   }
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
 });
+
+/**
+ * Saldo por cobrar de todas las ordenes en curso de la estacion/sede, no solo
+ * las listas para entregar: un vehiculo parqueado o con retiro solicitado ya
+ * debe su tarifa, asi que el contador lo refleja antes de que pida el carro.
+ */
+const outstanding = computed(() =>
+  dataset.value.orders
+    .filter((o) => o.status !== 'CANCELLED' && inScope(o))
+    .reduce((sum, o) => sum + Math.max(0, o.total - paidFor(o.id)), 0),
+);
 
 /** Turno en curso segun los horarios configurados (null en los huecos). */
 const currentShift = computed(() => activeShift(dataset.value.shifts));
@@ -1195,9 +1206,10 @@ function assigneeName(orderId: string): string {
         />
         <StatTile
           label="Por cobrar"
-          :value="money(deliverable.reduce((sum, row) => sum + row.due, 0))"
+          :value="money(outstanding)"
           icon="circle-dollar"
-          :tone="deliverable.reduce((sum, row) => sum + row.due, 0) > 0 ? 'bad' : 'neutral'"
+          hint="Órdenes en curso"
+          :tone="outstanding > 0 ? 'bad' : 'neutral'"
         />
       </StatRail>
     </header>
