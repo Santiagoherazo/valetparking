@@ -8,8 +8,9 @@
  * RLS (`stations.manage` + scope global).
  */
 
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useRoute, useRouter } from 'vue-router';
 import { BILLING_UNITS, SERVICE_TYPES } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
@@ -74,7 +75,42 @@ function windowOk(start: string, end: string): boolean {
 }
 
 type Tab = 'sedes' | 'users' | 'services' | 'stations' | 'parking' | 'shifts' | 'cronograma';
-const tab = ref<Tab>('sedes');
+const VALID_TABS: readonly Tab[] = [
+  'sedes',
+  'users',
+  'services',
+  'stations',
+  'parking',
+  'shifts',
+  'cronograma',
+];
+
+const route = useRoute();
+const router = useRouter();
+
+/** Tab inicial a partir de `?tab=` (los enlaces del menu lateral lo usan). */
+function tabFromQuery(): Tab {
+  const value = route.query.tab;
+  return typeof value === 'string' && (VALID_TABS as readonly string[]).includes(value)
+    ? (value as Tab)
+    : 'sedes';
+}
+const tab = ref<Tab>(tabFromQuery());
+
+// Deep links del shell (`/admin?tab=users`) y de la barra del admin.
+watch(
+  () => route.query.tab,
+  () => {
+    tab.value = tabFromQuery();
+  },
+);
+
+// Al navegar dentro de la seccion se refleja en la URL para poder compartirla.
+watch(tab, (value) => {
+  if (route.query.tab !== value) {
+    void router.replace({ query: { ...route.query, tab: value } });
+  }
+});
 
 /**
  * Navegacion lateral del admin. Agrupa las secciones por area para que cada
