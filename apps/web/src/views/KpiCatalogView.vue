@@ -110,25 +110,12 @@ function formatted(value: number | null, unit: string): string {
           />
         </div>
 
-        <div class="filter-group">
-          <UiButton
-            variant="outline"
-            size="sm"
-            :class="category === 'all' ? 'own-chip--active' : ''"
-            @click="category = 'all'"
-          >Todas</UiButton>
-          <UiButton
-            v-for="c in KPI_CATEGORIES"
-            :key="c.code"
-            variant="outline"
-            size="sm"
-            :class="category === c.code ? 'own-chip--active' : ''"
-            :title="c.description"
-            @click="category = c.code"
-          >{{ c.label.split(' ')[0] }}</UiButton>
-        </div>
+        <select v-model="category" class="cat-select" aria-label="Categoría">
+          <option value="all">Todas las categorías</option>
+          <option v-for="c in KPI_CATEGORIES" :key="c.code" :value="c.code">{{ c.label }}</option>
+        </select>
 
-        <div class="filter-group">
+        <div class="filter-group filter-group--layout">
           <UiButton
             variant="outline"
             size="sm"
@@ -279,12 +266,11 @@ function formatted(value: number | null, unit: string): string {
 
 /* Pildoras desplazables en horizontal dentro de su fila. */
 .filter-group {
-  display: flex;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.4rem;
-  overflow-x: auto;
+  overflow: visible;
   max-width: 100%;
-  scrollbar-width: none;
 }
 
 .filter-group::-webkit-scrollbar {
@@ -399,5 +385,23 @@ function formatted(value: number | null, unit: string): string {
 .neg {
   color: var(--bad);
   font-weight: 700;
+}
+
+.cat-select {
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 1rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .filter-group--layout {
+    display: none;
+  }
 }
 </style>

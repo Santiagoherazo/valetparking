@@ -16,8 +16,8 @@ import PlateTag from '@/components/PlateTag.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
-import { useDataStore } from '@/stores/data';
 import { useNow } from '@/composables/useNow';
+import { useDataStore } from '@/stores/data';
 import { barOption, pieOption } from '@/lib/chart-theme';
 import { ACTIVE_OPERATION_STATUSES } from '@/data/types';
 import {

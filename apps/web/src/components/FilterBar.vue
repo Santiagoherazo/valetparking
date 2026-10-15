@@ -7,7 +7,9 @@
  * afectar a ambos.
  */
 
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
+import Icon from '@/components/Icon.vue';
 import { storeToRefs } from 'pinia';
 import { useDataStore, RANGE_PRESETS, type RangePresetId } from '@/stores/data';
 
@@ -26,6 +28,32 @@ const range = computed({
   set: (value: RangePresetId) => store.selectPreset(value),
 });
 
+/* Movil: los filtros se resumen en una sola pildora y se editan en una hoja. */
+const mobile = ref(false);
+const sheetOpen = ref(false);
+let mq: MediaQueryList | null = null;
+const syncMobile = (): void => {
+  mobile.value = Boolean(mq?.matches);
+};
+onMounted(() => {
+  mq = window.matchMedia('(max-width: 600px)');
+  syncMobile();
+  mq.addEventListener('change', syncMobile);
+});
+onBeforeUnmount(() => mq?.removeEventListener('change', syncMobile));
+
+const summary = computed(() => {
+  const preset = RANGE_PRESETS.find((p) => p.id === presetId.value)?.label ?? '';
+  const range =
+    presetId.value === 'custom' && customFrom.value
+      ? `${customFrom.value} → ${customTo.value || customFrom.value}`
+      : preset;
+  const branch = branchId.value
+    ? (branches.value.find((b) => b.id === branchId.value)?.name ?? 'Sede')
+    : 'Todas las sedes';
+  return { range, branch };
+});
+
 const usesCustom = computed(() => presetId.value === 'custom');
 
 function onFrom(value: string): void {
@@ -39,6 +67,23 @@ function onTo(value: string): void {
 
 <template>
   <div class="filters">
+    <button v-if="mobile" type="button" class="filters__summary" @click="sheetOpen = true">
+      <Icon name="filter" :size="16" />
+      <span class="filters__summary-text">
+        <strong>{{ summary.range }}</strong>
+        <small>{{ summary.branch }}</small>
+      </span>
+      <Icon name="chevron-down" :size="16" />
+    </button>
+
+    <component
+      :is="mobile ? BottomSheet : 'div'"
+      v-bind="
+        mobile
+          ? { modelValue: sheetOpen, 'onUpdate:modelValue': (v: boolean) => (sheetOpen = v), title: 'Filtros' }
+          : { class: 'filters__body' }
+      "
+    >
     <div class="filters__group">
       <label class="filters__label" for="f-branch">Sede</label>
       <select id="f-branch" v-model="selected" class="filters__control">
@@ -72,6 +117,8 @@ function onTo(value: string): void {
       <input id="f-to" class="filters__control" type="date" :value="customTo" @change="onTo(($event.target as HTMLInputElement).value)" />
     </div>
 
+    </component>
+
     <div class="filters__spacer" />
     <slot name="actions" :emit-change="emit" />
   </div>
@@ -98,6 +145,38 @@ function onTo(value: string): void {
   max-width: 100%;
 }
 
+.filters__body {
+  display: contents;
+}
+
+.filters__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0.55rem 0.95rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filters__summary-text {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+
+.filters__summary-text small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
 @media (max-width: 600px) {
   .filters {
     padding: 0;
@@ -107,36 +186,27 @@ function onTo(value: string): void {
     gap: 0.6rem;
   }
 
-  .filters__label {
-    display: none;
-  }
-
   .filters__segment--active {
     background: var(--accent);
     color: var(--on-accent);
   }
 
-  .filters__segmented {
-    background: var(--surface);
-    box-shadow: var(--shadow-soft);
-  }
-
-  .filters__control {
-    background: var(--surface);
-    box-shadow: var(--shadow-soft);
-    border-color: transparent;
-  }
-
   .filters__group {
     flex: 1 1 100%;
+    margin-bottom: 1rem;
   }
 
   .filters__control {
     width: 100%;
+    min-height: var(--control-h);
   }
 
   .filters__segmented {
-    scrollbar-width: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .filters__segment {
+    min-height: var(--tap);
   }
 }
 
@@ -170,13 +240,14 @@ function onTo(value: string): void {
 }
 
 .filters__segmented {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr));
   background: var(--surface-3);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   padding: 3px;
   gap: 2px;
   max-width: 100%;
-  overflow-x: auto;
+  overflow: visible;
 }
 
 .filters__segment {

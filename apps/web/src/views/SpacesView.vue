@@ -7,7 +7,7 @@
  * comido mas de lo previsto.
  */
 
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import Icon from '@/components/Icon.vue';
 import PlateTag from '@/components/PlateTag.vue';
@@ -47,7 +47,16 @@ const zones = computed(() => {
 });
 
 /** Pestana de zona/planta activa ('all' = todas). */
-const zoneTab = ref<string>('all');
+// Por defecto se muestra la primera zona (no las 128 plazas a la vez); "Todas" sigue disponible.
+const zoneTab = ref<string>('');
+watch(
+  zones,
+  (list) => {
+    const known = zoneTab.value === 'all' || list.some(([zone]) => zone === zoneTab.value);
+    if (!known) zoneTab.value = list[0]?.[0] ?? 'all';
+  },
+  { immediate: true },
+);
 const visibleZones = computed(() =>
   zoneTab.value === 'all' ? zones.value : zones.value.filter(([zone]) => zone === zoneTab.value),
 );
@@ -362,12 +371,12 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 /* ---------------------------- Pestanas en pildora -------------------------- */
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
   gap: 0.4rem;
-  overflow-x: auto;
+  overflow: visible;
   max-width: 100%;
   padding: 0.1rem 0.1rem 0.2rem;
-  scrollbar-width: none;
 }
 
 .tabs::-webkit-scrollbar {
