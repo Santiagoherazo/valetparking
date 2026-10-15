@@ -143,7 +143,7 @@ function isActive(to: string): boolean {
   if (!route.path.startsWith(path ?? '')) return false;
   if (query) {
     const wanted = new URLSearchParams(query).get('tab');
-    return (route.query.tab ?? 'users') === wanted;
+    return (route.query.tab ?? 'sedes') === wanted;
   }
   return true;
 }
