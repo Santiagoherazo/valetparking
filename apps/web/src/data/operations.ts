@@ -246,7 +246,8 @@ export async function listVehiclesForUser(userId: string): Promise<VehicleOption
       .from('vehicles')
       .select('id, plate, brand, model')
       .eq('customer_id', userId)
-      .eq('status', 'ACTIVE');
+      .eq('status', 'ACTIVE')
+      .order('created_at', { ascending: false });
     if (error) throw new Error(describeError(error));
     markOnline();
     return (data ?? []).map((v) => ({

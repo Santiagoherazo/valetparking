@@ -140,6 +140,10 @@ const POSTGRES_MESSAGES: Record<string, string> = {
 };
 
 function describePostgresError(code: string | undefined, message: string): string | null {
+  // Indice unico parcial: un vehiculo ya tiene una orden abierta.
+  if (code === '23505' && /orders_one_open_per_vehicle/.test(message)) {
+    return 'Ya existe un registro con esta placa.';
+  }
   if (code && POSTGRES_MESSAGES[code]) return POSTGRES_MESSAGES[code];
   const mime = /mime type ([^\s]+) is not supported/i.exec(message)?.[1];
   if (mime) {

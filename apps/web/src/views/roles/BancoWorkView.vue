@@ -40,6 +40,7 @@ import {
   findCustomerByPhone,
   findOpenOrderForVehicle,
   findVehicleByPlate,
+  listVehiclesForUser,
   listServiceOptions,
   listStaffOptions,
   listUserStations,
@@ -114,7 +115,15 @@ function onPlateDetected(plate: string): void {
   // El escáner ya entrega la placa sin guion, igual que se escribe a mano:
   // evita duplicados (vehículos guardados como ABC123 vs ABC-123).
   form.plate = plate;
+  autofilledPlate = false;
   showPlateScanner.value = false;
+  schedulePlateCheck();
+}
+
+/** El operador escribió o leyó la placa: ya no la puso el autocompletado. */
+function onPlateTyped(): void {
+  autofilledPlate = false;
+  schedulePlateCheck();
 }
 
 /** Destino (restaurante/sector) y conductor: se piden al solicitar el retiro, no al recibir. */
@@ -345,6 +354,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  if (lookupTimer) clearTimeout(lookupTimer);
+  if (plateCheckTimer) clearTimeout(plateCheckTimer);
   for (const item of [...valuables.value, ...vehicleMedia.value]) {
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   }
@@ -362,6 +373,12 @@ function resetForm(): void {
   hasValuables.value = false;
   valuables.value = [];
   vehicleMedia.value = [];
+  if (lookupTimer) clearTimeout(lookupTimer);
+  if (plateCheckTimer) clearTimeout(plateCheckTimer);
+  autofilled = false;
+  autofilledPlate = false;
+  lookupState.value = 'idle';
+  plateAlert.value = null;
   signaturePad.value?.clear();
 }
 
@@ -369,16 +386,113 @@ function clearMessages(): void {
   clear();
 }
 
-async function lookup(): Promise<void> {
-  if (!validate([required('phone', 'Celular', form.phone)])) return;
+const lookupState = ref<'idle' | 'found' | 'new'>('idle');
+let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+/** El nombre en pantalla vino del autocompletado (no lo escribio el operador). */
+let autofilled = false;
+/** La placa en pantalla vino del autocompletado (no la escribio el operador). */
+let autofilledPlate = false;
+
+/** Aviso cuando la placa ya tiene un registro abierto (carro todavia adentro). */
+const plateAlert = ref<string | null>(null);
+let plateCheckTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Busca el cliente apenas el operador termina de escribir el celular.
+ *
+ * La coincidencia es exacta (`findCustomerByPhone` compara el numero completo),
+ * asi que un numero a medias nunca autocompleta: solo cuando lo escrito iguala
+ * un telefono ya registrado. El debounce evita consultar en cada tecla.
+ */
+function scheduleLookup(): void {
+  if (lookupTimer) clearTimeout(lookupTimer);
+  if (form.phone.replace(/\D/g, '').length < 7) {
+    lookupState.value = 'idle';
+    return;
+  }
+  lookupTimer = setTimeout(() => void runLookup(), 450);
+}
+
+async function runLookup(): Promise<void> {
   const phone = `${form.countryCode}${form.phone.trim()}`;
-  const found = await findCustomerByPhone(phone);
+  let found: Awaited<ReturnType<typeof findCustomerByPhone>> = null;
+  try {
+    found = await findCustomerByPhone(phone);
+  } catch {
+    lookupState.value = 'idle';
+    return;
+  }
+  // Una respuesta lenta no debe pisar un numero que ya cambio.
+  if (`${form.countryCode}${form.phone.trim()}` !== phone) return;
   if (found) {
     form.name = found.name;
     form.lastName = found.lastName;
-    notice.value = 'Cliente encontrado';
+    autofilled = true;
+    // Rellena la placa con el vehiculo mas reciente del cliente, si aun no hay
+    // una escrita a mano. Si el cliente tiene varios, el operador la ajusta.
+    if (!form.plate.trim()) {
+      try {
+        const vehicles = await listVehiclesForUser(found.id);
+        const plate = vehicles[0]?.plate;
+        if (plate && `${form.countryCode}${form.phone.trim()}` === phone) {
+          form.plate = plate;
+          autofilledPlate = true;
+          schedulePlateCheck();
+        }
+      } catch {
+        /* sin red: la placa se escribe a mano */
+      }
+    }
+    lookupState.value = 'found';
   } else {
-    notice.value = 'Cliente nuevo: se creara al recibir';
+    // Si el nombre o la placa los habia puesto el autocompletado, se limpian.
+    if (autofilled) {
+      form.name = '';
+      form.lastName = '';
+      autofilled = false;
+    }
+    if (autofilledPlate) {
+      form.plate = '';
+      autofilledPlate = false;
+    }
+    lookupState.value = 'new';
+  }
+}
+
+/** El operador escribio el nombre a mano: ya no es un autocompletado. */
+function onCustomerTyped(): void {
+  autofilled = false;
+}
+
+watch(() => [form.countryCode, form.phone] as const, scheduleLookup);
+
+/* --------------------- Placa ya registrada (duplicado) -------------------- */
+/**
+ * Avisa si la placa ya tiene una orden abierta: no puede estar dos veces
+ * adentro del parqueadero. Si la orden ya se cerro (vino otro dia), se permite.
+ */
+function schedulePlateCheck(): void {
+  if (plateCheckTimer) clearTimeout(plateCheckTimer);
+  plateAlert.value = null;
+  const plate = form.plate.trim();
+  if (plate.replace(/[^A-Za-z0-9]/g, '').length < 5) return;
+  plateCheckTimer = setTimeout(() => void checkPlate(), 450);
+}
+
+async function checkPlate(): Promise<void> {
+  const plate = form.plate.trim();
+  if (!plate) return;
+  try {
+    const known = await findVehicleByPlate(plate);
+    if (!known) return;
+    const open = await findOpenOrderForVehicle(known.id);
+    // Una respuesta lenta no debe pisar una placa que ya cambio.
+    if (form.plate.trim() !== plate) return;
+    plateAlert.value = open
+      ? `Ya existe un registro con esta placa (${open.orderNumber}).`
+      : null;
+  } catch {
+    /* sin red: el alta vuelve a validar antes de crear la orden */
   }
 }
 
@@ -456,16 +570,14 @@ async function receive(): Promise<void> {
   // tiene una orden sin cerrar (PENDING/IN_PROGRESS), se avisa y no se recibe.
   // Se comprueba contra el servidor para cubrir el caso de otro dispositivo;
   // si la comprobacion falla (offline) se intenta recibir igual.
-  const normalizedPlate = form.plate.toUpperCase().replace(/[\s.-]/g, '');
   try {
     const knownVehicle = await findVehicleByPlate(form.plate);
     if (knownVehicle) {
       const openOrder = await findOpenOrderForVehicle(knownVehicle.id);
       if (openOrder) {
-        reject(
-          `La placa ${normalizedPlate} ya tiene una orden abierta (${openOrder.orderNumber}). Ciérrala o cancélala antes de recibirla de nuevo.`,
-          'plate',
-        );
+        const message = `Ya existe un registro con esta placa (${openOrder.orderNumber}).`;
+        plateAlert.value = message;
+        reject(message, 'plate');
         return;
       }
     }
@@ -1040,11 +1152,23 @@ function assigneeName(orderId: string): string {
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
             <span class="field__label">Nombre *</span>
-            <input v-model="form.name" class="input" type="text" placeholder="Nombre" />
+            <input
+              v-model="form.name"
+              class="input"
+              type="text"
+              placeholder="Nombre"
+              @input="onCustomerTyped"
+            />
           </label>
           <label class="field">
             <span class="field__label">Apellido</span>
-            <input v-model="form.lastName" class="input" type="text" placeholder="Apellido" />
+            <input
+              v-model="form.lastName"
+              class="input"
+              type="text"
+              placeholder="Apellido"
+              @input="onCustomerTyped"
+            />
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('phone') }">
             <span class="field__label">Celular *</span>
@@ -1098,10 +1222,17 @@ function assigneeName(orderId: string): string {
                 <option value="+355">+355 Albania</option>
               </select>
               <input v-model="form.phone" class="input input--phone" type="tel" placeholder="3001234567" />
-              <UiButton size="sm" variant="outline" icon="search" :disabled="busy" @click="lookup">
-                Buscar
-              </UiButton>
             </div>
+            <p
+              v-if="lookupState === 'found'"
+              class="field__lookup field__lookup--found"
+              role="status"
+            >
+              <Icon name="check" :size="13" /> Cliente encontrado
+            </p>
+            <p v-else-if="lookupState === 'new'" class="field__lookup" role="status">
+              Cliente nuevo: se creará al recibir
+            </p>
           </label>
         </div>
       </div>
@@ -1117,7 +1248,11 @@ function assigneeName(orderId: string): string {
                 class="input input--plate"
                 type="text"
                 placeholder="ABC123"
+                @input="onPlateTyped"
               />
+              <p v-if="plateAlert" class="field__lookup field__lookup--alert" role="alert">
+                <Icon name="circle-alert" :size="13" /> {{ plateAlert }}
+              </p>
             </label>
             <UiButton
               size="sm"
@@ -1802,6 +1937,25 @@ function assigneeName(orderId: string): string {
 .field__row > .input--phone {
   flex: 1 1 12rem;
   min-width: 8rem;
+}
+
+/* Resultado del autocompletado del cliente por celular. */
+.field__lookup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.field__lookup--found {
+  color: var(--good);
+}
+
+.field__lookup--alert {
+  color: var(--bad);
 }
 
 .block .input {
