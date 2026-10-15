@@ -20,6 +20,7 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import SignaturePad from '@/components/SignaturePad.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import PlateScannerModal from '@/components/PlateScannerModal.vue';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import PlateTag from '@/components/PlateTag.vue';
@@ -126,18 +127,17 @@ function onPlateTyped(): void {
   schedulePlateCheck();
 }
 
-/** Destino (restaurante/sector) y conductor: se piden al solicitar el retiro, no al recibir. */
+/** Destino (restaurante/sector): se pide al solicitar el retiro, no al recibir. */
 const retiro = reactive({
   destinationStationId: '',
   sectorId: '',
-  conductorId: '',
 });
 
 /**
- * Destino/conductor por defecto del retiro en esta sesion: el sector de la
- * estacion asignada y el unico restaurante de la sede si solo hay uno. Se usa
- * tanto al montar como al reiniciar tras cada retiro, para que el conductor
- * del retiro anterior no se arrastre al siguiente en silencio.
+ * Destino por defecto del retiro en esta sesion: el sector de la estacion
+ * asignada y el unico restaurante de la sede si solo hay uno. Se usa tanto al
+ * montar como al abrir cada retiro, para que el destino del retiro anterior no
+ * se arrastre al siguiente en silencio.
  */
 function defaultRetiro(): { destinationStationId: string; sectorId: string } {
   const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
@@ -232,17 +232,6 @@ const selectedService = computed(() => services.value.find((s) => s.id === form.
 /** Destino: los restaurantes de la sede, que es a donde va el cliente. */
 const restaurants = computed(() =>
   stations.value.filter((s) => s.type === 'RESTAURANT' && s.isActive),
-);
-
-/** Conductores disponibles: los valets de la sede traen el vehiculo de vuelta. */
-const conductorOptions = computed(() => staff.value.filter((s) => s.roles.includes('VALET')));
-
-const conductorSelectOptions = computed(() =>
-  conductorOptions.value.map((c) => ({
-    value: c.id,
-    label: `${c.name} ${c.lastName ?? ''}`.trim(),
-    hint: c.roles.join(' + '),
-  })),
 );
 
 const staffSelectOptions = computed(() =>
@@ -851,9 +840,9 @@ const waitingExit = computed(() =>
 );
 
 /**
- * Reglas del destino y del conductor al solicitar el retiro. Solo se exigen si
- * la sede tiene de donde escoger: sin restaurantes, sectores ni valets
- * cargados, no habria forma de completar el formulario.
+ * Reglas del destino al solicitar el retiro. Solo se exige si la sede tiene de
+ * donde escoger: sin restaurantes ni sectores cargados no habria nada que
+ * preguntar.
  */
 function validRetiro(): boolean {
   return validate([
@@ -863,18 +852,13 @@ function validRetiro(): boolean {
     ...(sectors.value.length > 0
       ? [required('retiroSector', 'Sector', retiro.sectorId)]
       : []),
-    ...(conductorOptions.value.length > 0
-      ? [required('retiroConductor', 'Conductor', retiro.conductorId)]
-      : []),
   ]);
 }
 
-async function requestExit(row: ExitRow): Promise<void> {
-  // El destino (restaurante/sector) y el conductor que trae el vehiculo se
-  // piden aqui, cuando el cliente solicita su carro, no al recibirlo.
-  if (!validRetiro()) return;
-
-  const conductorId = retiro.conductorId || null;
+async function requestExit(row: ExitRow): Promise<boolean> {
+  // El destino (restaurante/sector) se pide aqui, cuando el cliente solicita su
+  // carro, no al recibirlo. El valet que lo trae de vuelta se asigna en el KEY.
+  if (!validRetiro()) return false;
 
   const ok = await run(async () => {
     if (restaurants.value.length > 0 || sectors.value.length > 0) {
@@ -884,21 +868,11 @@ async function requestExit(row: ExitRow): Promise<void> {
         retiro.sectorId || null,
       );
     }
-    if (conductorId) {
-      await setOrderDeliveryAssignment(row.orderId, conductorId);
-    }
     await setParkingOperationStatus(row.opId, 'EXIT_REQUESTED');
-    if (conductorId) {
-      void notifyPush({
-        userIds: [conductorId],
-        title: 'Retiro asignado',
-        body: `Te asignaron traer el vehículo ${row.plate} (orden ${row.orderNumber}) de vuelta a la recepción.`,
-        url: '/',
-      });
-    }
+    return true;
   }, `Retiro solicitado · ${row.plate}`);
 
-  // No dejar el conductor (ni el destino) pegados al siguiente retiro.
+  // No dejar el destino pegado al siguiente retiro.
   if (ok) {
     Object.assign(retiro, defaultRetiro());
     const order = orderOfId(row.orderId);
@@ -913,7 +887,31 @@ async function requestExit(row: ExitRow): Promise<void> {
     }
   }
 
-  return ok;
+  return ok === true;
+}
+
+/**
+ * Retiro en curso: se abre una hoja para elegir el destino y solo al confirmar
+ * se avisa al patio. Sin restaurantes ni sectores no hay nada que preguntar y
+ * se solicita directo.
+ */
+const requesting = ref<ExitRow | null>(null);
+
+function openRequestExit(row: ExitRow): void {
+  if (restaurants.value.length === 0 && sectors.value.length === 0) {
+    void requestExit(row);
+    return;
+  }
+  clear();
+  Object.assign(retiro, defaultRetiro());
+  requesting.value = row;
+}
+
+async function confirmRequestExit(): Promise<void> {
+  const row = requesting.value;
+  if (!row) return;
+  const ok = await requestExit(row);
+  if (ok) requesting.value = null;
 }
 
 /** Solicitud manual de retiro escribiendo la placa (cuando el cliente la pide). */
@@ -930,8 +928,9 @@ async function manualRequestExit(): Promise<void> {
     reject(`No hay un vehículo estacionado con la placa ${needle}.`, 'manualPlate');
     return;
   }
-  await requestExit(row);
-  if (!error.value) manualPlate.value = '';
+  clear();
+  manualPlate.value = '';
+  openRequestExit(row);
 }
 
 /** Telefono del cliente dueno de la orden (para el enlace de WhatsApp). */
@@ -1532,53 +1531,8 @@ function assigneeName(orderId: string): string {
       class="phase phase--patio"
       icon="warehouse"
       title="Solicitar retiro"
-      hint="Paso 2 · Destino, conductor y aviso al patio"
+      hint="Paso 2 · Se elige el destino al solicitar y se avisa al patio"
     >
-      <div
-        v-if="restaurants.length > 0 || sectors.length > 0 || conductorOptions.length > 0"
-        class="block"
-      >
-        <h3 class="subhead"><Icon name="pin" :size="14" /> Destino y conductor</h3>
-        <div class="form-grid">
-          <label
-            v-if="restaurants.length > 0"
-            class="field"
-            :class="{ 'field--invalid': invalidKeys.includes('retiroRestaurant') }"
-          >
-            <span class="field__label">Restaurante *</span>
-            <select v-model="retiro.destinationStationId" class="input">
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
-            </select>
-          </label>
-          <label
-            v-if="sectors.length > 0"
-            class="field"
-            :class="{ 'field--invalid': invalidKeys.includes('retiroSector') }"
-          >
-            <span class="field__label">Sector *</span>
-            <select v-model="retiro.sectorId" class="input">
-              <option value="" disabled>Seleccione...</option>
-              <option v-for="sec in sectors" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
-            </select>
-          </label>
-          <label
-            v-if="conductorOptions.length > 0"
-            class="field"
-            :class="{ 'field--invalid': invalidKeys.includes('retiroConductor') }"
-          >
-            <span class="field__label">Conductor *</span>
-            <SearchSelect
-              v-model="retiro.conductorId"
-              :options="conductorSelectOptions"
-              placeholder="Buscar conductor…"
-              aria-label="Conductor"
-            />
-          </label>
-        </div>
-        <p class="hint">Se pregunta cuando el cliente pide su vehículo: el conductor lo trae de vuelta.</p>
-      </div>
-
       <form class="plate-form" novalidate @submit.prevent="manualRequestExit">
         <label class="field" :class="{ 'field--invalid': invalidKeys.includes('manualPlate') }">
           <span class="field__label">Placa del vehículo</span>
@@ -1619,7 +1573,7 @@ function assigneeName(orderId: string): string {
             icon="send"
             full-width
             :disabled="busy || !store.live"
-            @click="requestExit(row)"
+            @click="openRequestExit(row)"
           >
             Solicitar retiro
           </UiButton>
@@ -1868,6 +1822,54 @@ function assigneeName(orderId: string): string {
       @detected="onPlateDetected"
       @cancel="showPlateScanner = false"
     />
+
+    <BottomSheet
+      :model-value="requesting !== null"
+      title="Solicitar retiro"
+      @update:model-value="(v: boolean) => { if (!v) requesting = null; }"
+    >
+      <p class="hint">
+        {{ requesting?.plate }} · orden {{ requesting?.orderNumber }} — a dónde va el vehículo.
+      </p>
+      <div class="form-grid">
+        <label
+          v-if="restaurants.length > 0"
+          class="field"
+          :class="{ 'field--invalid': invalidKeys.includes('retiroRestaurant') }"
+        >
+          <span class="field__label">Restaurante *</span>
+          <select v-model="retiro.destinationStationId" class="input">
+            <option value="" disabled>Seleccione...</option>
+            <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
+          </select>
+        </label>
+        <label
+          v-if="sectors.length > 0"
+          class="field"
+          :class="{ 'field--invalid': invalidKeys.includes('retiroSector') }"
+        >
+          <span class="field__label">Sector *</span>
+          <select v-model="retiro.sectorId" class="input">
+            <option value="" disabled>Seleccione...</option>
+            <option v-for="sec in sectors" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">El valet que lo trae de vuelta se asigna desde el key.</p>
+      <template #footer>
+        <UiButton
+          variant="primary"
+          size="lg"
+          icon="send"
+          full-width
+          :loading="busy"
+          :disabled="!store.live"
+          @click="confirmRequestExit"
+        >
+          Solicitar retiro
+        </UiButton>
+      </template>
+    </BottomSheet>
   </section>
 </template>
 
