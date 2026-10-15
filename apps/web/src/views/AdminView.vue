@@ -1082,18 +1082,51 @@ const statTiles = computed<AdminStat[]>(() => {
   }
 });
 
+/**
+ * Carga perezosa: cada seccion trae solo los datos que necesita, la primera
+ * vez que se abre. Asi entrar al admin no dispara las seis consultas ni
+ * cuando solo se va a mirar una seccion.
+ */
+const loadedTabs = new Set<Tab>();
+
+async function loadTab(value: Tab): Promise<void> {
+  if (!store.live || loadedTabs.has(value)) return;
+  loadedTabs.add(value);
+  switch (value) {
+    case 'sedes':
+      await loadBranches();
+      break;
+    case 'users':
+      await loadAssignments();
+      break;
+    case 'services':
+      await loadServices();
+      break;
+    case 'stations':
+      await loadStations();
+      break;
+    case 'parking':
+      await loadLots();
+      break;
+    case 'shifts':
+      await loadShifts();
+      break;
+    case 'cronograma':
+      await Promise.all([loadStations(), loadShifts()]);
+      break;
+  }
+}
+
 onMounted(async () => {
   if (!store.live) return;
   stationForm.branchId = branches.value[0]?.id ?? '';
   lotForm.branchId = branches.value[0]?.id ?? '';
-  await Promise.all([
-    loadBranches(),
-    loadStations(),
-    loadServices(),
-    loadAssignments(),
-    loadShifts(),
-    loadLots(),
-  ]);
+  await loadTab(tab.value);
+});
+
+// Al cambiar de seccion se cargan sus datos la primera vez (cache por tab).
+watch(tab, (value) => {
+  void loadTab(value);
 });
 </script>
 
