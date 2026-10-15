@@ -14,8 +14,6 @@ export interface DeliveryPayload {
   collectedBy: string | null;
   /** Valet al que el BANCO delega entrega + cobro (null = no delega). */
   delegateTo: string | null;
-  /** Nuevo lugar donde se entrega el vehiculo (texto libre). */
-  deliveryLocation: string;
   /** `true` si el vehículo sale con saldo pendiente (confirmado por el operario). */
   deliverWithBalance: boolean;
   transferMedia: DeliveryMediaDraft[];
@@ -114,8 +112,6 @@ let seq = 1;
 const incidentMedia = ref<Draft[]>([]);
 const incidentNote = ref('');
 const transferMedia = ref<Draft[]>([]);
-/** Nueva ubicacion donde se entrega el vehiculo (texto libre). */
-const deliveryLocation = ref('');
 
 function toAmount(value: number): number {
   const parsed = Number(value);
@@ -182,12 +178,6 @@ function confirm(): void {
 
   const result = validate([
     rule(
-      'deliveryLocation',
-      'Lugar de entrega',
-      delegating || deliveryLocation.value.trim().length > 0,
-      'Escribe dónde se entrega el vehículo.',
-    ),
-    rule(
       'amount',
       'Valor entregado',
       !collecting || (Number.isFinite(Number(received.value)) && Number(received.value) >= 0),
@@ -226,7 +216,6 @@ function confirm(): void {
     tip: collecting ? tipValue.value : 0,
     collectedBy: props.meId,
     delegateTo: delegating ? delegateTo.value : null,
-    deliveryLocation: deliveryLocation.value.trim(),
     deliverWithBalance: collecting && remaining.value > 0 && deliverWithBalance.value,
     transferMedia: collecting ? toPayload(transferMedia.value) : [],
     incidentHas: !delegating && hasIncident.value,
@@ -241,8 +230,7 @@ function requestCancel(): void {
     transferMedia.value.length > 0 ||
     incidentMedia.value.length > 0 ||
     incidentNote.value.trim() !== '' ||
-    delegateTo.value !== '' ||
-    deliveryLocation.value.trim() !== '';
+    delegateTo.value !== '';
   if (dirty && !window.confirm('Hay archivos o notas sin guardar. ¿Descartarlos?')) return;
   emit('cancel');
 }
@@ -281,20 +269,6 @@ function requestCancel(): void {
       </template>
 
       <template v-if="!delegating">
-        <h4 class="subhead">Lugar de entrega</h4>
-        <label
-          class="field field--wide"
-          :class="{ 'field--invalid': invalidKeys.includes('deliveryLocation') }"
-        >
-          <span>¿Dónde se entrega? (nueva ubicación) *</span>
-          <input
-            v-model="deliveryLocation"
-            class="input"
-            type="text"
-            placeholder="Ej. entrada principal, restaurante X, parqueadero…"
-          />
-        </label>
-
         <template v-if="due > 0 && collecting">
           <h4 class="subhead">Cobro</h4>
           <div class="grid">

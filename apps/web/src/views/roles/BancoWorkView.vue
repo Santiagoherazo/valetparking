@@ -51,6 +51,7 @@ import {
   saveSignature,
   sendWhatsAppMessage,
   setOrderDeliveryAssignment,
+  setOrderDeliveryLocation,
   setOrderDestination,
   setOrderReceivedBy,
   setOrderStatus,
@@ -128,10 +129,12 @@ function onPlateTyped(): void {
   schedulePlateCheck();
 }
 
-/** Destino (restaurante/sector): se pide al solicitar el retiro, no al recibir. */
+/** Destino (restaurante/sector/lugar libre): se pide al solicitar el retiro. */
 const retiro = reactive({
   destinationStationId: '',
   sectorId: '',
+  /** Lugar de entrega en texto libre cuando el destino es "Otro". */
+  deliveryLocation: '',
 });
 
 /**
@@ -140,11 +143,16 @@ const retiro = reactive({
  * montar como al abrir cada retiro, para que el destino del retiro anterior no
  * se arrastre al siguiente en silencio.
  */
-function defaultRetiro(): { destinationStationId: string; sectorId: string } {
+function defaultRetiro(): {
+  destinationStationId: string;
+  sectorId: string;
+  deliveryLocation: string;
+} {
   const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
   return {
     destinationStationId: single?.id ?? '',
     sectorId: assignedStation.value?.defaultSectorId ?? '',
+    deliveryLocation: '',
   };
 }
 
@@ -861,10 +869,12 @@ const waitingExit = computed(() =>
  * preguntar.
  */
 function validRetiro(): boolean {
+  const isOther = retiro.destinationStationId === 'OTHER';
   return validate([
     ...(restaurants.value.length > 0
-      ? [required('retiroRestaurant', 'Restaurante', retiro.destinationStationId)]
+      ? [required('retiroRestaurant', 'Destino', retiro.destinationStationId)]
       : []),
+    ...(isOther ? [required('retiroLocation', 'Lugar de entrega', retiro.deliveryLocation)] : []),
     ...(sectors.value.length > 0
       ? [required('retiroSector', 'Sector', retiro.sectorId)]
       : []),
@@ -872,18 +882,24 @@ function validRetiro(): boolean {
 }
 
 async function requestExit(row: ExitRow): Promise<boolean> {
-  // El destino (restaurante/sector) se pide aqui, cuando el cliente solicita su
-  // carro, no al recibirlo. El valet que lo trae de vuelta se asigna en el KEY.
+  // El destino (restaurante/sector/lugar) se pide aqui, cuando el cliente
+  // solicita su carro, no al recibirlo. El valet que lo trae de vuelta se
+  // asigna en el KEY.
   if (!validRetiro()) return false;
 
+  const isOther = retiro.destinationStationId === 'OTHER';
   const ok = await run(async () => {
-    if (restaurants.value.length > 0 || sectors.value.length > 0) {
+    if (restaurants.value.length > 0 || sectors.value.length > 0 || isOther) {
       await setOrderDestination(
         row.orderId,
-        retiro.destinationStationId || null,
+        retiro.destinationStationId && !isOther ? retiro.destinationStationId : null,
         retiro.sectorId || null,
       );
     }
+    await setOrderDeliveryLocation(
+      row.orderId,
+      isOther ? retiro.deliveryLocation.trim() || null : null,
+    );
     await setParkingOperationStatus(row.opId, 'EXIT_REQUESTED');
     return true;
   }, `Retiro solicitado · ${row.plate}`);
@@ -907,17 +923,12 @@ async function requestExit(row: ExitRow): Promise<boolean> {
 }
 
 /**
- * Retiro en curso: se abre una hoja para elegir el destino y solo al confirmar
- * se avisa al patio. Sin restaurantes ni sectores no hay nada que preguntar y
- * se solicita directo.
+ * Retiro en curso: se abre una hoja para elegir el destino (restaurante, sector
+ * o un lugar libre con "Otro") y solo al confirmar se avisa al patio.
  */
 const requesting = ref<ExitRow | null>(null);
 
 function openRequestExit(row: ExitRow): void {
-  if (restaurants.value.length === 0 && sectors.value.length === 0) {
-    void requestExit(row);
-    return;
-  }
   clear();
   Object.assign(retiro, defaultRetiro());
   requesting.value = row;
@@ -1980,15 +1991,28 @@ function assigneeName(orderId: string): string {
       </p>
       <div class="form-grid">
         <label
-          v-if="restaurants.length > 0"
           class="field"
           :class="{ 'field--invalid': invalidKeys.includes('retiroRestaurant') }"
         >
-          <span class="field__label">Restaurante *</span>
+          <span class="field__label">Destino{{ restaurants.length > 0 ? ' *' : '' }}</span>
           <select v-model="retiro.destinationStationId" class="input">
-            <option value="" disabled>Seleccione...</option>
+            <option value="">Seleccione...</option>
             <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
+            <option value="OTHER">Otro (escribir el lugar)</option>
           </select>
+        </label>
+        <label
+          v-if="retiro.destinationStationId === 'OTHER'"
+          class="field field--span"
+          :class="{ 'field--invalid': invalidKeys.includes('retiroLocation') }"
+        >
+          <span class="field__label">Lugar de entrega *</span>
+          <input
+            v-model="retiro.deliveryLocation"
+            class="input"
+            type="text"
+            placeholder="Ej. entrada principal, restaurante X, parqueadero…"
+          />
         </label>
         <label
           v-if="sectors.length > 0"
@@ -1998,7 +2022,7 @@ function assigneeName(orderId: string): string {
           <span class="field__label">Sector *</span>
           <select v-model="retiro.sectorId" class="input">
             <option value="" disabled>Seleccione...</option>
-            <option v-for="sec in sectors" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
+            <option v-for="s in sectors" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
         </label>
       </div>
