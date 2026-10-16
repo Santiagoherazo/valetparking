@@ -27,9 +27,13 @@ import {
   createOrder,
   setOrderItemStatus,
   setOrderStatus,
+  revertOrder,
+  correctVehiclePlate,
   type CreateOrderItemInput,
 } from '@/core/operations';
+import type { OrderStatus } from '@valetparking/shared';
 import { dateTime, money } from '@/lib/format';
+import { canCorrectPlate, canRevert, revertTier } from '@/lib/revert';
 import { required, rule } from '@/lib/validation';
 
 const store = useDataStore();
@@ -215,6 +219,26 @@ function canComplete(order: { id: string; total: number; items: { status: string
   return itemsDone && approvedPaid(order.id) >= order.total && hasInspection(order.id, 'EXIT');
 }
 
+function parkingStatusOf(orderId: string): string | null {
+  return dataset.value.parkingOperations.find((p) => p.orderId === orderId)?.status ?? null;
+}
+
+function tierOf(order: { id: string; status: OrderStatus }) {
+  return revertTier({
+    orderStatus: order.status,
+    parkingStatus: parkingStatusOf(order.id),
+    approvedPaid: approvedPaid(order.id),
+  });
+}
+
+function canAnnull(order: { id: string; status: OrderStatus }): boolean {
+  return canRevert(auth.role, tierOf(order));
+}
+
+function canFixPlate(order: { id: string; status: OrderStatus }): boolean {
+  return canCorrectPlate(auth.role, tierOf(order));
+}
+
 async function startOrder(id: string): Promise<void> {
   await run(() => setOrderStatus(id, 'IN_PROGRESS'), 'Orden en progreso', {
     action: 'order.start',
@@ -274,16 +298,56 @@ async function confirmCancel(): Promise<void> {
   // Cancelar sin motivo dejaba el historial con un registro vacio.
   if (!id) return;
   if (!reason) {
-    reject('Escribe el motivo de la cancelación.');
+    reject('Escribe el motivo de la anulación.');
     return;
   }
   cancelTarget.value = null;
-  await run(() => setOrderStatus(id, 'CANCELLED', reason), 'Orden cancelada', {
-    action: 'order.cancel',
+  await run(() => revertOrder(id, reason), 'Orden anulada', {
+    action: 'order.revert',
     module: 'orders',
     entityType: 'order',
     entityId: id,
     detail: { reason },
+    kind: 'user_action',
+    status: 'success',
+  });
+}
+
+const plateTarget = ref<string | null>(null);
+const plateValue = ref('');
+const plateOpen = computed({
+  get: () => plateTarget.value !== null,
+  set: (v: boolean) => {
+    if (!v) plateTarget.value = null;
+  },
+});
+const plateCurrent = computed(() => {
+  const id = plateTarget.value;
+  if (!id) return '';
+  const order = dataset.value.orders.find((o) => o.id === id);
+  return vehicleOf(order?.vehicleId ?? '')?.plate ?? '';
+});
+
+function correctPlate(id: string): void {
+  plateValue.value = '';
+  plateTarget.value = id;
+}
+
+async function confirmPlate(): Promise<void> {
+  const id = plateTarget.value;
+  const plate = plateValue.value.trim();
+  if (!id) return;
+  if (plate.replace(/[\s.-]/g, '').length < 3) {
+    reject('Escribe la placa correcta.');
+    return;
+  }
+  plateTarget.value = null;
+  await run(() => correctVehiclePlate(id, plate), 'Placa corregida', {
+    action: 'order.correct_plate',
+    module: 'orders',
+    entityType: 'order',
+    entityId: id,
+    detail: { plate },
     kind: 'user_action',
     status: 'success',
   });
@@ -454,16 +518,26 @@ async function confirmCancel(): Promise<void> {
                 Completar
               </UiButton>
               <UiButton
-                v-if="order.status === 'PENDING' || order.status === 'IN_PROGRESS'"
+                v-if="canFixPlate(order)"
+                variant="ghost"
+                size="sm"
+                icon="scan"
+                :disabled="busy || !live"
+                @click="correctPlate(order.id)"
+              >
+                Corregir placa
+              </UiButton>
+              <UiButton
+                v-if="canAnnull(order)"
                 variant="ghost"
                 size="sm"
                 icon="circle-x"
                 :disabled="busy || !live"
                 @click="cancelOrder(order.id)"
               >
-                Cancelar
+                Anular
               </UiButton>
-              <p v-else class="job__idle">Sin acción pendiente</p>
+              <p v-else-if="!canFixPlate(order)" class="job__idle">Sin acción pendiente</p>
             </div>
           </li>
         </ul>
@@ -485,8 +559,8 @@ async function confirmCancel(): Promise<void> {
     </div>
 
 
-    <BottomSheet v-model="cancelOpen" title="Cancelar orden">
-      <p class="cancel__hint">Elige o escribe el motivo. Queda registrado en el historial de la orden.</p>
+    <BottomSheet v-model="cancelOpen" title="Anular orden">
+      <p class="cancel__hint">Elige o escribe el motivo. La operación se anula pero no se borra: queda en el historial y la auditoría.</p>
       <div class="cancel__chips">
         <button
           v-for="r in QUICK_REASONS"
@@ -499,10 +573,29 @@ async function confirmCancel(): Promise<void> {
           {{ r }}
         </button>
       </div>
-      <textarea v-model="cancelReason" class="input" rows="3" placeholder="Motivo de la cancelación" aria-label="Motivo de la cancelación" />
+      <textarea v-model="cancelReason" class="input" rows="3" placeholder="Motivo de la anulación" aria-label="Motivo de la anulación" />
       <template #footer>
         <UiButton variant="danger" size="lg" full-width icon="circle-x" :disabled="busy || !cancelReason.trim()" @click="confirmCancel">
-          Confirmar cancelación
+          Confirmar anulación
+        </UiButton>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet v-model="plateOpen" title="Corregir placa">
+      <p class="cancel__hint">
+        Corrige la placa del vehículo mal registrado. Disponible mientras la operación no haya avanzado.
+      </p>
+      <p v-if="plateCurrent" class="cancel__hint">Actual: <strong>{{ plateCurrent }}</strong></p>
+      <input
+        v-model="plateValue"
+        class="input"
+        placeholder="Placa correcta"
+        aria-label="Placa correcta"
+        @keyup.enter="confirmPlate"
+      />
+      <template #footer>
+        <UiButton variant="primary" size="lg" full-width icon="scan" :disabled="busy || plateValue.trim().length < 3" @click="confirmPlate">
+          Guardar placa
         </UiButton>
       </template>
     </BottomSheet>

@@ -1250,6 +1250,60 @@ export async function discardPendingOrder(orderId: string): Promise<void> {
   }
 }
 
+/**
+ * Anula (revierte) una orden con motivo. El servidor decide el nivel permitido
+ * segun que tan avanzada este la operacion (`order_revert_tier`): las tempranas
+ * las puede anular cualquier rol operativo; las avanzadas o con pago aprobado,
+ * solo ADMIN / DEVELOPER.
+ */
+export async function revertOrder(orderId: string, reason: string): Promise<void> {
+  try {
+    const { error } = await requireSupabase().rpc('revert_order', {
+      p_order_id: orderId,
+      p_reason: reason,
+    });
+    if (error) throw new Error(describeError(error));
+    markOnline();
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await enqueue({
+      id: clientId(),
+      kind: 'RPC',
+      rpcName: 'revert_order',
+      table: '',
+      payload: { p_order_id: orderId, p_reason: reason },
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
+
+/**
+ * Corrige la placa de un vehiculo mal registrado. Solo se permite mientras la
+ * operacion sigue temprana (el vehiculo aun no se ha guardado del todo).
+ */
+export async function correctVehiclePlate(orderId: string, plate: string): Promise<void> {
+  try {
+    const { error } = await requireSupabase().rpc('correct_vehicle_plate', {
+      p_order_id: orderId,
+      p_new_plate: plate,
+    });
+    if (error) throw new Error(describeError(error));
+    markOnline();
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await enqueue({
+      id: clientId(),
+      kind: 'RPC',
+      rpcName: 'correct_vehicle_plate',
+      table: '',
+      payload: { p_order_id: orderId, p_new_plate: plate },
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
+
 export async function setOrderReceivedBy(orderId: string, userId: string | null): Promise<void> {
   try {
     const { error } = await requireSupabase()

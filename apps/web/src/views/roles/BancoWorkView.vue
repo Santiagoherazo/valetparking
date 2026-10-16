@@ -58,6 +58,8 @@ import {
   setOrderDestination,
   setOrderReceivedBy,
   setOrderStatus,
+  revertOrder,
+  correctVehiclePlate,
   setParkingOperationStatus,
   uploadOrderMedia,
   type MediaType,
@@ -67,6 +69,8 @@ import {
   type StationOption,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
+import { canCorrectPlate, canRevert, revertTier } from '@/lib/revert';
+import type { OrderStatus } from '@valetparking/shared';
 
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
@@ -824,6 +828,106 @@ function clientOf(orderId: string): string {
 
 function printReceipt(): void {
   window.print();
+}
+
+/* --------------------- 3b. Anular / corregir placa ---------------------- */
+
+function approvedPaidOf(orderId: string): number {
+  return dataset.value.payments
+    .filter((p) => p.orderId === orderId && p.status === 'APPROVED')
+    .reduce((sum, p) => sum + (p.amount - p.refundedAmount), 0);
+}
+
+function tierOfOrder(orderId: string) {
+  const order = dataset.value.orders.find((o) => o.id === orderId);
+  return revertTier({
+    orderStatus: (order?.status ?? 'PENDING') as OrderStatus,
+    parkingStatus: dataset.value.parkingOperations.find((p) => p.orderId === orderId)?.status ?? null,
+    approvedPaid: approvedPaidOf(orderId),
+  });
+}
+
+function canAnnullOrder(orderId: string): boolean {
+  return canRevert(auth.role, tierOfOrder(orderId));
+}
+
+function canFixPlateOrder(orderId: string): boolean {
+  return canCorrectPlate(auth.role, tierOfOrder(orderId));
+}
+
+const revertTarget = ref<string | null>(null);
+const revertReason = ref('');
+const revertOpen = computed({
+  get: () => revertTarget.value !== null,
+  set: (v: boolean) => {
+    if (!v) revertTarget.value = null;
+  },
+});
+const REVERT_REASONS = [
+  'Registro equivocado',
+  'El cliente desistió',
+  'Vehículo no se presentó',
+  'Error de digitación',
+];
+
+function openRevert(orderId: string): void {
+  revertReason.value = '';
+  revertTarget.value = orderId;
+}
+
+async function confirmRevert(): Promise<void> {
+  const id = revertTarget.value;
+  const reason = revertReason.value.trim();
+  if (!id) return;
+  if (!reason) {
+    reject('Escribe el motivo de la anulación.');
+    return;
+  }
+  revertTarget.value = null;
+  await run(() => revertOrder(id, reason), 'Operación anulada', {
+    action: 'order.revert',
+    module: 'orders',
+    entityType: 'order',
+    entityId: id,
+    detail: { reason },
+    kind: 'user_action',
+    status: 'success',
+  });
+}
+
+const plateTarget = ref<string | null>(null);
+const plateValue = ref('');
+const plateOpen = computed({
+  get: () => plateTarget.value !== null,
+  set: (v: boolean) => {
+    if (!v) plateTarget.value = null;
+  },
+});
+const plateCurrent = computed(() => (plateTarget.value ? plateOf(plateTarget.value) : ''));
+
+function openCorrectPlate(orderId: string): void {
+  plateValue.value = plateOf(orderId);
+  plateTarget.value = orderId;
+}
+
+async function confirmPlate(): Promise<void> {
+  const id = plateTarget.value;
+  const plate = plateValue.value.trim();
+  if (!id) return;
+  if (plate.replace(/[\s.-]/g, '').length < 3) {
+    reject('Escribe la placa correcta.');
+    return;
+  }
+  plateTarget.value = null;
+  await run(() => correctVehiclePlate(id, plate), 'Placa corregida', {
+    action: 'order.correct_plate',
+    module: 'orders',
+    entityType: 'order',
+    entityId: id,
+    detail: { plate },
+    kind: 'user_action',
+    status: 'success',
+  });
 }
 
 /* --------------------------- 4. Retiro y entrega --------------------------- */
@@ -1726,6 +1830,28 @@ function assigneeName(orderId: string): string {
               <dd class="facts__value">{{ dateTime(o.createdAt) }}</dd>
             </div>
           </dl>
+          <div class="task__actions">
+            <UiButton
+              v-if="canFixPlateOrder(o.id)"
+              variant="ghost"
+              size="sm"
+              icon="scan"
+              :disabled="busy || !store.live"
+              @click="openCorrectPlate(o.id)"
+            >
+              Corregir placa
+            </UiButton>
+            <UiButton
+              v-if="canAnnullOrder(o.id)"
+              variant="ghost"
+              size="sm"
+              icon="circle-x"
+              :disabled="busy || !store.live"
+              @click="openRevert(o.id)"
+            >
+              Anular
+            </UiButton>
+          </div>
         </li>
       </ul>
       <EmptyState
@@ -2037,6 +2163,39 @@ function assigneeName(orderId: string): string {
           @click="confirmRequestExit"
         >
           Solicitar retiro
+        </UiButton>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet v-model="revertOpen" title="Anular operación">
+      <p class="hint">Elige o escribe el motivo. La operación se anula pero no se borra: queda en el historial y la auditoría.</p>
+      <div class="revert-chips">
+        <button
+          v-for="r in REVERT_REASONS"
+          :key="r"
+          type="button"
+          class="pill"
+          :class="{ 'pill--on': revertReason === r }"
+          @click="revertReason = r"
+        >
+          {{ r }}
+        </button>
+      </div>
+      <textarea v-model="revertReason" class="input" rows="3" placeholder="Motivo de la anulación" aria-label="Motivo de la anulación" />
+      <template #footer>
+        <UiButton variant="danger" size="lg" full-width icon="circle-x" :disabled="busy || !revertReason.trim()" @click="confirmRevert">
+          Confirmar anulación
+        </UiButton>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet v-model="plateOpen" title="Corregir placa">
+      <p class="hint">Corrige la placa del vehículo mal registrado. Disponible mientras la operación no haya avanzado.</p>
+      <p v-if="plateCurrent && plateCurrent !== '—'" class="hint">Actual: <strong>{{ plateCurrent }}</strong></p>
+      <input v-model="plateValue" class="input" placeholder="Placa correcta" aria-label="Placa correcta" @keyup.enter="confirmPlate" />
+      <template #footer>
+        <UiButton variant="primary" size="lg" full-width icon="scan" :disabled="busy || plateValue.trim().length < 3" @click="confirmPlate">
+          Guardar placa
         </UiButton>
       </template>
     </BottomSheet>
@@ -2963,6 +3122,35 @@ function assigneeName(orderId: string): string {
 
 .task .wa {
   justify-content: center;
+}
+
+.task__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.revert-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.revert-chips .pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.4rem 0.8rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.revert-chips .pill--on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
 }
 
 .job.task {

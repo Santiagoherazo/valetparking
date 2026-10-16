@@ -37,6 +37,8 @@ export const {
   findOpenOrderForVehicle,
   createOrder,
   setOrderStatus,
+  revertOrder,
+  correctVehiclePlate,
   discardPendingOrder,
   setOrderReceivedBy,
   setOrderDeliveredBy,
