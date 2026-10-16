@@ -29,7 +29,6 @@ import {
   createParkingOperation,
   listAssignableValets,
   setOrderDeliveryAssignment,
-  setOrderItemStatus,
   setParkingOperationSpace,
   setParkingOperationStatus,
   uploadOrderMedia,
@@ -64,11 +63,9 @@ function inBranch(orderBranchId: string): boolean {
 
 const NEXT: Partial<Record<ParkingOperationStatus, ParkingOperationStatus>> = {
   EXIT_REQUESTED: 'READY_FOR_DELIVERY',
-  DELIVERED: 'COMPLETED',
 };
 const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
   EXIT_REQUESTED: 'Marcar listo',
-  DELIVERED: 'Completar',
 };
 
 const spaceFor = reactive<Record<string, string>>({});
@@ -300,7 +297,7 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
 async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
   const next = NEXT[op.status];
   if (!next) return;
-  const ok = await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`, {
+  await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`, {
     action: 'parking.status_change',
     module: 'parking',
     entityType: 'parking_operation',
@@ -309,17 +306,6 @@ async function advance(op: { id: string; status: ParkingOperationStatus; orderIt
     kind: 'user_action',
     status: 'success',
   });
-  if (ok && next === 'COMPLETED') {
-    await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio completado', {
-      action: 'order.item_complete',
-      module: 'orders',
-      entityType: 'order_item',
-      entityId: op.orderItemId,
-      detail: {},
-      kind: 'user_action',
-      status: 'success',
-    });
-  }
 }
 
 /* --------------------------- Marcar listo (retiro) ------------------------- */
@@ -403,7 +389,15 @@ async function confirmReady(): Promise<void> {
     await setOrderDeliveryAssignment(row.orderId, driverId.value);
     await setParkingOperationStatus(row.opId, 'READY_FOR_DELIVERY');
     return true;
-  }, `Listo para entrega · ${row.plate}`);
+  }, `Listo para entrega · ${row.plate}`, {
+    action: 'parking.ready_for_delivery',
+    module: 'parking',
+    entityType: 'parking_operation',
+    entityId: row.opId,
+    detail: { orderId: row.orderId, plate: row.plate, driverId: driverId.value },
+    kind: 'user_action',
+    status: 'success',
+  });
   if (ok) {
     notifyBancoOfDriver(row, driver);
     readying.value = null;
