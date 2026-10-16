@@ -746,7 +746,15 @@ async function receive(): Promise<void> {
     }).catch(() => undefined);
 
     return created;
-  }, 'Vehiculo recibido');
+  }, 'Vehículo recibido', {
+    action: 'order.create',
+    module: 'orders',
+    entityType: 'order',
+    entityId: null,
+    detail: { source: 'WALK_IN', plate: form.plate.toUpperCase() },
+    kind: 'user_action',
+    status: 'success',
+  });
 
   // Limpieza automatica al terminar: el formulario queda listo para el siguiente
   // vehiculo sin que el operador tenga que pulsar nada.
