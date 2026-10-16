@@ -76,11 +76,14 @@ const ADMIN_NAV: NavGroup[] = [
   {
     section: 'Administración',
     items: [
-      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users', module: 'admin.users' },
-      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes', module: 'admin.services' },
+      { to: '/admin?tab=sedes', label: 'Sedes', icon: 'building', module: 'admin.branches' },
       { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse', module: 'admin.stations' },
+      { to: '/admin?tab=parking', label: 'Parqueaderos', icon: 'parking', module: 'admin.parking' },
       { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock', module: 'admin.shifts' },
       { to: '/admin?tab=cronograma', label: 'Cronograma', icon: 'calendar', module: 'admin.schedule' },
+      { to: '/admin?tab=novedades', label: 'Novedades', icon: 'warning', module: 'admin.incidents' },
+      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes', module: 'admin.services' },
+      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users', module: 'admin.users' },
     ],
   },
   {

@@ -1249,26 +1249,7 @@ watch(tab, (value) => {
         />
       </StatRail>
     </Card>
-
     <div class="admin">
-      <nav class="admin__rail" aria-label="Secciones de administración">
-        <template v-for="group in visibleAdminNav" :key="group.section">
-          <p class="admin__section">{{ group.section }}</p>
-          <button
-            v-for="item in group.items"
-            :key="item.id"
-            type="button"
-            class="admin__link"
-            :class="{ 'admin__link--on': tab === item.id }"
-            :aria-current="tab === item.id ? 'page' : undefined"
-            @click="tab = item.id"
-          >
-            <Icon :name="item.icon" :size="16" />
-            <span class="admin__label">{{ item.label }}</span>
-          </button>
-        </template>
-      </nav>
-
       <div class="admin__panel">
         <header v-if="activeSection" class="admin__head">
           <h2 class="admin__title">{{ activeSection.label }}</h2>
@@ -2851,19 +2832,9 @@ watch(tab, (value) => {
   min-width: 0;
 }
 
-.admin__rail {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.5rem;
-  background: var(--surface-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-}
 
-:root[data-theme='dark'] .admin__rail {
-  border-color: var(--border);
-}
+
+
 
 .admin__section {
   margin: 0.75rem 0 0.2rem;
@@ -2947,36 +2918,9 @@ watch(tab, (value) => {
   color: var(--muted);
 }
 
-/*
- * En pantallas angostas el rail pasa a una fila con scroll horizontal: misma
- * navegacion, sin ocupar media pantalla. Los titulos de grupo se ocultan para
- * no romper el flujo de chips.
- */
 @media (max-width: 900px) {
   .admin {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .admin__rail {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .admin__rail::-webkit-scrollbar {
-    display: none;
-  }
-
-  .admin__section {
-    display: none;
-  }
-
-  .admin__link {
-    flex: none;
-    border-radius: var(--radius-pill);
   }
 }
 
