@@ -144,15 +144,16 @@ export function useDeliveryCheckout(run: Run) {
 
     submitting.value = true;
     try {
-      const ok = await run(async () => {
-        if (payload.delegateTo) {
-          await delegateDeliveryAndPayment(target.orderId, payload.delegateTo);
-          return true;
-        }
+      const ok = await run(
+        async () => {
+          if (payload.delegateTo) {
+            await delegateDeliveryAndPayment(target.orderId, payload.delegateTo);
+            return true;
+          }
 
-        if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
-          throw new Error('La transferencia requiere comprobante.');
-        }
+          if (payload.method === 'TRANSFER' && payload.transferMedia.length === 0) {
+            throw new Error('La transferencia requiere comprobante.');
+          }
 
         // Tamano/formato fuera de lo admitido se detecta antes de crear nada.
         const captured = [...payload.transferMedia, ...payload.incidentMedia]
@@ -248,7 +249,17 @@ export function useDeliveryCheckout(run: Run) {
           await setOrderItemStatus(target.itemId, 'COMPLETED');
         }
         return true;
-      }, delegating ? `Delegado a un valet · ${target.plate}` : `Vehiculo entregado · ${target.plate}`);
+      },
+      delegating ? `Delegado a un valet · ${target.plate}` : `Vehículo entregado · ${target.plate}`,
+      {
+        action: delegating ? 'order.delegate' : 'order.deliver',
+        module: 'orders',
+        entityType: 'order',
+        entityId: target.orderId,
+        detail: { plate: target.plate, delegateTo: payload.delegateTo ?? null },
+        kind: 'user_action',
+        status: 'success',
+      });
 
       if (ok) {
         delivering.value = null;
