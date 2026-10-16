@@ -55,8 +55,10 @@ export function isDeveloper(): boolean {
 
 /** Indice key -> modulo del dataset actual. */
 export function modulesByKey(): Map<string, DemoModule> {
+  const store = useDataStore();
+  const mods = store.dataset.modules ?? [];
   const map = new Map<string, DemoModule>();
-  for (const mod of useDataStore().dataset.modules ?? []) {
+  for (const mod of mods) {
     map.set(mod.key, mod);
   }
   return map;

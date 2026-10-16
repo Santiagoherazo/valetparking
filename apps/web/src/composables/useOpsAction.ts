@@ -8,6 +8,8 @@ import { useDataStore } from '@/stores/data';
 import { describeError } from '@/lib/supabase';
 import { pushToast } from '@/lib/toast';
 import { validate as runChecks, type Check, type ValidationResult } from '@/lib/validation';
+import type { AuditEventInput } from '@/data/operations';
+import { logAuditEvent } from '@/core/operations';
 
 /** Cuanto dura en pantalla cada mensaje antes de borrarse solo. */
 const DISMISS_ERROR_MS = 8000;
@@ -33,7 +35,7 @@ export function useOpsAction() {
    * tablas y el trabajo quedaba en serie. Agrupadas, las altas que caen en la
    * misma ventana comparten una sola recarga y ninguna espera de mas.
    */
-  async function run<T>(fn: () => Promise<T>, successMessage = 'Operacion realizada'): Promise<T | undefined> {
+  async function run<T>(fn: () => Promise<T>, successMessage = 'Operacion realizada', audit: AuditEventInput | null = null): Promise<T | undefined> {
     busy.value = true;
     error.value = null;
     notice.value = null;
@@ -46,10 +48,16 @@ export function useOpsAction() {
       await store.reloadCoalesced({ freshAfter: true });
       notice.value = successMessage;
       pushToast('ok', successMessage);
+      if (audit) {
+        void logAuditEvent(audit).catch(() => undefined);
+      }
       return result;
     } catch (cause) {
       error.value = describeError(cause);
       pushToast('error', error.value);
+      if (audit) {
+        void logAuditEvent({ ...audit, status: 'error', message: error.value }).catch(() => undefined);
+      }
       return undefined;
     } finally {
       busy.value = false;

@@ -12,6 +12,7 @@ import { markOffline, markOnline } from './lib/offline/connectivity';
 import { hydrateSnapshot } from './lib/offline/cache';
 import { listPending } from './lib/offline/queue';
 import { initTheme } from './lib/theme';
+import { logAuditEvent } from './core/operations';
 import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './styles/main.css';
 
@@ -20,6 +21,36 @@ initTheme();
 
 const pinia = createPinia();
 const app = createApp(App).use(pinia).use(router);
+
+// Global error handler + audit
+app.config.errorHandler = (err, _vm, info) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  void logAuditEvent({
+    action: 'app.error',
+    kind: 'process',
+    status: 'error',
+    module: 'system',
+    message: msg.slice(0, 500),
+    detail: { info, stack: err instanceof Error ? err.stack?.slice(0, 800) : undefined },
+    source: 'web',
+  }).catch(() => undefined);
+  console.error('[app.error]', err, info);
+};
+
+window.addEventListener('unhandledrejection', (event) => {
+  const err = event.reason;
+  const msg = err instanceof Error ? err.message : String(err);
+  void logAuditEvent({
+    action: 'app.unhandledrejection',
+    kind: 'process',
+    status: 'error',
+    module: 'system',
+    message: msg.slice(0, 500),
+    detail: { stack: err instanceof Error ? err.stack?.slice(0, 800) : undefined },
+    source: 'web',
+  }).catch(() => undefined);
+  console.error('[unhandledrejection]', err);
+});
 
 // Service worker (PWA + Web Push) solo en el navegador. Dentro de la app nativa
 // el push va por Capacitor y no queremos que el SW cachee la pagina remota.

@@ -393,8 +393,10 @@ function logout(): Promise<unknown> {
         <div v-if="!auth.requiresAuth && !collapsed" class="who">
           <p class="who__name">{{ auth.displayName || 'Sesión' }}</p>
           <p class="who__role">{{ roleLabel }}</p>
-        </div>
-      </div>
+    </div>
+
+    <ToastHost />
+  </div>
     </aside>
 
     <div class="main">

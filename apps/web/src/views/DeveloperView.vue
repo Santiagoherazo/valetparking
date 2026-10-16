@@ -22,6 +22,7 @@ import {
   setModuleRole,
   type AuditLogRecord,
 } from '@/core/operations';
+import { useOpsAction } from '@/composables/useOpsAction';
 
 type Tab = 'modules' | 'audit';
 
@@ -33,6 +34,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 const route = useRoute();
 const router = useRouter();
 const store = useDataStore();
+const { run } = useOpsAction();
 
 function tabFromQuery(): Tab {
   return route.query.tab === 'audit' ? 'audit' : 'modules';
@@ -66,8 +68,19 @@ async function toggleActive(key: string, active: boolean): Promise<void> {
   actionError.value = null;
   actionOk.value = null;
   try {
-    await setModuleActive(key, active);
-    await store.reloadCoalesced({ freshAfter: true });
+    await run(
+      () => setModuleActive(key, active),
+      active ? 'Módulo activado' : 'Módulo desactivado',
+      {
+        action: active ? 'module.activate' : 'module.deactivate',
+        module: 'modules',
+        entityType: 'module',
+        entityId: key,
+        detail: { isActive: active },
+        kind: 'user_action',
+        status: 'success',
+      },
+    );
   } catch (error) {
     actionError.value = describe(error);
   } finally {
@@ -80,8 +93,19 @@ async function toggleRole(key: string, role: string, enabled: boolean): Promise<
   actionError.value = null;
   actionOk.value = null;
   try {
-    await setModuleRole(key, role, enabled);
-    await store.reloadCoalesced({ freshAfter: true });
+    await run(
+      () => setModuleRole(key, role, enabled),
+      enabled ? 'Rol mostrado' : 'Rol ocultado',
+      {
+        action: enabled ? 'module.show_to_role' : 'module.hide_from_role',
+        module: 'modules',
+        entityType: 'module',
+        entityId: key,
+        detail: { role, enabled },
+        kind: 'user_action',
+        status: 'success',
+      },
+    );
   } catch (error) {
     actionError.value = describe(error);
   } finally {
@@ -141,6 +165,7 @@ function fmt(iso: string): string {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
+      timeZone: 'America/Bogota',
     });
   } catch {
     return iso;
