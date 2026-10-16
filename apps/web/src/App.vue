@@ -18,6 +18,7 @@ import WelcomeSlides from '@/components/WelcomeSlides.vue';
 import BottomSheet from '@/components/ui/BottomSheet.vue';
 import PushDiagnostics from '@/components/PushDiagnostics.vue';
 import OfflineBanner from '@/components/OfflineBanner.vue';
+import ToastHost from '@/components/ToastHost.vue';
 import Icon from '@/components/Icon.vue';
 import type { IconName } from '@/components/Icon.vue';
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue';
