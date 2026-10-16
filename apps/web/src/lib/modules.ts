@@ -40,6 +40,7 @@ const ROUTE_MODULES: Record<string, string[]> = {
   '/ordenes': ['history'],
   '/kpis': ['kpis'],
   '/espacios': ['spaces'],
+  '/operar/recepcion': ['orders'],
   '/operar/ordenes': ['orders'],
   '/operar/parqueo': ['parking'],
   '/operar/pagos': ['payments'],

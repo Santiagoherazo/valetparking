@@ -65,8 +65,9 @@ const ADMIN_NAV: NavGroup[] = [
     ],
   },
   {
-    section: 'Operar',
+    section: 'Operación',
     items: [
+      { to: '/operar/recepcion', label: 'Recepción', icon: 'landmark', primary: true, module: 'orders' },
       { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check', primary: true, module: 'orders' },
       { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse', primary: true, module: 'parking' },
       { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', primary: true, module: 'payments' },
@@ -75,24 +76,29 @@ const ADMIN_NAV: NavGroup[] = [
     ],
   },
   {
-    section: 'Administración',
+    section: 'Configuración',
     items: [
       { to: '/admin?tab=sedes', label: 'Sedes', icon: 'building', module: 'admin.branches' },
       { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse', module: 'admin.stations' },
       { to: '/admin?tab=parking', label: 'Parqueaderos', icon: 'parking', module: 'admin.parking' },
-      { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock', module: 'admin.shifts' },
-      { to: '/admin?tab=cronograma', label: 'Cronograma', icon: 'calendar', module: 'admin.schedule' },
-      { to: '/admin?tab=novedades', label: 'Novedades', icon: 'warning', module: 'admin.incidents' },
       { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes', module: 'admin.services' },
-      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users', module: 'admin.users' },
     ],
   },
   {
-    section: 'Consultar',
+    section: 'Personal',
+    items: [
+      { to: '/admin?tab=users', label: 'Cuentas', icon: 'users', module: 'admin.users' },
+      { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock', module: 'admin.shifts' },
+      { to: '/admin?tab=cronograma', label: 'Cronograma', icon: 'calendar', module: 'admin.schedule' },
+    ],
+  },
+  {
+    section: 'Consultas',
     items: [
       { to: '/ordenes', label: 'Historial', icon: 'clipboard', module: 'history' },
       { to: '/espacios', label: 'Espacios', icon: 'parking', module: 'spaces' },
       { to: '/kpis', label: 'KPIs', icon: 'gauge', module: 'kpis' },
+      { to: '/admin?tab=novedades', label: 'Novedades', icon: 'warning', module: 'admin.incidents' },
     ],
   },
 ];

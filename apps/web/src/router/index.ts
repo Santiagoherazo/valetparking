@@ -48,6 +48,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'Espacios', adminOnly: true },
   },
   {
+    path: '/operar/recepcion',
+    name: 'reception',
+    component: () => import('@/views/roles/BancoWorkView.vue'),
+    meta: { title: 'Recepción de vehículo', adminOnly: true },
+  },
+  {
     path: '/operar/ordenes',
     name: 'order-console',
     component: () => import('@/views/OrderConsoleView.vue'),
