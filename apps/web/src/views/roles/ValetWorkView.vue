@@ -139,7 +139,15 @@ async function confirmTakeKeys(payload: {
       ticketCode: row.orderNumber,
     });
     return true as const;
-  }, `Llaves recibidas · ${row.plate}`);
+  }, `Llaves recibidas · ${row.plate}`, {
+    action: 'valet.receive_keys',
+    module: 'parking',
+    entityType: 'order_item',
+    entityId: row.itemId,
+    detail: { plate: row.plate, orderId: row.orderId },
+    kind: 'user_action',
+    status: 'success',
+  });
   if (ok) takingKeys.value = null;
 }
 

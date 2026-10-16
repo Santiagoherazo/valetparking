@@ -253,9 +253,6 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
   // cada etapa corría con run() sin revisar el resultado y el modal se
   // cerraba aunque el parqueo hubiera fallado.
   const ok = await run(async () => {
-    // La foto de la placa va PRIMERO: el servidor ya no permite estacionar sin
-    // evidencia (trigger parking_requires_evidence). Offline esto encola la
-    // media antes del cambio de estado, asi el sync la sube en orden.
     if (file) {
       await uploadOrderMedia({
         orderId: row.orderId,
@@ -278,9 +275,6 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
 
     await setParkingOperationStatus(opId, 'PARKED');
 
-    // La asignacion va despues del parqueo: si el item ya tiene valet, el key
-    // solo confirma, y si elige a otro se crea una asignacion nueva (el
-    // trigger valida que el rol del empleado case con el del servicio).
     const staffId = payload.valetId || null;
     if (staffId && staffId !== liveValetOf(row.itemId)) {
       await createAssignment({
@@ -290,7 +284,15 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
       });
     }
     return true;
-  }, 'Vehiculo recibido en parqueadero');
+  }, 'Vehículo recibido en parqueadero', {
+    action: 'key.receive_parking',
+    module: 'parking',
+    entityType: 'order_item',
+    entityId: row.itemId,
+    detail: { plate: row.plate, orderId: row.orderId, spaceId },
+    kind: 'user_action',
+    status: 'success',
+  });
 
   if (ok) closeReceive();
 }
@@ -298,9 +300,25 @@ async function confirmPark(payload: { valetId: string; platePhoto: File | null }
 async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
   const next = NEXT[op.status];
   if (!next) return;
-  const ok = await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`);
+  const ok = await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`, {
+    action: 'parking.status_change',
+    module: 'parking',
+    entityType: 'parking_operation',
+    entityId: op.id,
+    detail: { to: next, from: op.status },
+    kind: 'user_action',
+    status: 'success',
+  });
   if (ok && next === 'COMPLETED') {
-    await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio completado');
+    await run(() => setOrderItemStatus(op.orderItemId, 'COMPLETED'), 'Servicio completado', {
+      action: 'order.item_complete',
+      module: 'orders',
+      entityType: 'order_item',
+      entityId: op.orderItemId,
+      detail: {},
+      kind: 'user_action',
+      status: 'success',
+    });
   }
 }
 
