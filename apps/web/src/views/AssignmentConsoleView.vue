@@ -119,13 +119,24 @@ async function submit(): Promise<void> {
     return;
   }
   const created = await run(
-    () =>
-      createAssignment({
+    async () => {
+      const id = await createAssignment({
         orderItemId: form.orderItemId,
         staffId: form.staffId,
         assignmentRole: form.assignmentRole,
-      }),
-    'Asignacion creada',
+      });
+      return id;
+    },
+    'Asignación creada',
+    {
+      action: 'assignment.create',
+      module: 'assignments',
+      entityType: 'assignment',
+      entityId: null,
+      detail: { orderItemId: form.orderItemId, staffId: form.staffId, role: form.assignmentRole },
+      kind: 'user_action',
+      status: 'success',
+    },
   );
   if (created) {
     showForm.value = false;
@@ -137,7 +148,15 @@ async function submit(): Promise<void> {
 async function advance(id: string, current: AssignmentStatus): Promise<void> {
   const next = NEXT_STATUS[current];
   if (!next) return;
-  await run(() => setAssignmentStatus(id, next), `Asignacion: ${next}`);
+  await run(() => setAssignmentStatus(id, next), `Asignación: ${next}`, {
+    action: 'assignment.status_change',
+    module: 'assignments',
+    entityType: 'assignment',
+    entityId: id,
+    detail: { from: current, to: next },
+    kind: 'user_action',
+    status: 'success',
+  });
 }
 </script>
 
