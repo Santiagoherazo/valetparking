@@ -216,15 +216,36 @@ function canComplete(order: { id: string; total: number; items: { status: string
 }
 
 async function startOrder(id: string): Promise<void> {
-  await run(() => setOrderStatus(id, 'IN_PROGRESS'), 'Orden en progreso');
+  await run(() => setOrderStatus(id, 'IN_PROGRESS'), 'Orden en progreso', {
+    action: 'order.start',
+    module: 'orders',
+    entityType: 'order',
+    entityId: id,
+    kind: 'user_action',
+    status: 'success',
+  });
 }
 
 async function completeItem(itemId: string): Promise<void> {
-  await run(() => setOrderItemStatus(itemId, 'COMPLETED'), 'Servicio completado');
+  await run(() => setOrderItemStatus(itemId, 'COMPLETED'), 'Servicio completado', {
+    action: 'order.item_complete',
+    module: 'orders',
+    entityType: 'order_item',
+    entityId: itemId,
+    kind: 'user_action',
+    status: 'success',
+  });
 }
 
 async function completeOrder(id: string): Promise<void> {
-  await run(() => setOrderStatus(id, 'COMPLETED'), 'Orden completada');
+  await run(() => setOrderStatus(id, 'COMPLETED'), 'Orden completada', {
+    action: 'order.complete',
+    module: 'orders',
+    entityType: 'order',
+    entityId: id,
+    kind: 'user_action',
+    status: 'success',
+  });
 }
 
 const cancelTarget = ref<string | null>(null);
@@ -257,7 +278,15 @@ async function confirmCancel(): Promise<void> {
     return;
   }
   cancelTarget.value = null;
-  await run(() => setOrderStatus(id, 'CANCELLED', reason), 'Orden cancelada');
+  await run(() => setOrderStatus(id, 'CANCELLED', reason), 'Orden cancelada', {
+    action: 'order.cancel',
+    module: 'orders',
+    entityType: 'order',
+    entityId: id,
+    detail: { reason },
+    kind: 'user_action',
+    status: 'success',
+  });
 }
 </script>
 
