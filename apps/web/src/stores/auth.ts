@@ -12,6 +12,7 @@ import { defineStore } from 'pinia';
 import type { Session } from '@supabase/supabase-js';
 import type { RoleCode, UserStatus } from '@valetparking/shared';
 import { describeError, isLiveMode, requireSupabase } from '@/lib/supabase';
+import { logAuditEvent } from '@/core/operations';
 import { isNetworkFailure, markOffline, markOnline } from '@/lib/offline/connectivity';
 import { kvDel, kvGet, kvSet } from '@/lib/offline/db';
 
@@ -263,6 +264,7 @@ export const useAuthStore = defineStore('auth', () => {
       // Tras `signOut()` el ticker de refresco queda detenido; hay que
       // reactivarlo o la sesion nueva no se renueva sola.
       await requireSupabase().auth.startAutoRefresh();
+      await logAuditEvent({ action: 'auth.login', module: 'auth', kind: 'user_action', detail: { role: role.value } }).catch(() => undefined);
       return true;
     } finally {
       loading.value = false;
@@ -324,6 +326,7 @@ export const useAuthStore = defineStore('auth', () => {
    * estado local no espera a la red: la pantalla reacciona de inmediato.
    */
   async function signOut(): Promise<void> {
+    const hadSession = !!session.value;
     if (closingSession.value) return;
     closingSession.value = true;
     try {
@@ -332,8 +335,11 @@ export const useAuthStore = defineStore('auth', () => {
         // Sin esto, el ticker de refresco puede reescribir el token en
         // `localStorage` mientras la revocacion sigue en vuelo. Se espera a
         // que pare antes de revocar para que la orden de limpieza sea clara.
-        await client.auth.stopAutoRefresh().catch(() => undefined);
-        const revoke = client.auth.signOut({ scope: 'global' }).catch(() => undefined);
+      await client.auth.stopAutoRefresh().catch(() => undefined);
+      if (hadSession) {
+        await logAuditEvent({ action: 'auth.logout', module: 'auth', kind: 'user_action' }).catch(() => undefined);
+      }
+      const revoke = client.auth.signOut({ scope: 'global' }).catch(() => undefined);
         void Promise.race([
           revoke,
           new Promise((resolve) => setTimeout(resolve, REVOKE_TIMEOUT_MS)),

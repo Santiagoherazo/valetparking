@@ -2,7 +2,7 @@
  * Tokens de diseno v2: fuente unica de verdad, con dos temas.
  *
  * Lenguaje visual: fondo gris suave, tarjetas blancas muy redondeadas sin borde
- * duro, tarjetas de enfasis para lo importante, acciones en pildora y rojo
+ * duro, tarjetas "ink" (carbon) para lo importante, acciones en pildora y rojo
  * de marca solo en la accion principal y en el elemento activo.
  *
  * - Claro (por defecto): gris frio suave + tarjetas blancas.
@@ -14,8 +14,7 @@
  *
  * `--accent` es el rojo de marca para FONDOS (botones, estado activo).
  * `--accent-text` es su version legible para TEXTO e iconos sobre superficies.
- * `--ink*` es la superficie de enfasis; sigue el tema (azul suave en claro,
- * carbon en oscuro). El azul complementa al rojo de marca sin competir con el.
+ * `--ink*` es la tarjeta oscura de enfasis (en ambos temas es oscura).
  */
 
 :root,
@@ -42,12 +41,11 @@
   --accent-line: #d91e1840;
   --on-accent: #ffffff;
 
-  /* Superficie de enfasis: un paso por debajo de las tarjetas blancas para
-     que la tarjeta principal no se pierda sobre el fondo gris. */
-  --ink: #c6d9f7;
-  --ink-2: #b1c9f3;
-  --on-ink: #0d1e3f;
-  --on-ink-muted: #3a5382;
+  /* Tarjeta de enfasis (oscura en ambos temas) */
+  --ink: #161a21;
+  --ink-2: #222833;
+  --on-ink: #f4f6fa;
+  --on-ink-muted: #9aa3b2;
 
   /* Estados: color fuerte de texto + fondo suave + borde */
   --good: #0b7a54;
@@ -63,9 +61,9 @@
   --bad-soft: #c4203012;
   --bad-line: #c4203045;
 
-  --info: #1f5fcc;
-  --info-soft: #1f5fcc12;
-  --info-line: #1f5fcc45;
+  --info: #3d4757;
+  --info-soft: #3d475710;
+  --info-line: #3d475733;
 
   /* Capas flotantes */
   --overlay: rgba(20, 24, 31, 0.45);
@@ -113,9 +111,9 @@
   --bad-soft: #ff85901c;
   --bad-line: #ff859048;
 
-  --info: #7aaeff;
-  --info-soft: #7aaeff1c;
-  --info-line: #7aaeff48;
+  --info: #b9c2d1;
+  --info-soft: #b9c2d11a;
+  --info-line: #b9c2d140;
 
   --overlay: rgba(4, 6, 10, 0.66);
   --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.55);

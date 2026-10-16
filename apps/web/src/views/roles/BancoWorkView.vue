@@ -12,7 +12,7 @@
  * documento, tipo de vehiculo, kilometraje ni nivel de combustible.
  */
 
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
@@ -24,6 +24,9 @@ import BottomSheet from '@/components/ui/BottomSheet.vue';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import PlateTag from '@/components/PlateTag.vue';
+import TrackingProgress from '@/components/TrackingProgress.vue';
+import TrackingStepper from '@/components/TrackingStepper.vue';
+import { sectionCounts, useSection } from '@/lib/role-nav';
 import CarTop from '@/components/CarTop.vue';
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
@@ -168,7 +171,7 @@ function defaultReceivedStation(): string {
 }
 
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
-const tab = ref<'recibir' | 'retiros' | 'entregas'>('recibir');
+const tab = useSection(['recibir', 'retiros', 'entregas', 'seguimiento'] as const, 'recibir');
 
 /** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
 const STEPS = [
@@ -1206,21 +1209,18 @@ const timeline = computed<TimelineItem[]>(() =>
     }),
 );
 
-const expandedTimeline = ref<string | null>(null);
+const trackOpen = ref<string | null>(null);
+watchEffect(() => {
+  sectionCounts.recibir = receivedList.value.length;
+  sectionCounts.retiros = parkedOps.value.length;
+  sectionCounts.entregas = deliverable.value.length;
+  sectionCounts.seguimiento = timeline.value.length;
+});
+onBeforeUnmount(() => {
+  for (const k of ['recibir', 'retiros', 'entregas', 'seguimiento']) delete sectionCounts[k];
+});
+const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackOpen.value) ?? null);
 
-watch(
-  timeline,
-  (items) => {
-    if (!items.some((item) => item.orderId === expandedTimeline.value)) {
-      expandedTimeline.value = items[0]?.orderId ?? null;
-    }
-  },
-  { immediate: true },
-);
-
-function toggleTimeline(orderId: string): void {
-  expandedTimeline.value = expandedTimeline.value === orderId ? null : orderId;
-}
 
 const delegatee = reactive<Record<string, string>>({});
 
@@ -1263,7 +1263,7 @@ function assigneeName(orderId: string): string {
       <p class="hero__line">
         {{ assignedStation ? 'Tu estación asignada' : 'Sin estación asignada' }} · se recibe, se entrega y se cobra aquí
       </p>
-      <StatRail>
+      <StatRail v-if="tab === 'recibir'">
         <StatTile
           label="Estacionados"
           :value="parkedOps.length"
@@ -1298,102 +1298,6 @@ function assigneeName(orderId: string): string {
         />
       </StatRail>
     </header>
-
-    <div class="stack">
-      <Card
-        icon="pin"
-        title="Bitácora de seguimiento"
-        hint="Aparece al recibir el vehículo y vuelve a aparecer cuando lo piden para entregarlo"
-      >
-        <ul v-if="timeline.length" class="tl-list">
-          <li v-for="item in timeline" :key="item.orderId" class="tl">
-            <button
-              type="button"
-              class="tl__head"
-              :aria-expanded="expandedTimeline === item.orderId"
-              @click="toggleTimeline(item.orderId)"
-            >
-              <div class="task__car"><CarTop /></div>
-              <PlateTag :plate="item.plate" size="lg" />
-              <span class="tl__meta">
-                <span class="tl__order">{{ item.orderNumber }}</span>
-                <span class="tl__client">{{ item.client }}</span>
-              </span>
-              <span class="tl__now">{{ item.currentLabel }}</span>
-              <Icon
-                :name="expandedTimeline === item.orderId ? 'chevron-up' : 'chevron-down'"
-                :size="16"
-              />
-            </button>
-            <ol v-if="expandedTimeline === item.orderId" class="tl__steps">
-              <li
-                v-for="s in item.steps"
-                :key="s.key"
-                class="tlstep"
-                :class="{ 'tlstep--done': s.done, 'tlstep--now': s.now }"
-              >
-                <span class="tlstep__dot">
-                  <Icon v-if="s.done" name="check" :size="12" />
-                </span>
-                <div class="tlstep__body">
-                  <span class="tlstep__label">{{ s.label }}</span>
-                  <span class="tlstep__hint">{{ s.hint }}</span>
-                </div>
-                <time v-if="s.at" class="tlstep__when">{{ dateTime(s.at) }}</time>
-                <span v-else class="tlstep__when tlstep__when--pending">Pendiente</span>
-              </li>
-            </ol>
-          </li>
-        </ul>
-        <EmptyState
-          v-else
-          compact
-          icon="pin"
-          tone="neutral"
-          title="Sin vehículos para seguir."
-          hint="Al recibir un vehículo aparece aquí su llegada; ya parqueado, vuelve cuando lo pidan para entregarlo."
-        />
-      </Card>
-    </div>
-
-    <div class="tabs" role="tablist" aria-label="Fases del turno del banco">
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'recibir' }"
-        :aria-selected="tab === 'recibir'"
-        @click="tab = 'recibir'"
-      >
-        <Icon name="inbox" :size="14" />
-        Recibir
-        <span v-if="receivedList.length" class="tabs__count">{{ receivedList.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'retiros' }"
-        :aria-selected="tab === 'retiros'"
-        @click="tab = 'retiros'"
-      >
-        <Icon name="warehouse" :size="14" />
-        Retiros
-        <span v-if="parkedOps.length" class="tabs__count">{{ parkedOps.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'entregas' }"
-        :aria-selected="tab === 'entregas'"
-        @click="tab = 'entregas'"
-      >
-        <Icon name="circle-dollar" :size="14" />
-        Entregas
-        <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
-      </button>
-    </div>
 
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
@@ -1997,6 +1901,52 @@ function assigneeName(orderId: string): string {
         <button type="button" class="jump" @click="tab = 'retiros'">Ir a solicitar retiro</button>
       </EmptyState>
     </Card>
+    </div>
+
+    <div v-show="tab === 'seguimiento'" class="stack">
+    <header class="seg__head">
+      <h2 class="seg__title">Seguimiento</h2>
+      <p class="seg__sub">Por dónde va cada vehículo, del punto A hasta la entrega.</p>
+    </header>
+
+    <ul v-if="timeline.length" class="seg">
+      <li v-for="item in timeline" :key="item.orderId" class="seg__card">
+        <button type="button" class="seg__tap" @click="trackOpen = item.orderId">
+          <div class="seg__top">
+            <PlateTag :plate="item.plate" size="md" />
+            <span class="seg__meta">
+              <strong>{{ item.client }}</strong>
+              <small>{{ item.orderNumber }}</small>
+            </span>
+            <Icon name="chevron-right" :size="18" />
+          </div>
+          <TrackingProgress :steps="item.steps" />
+        </button>
+      </li>
+    </ul>
+    <EmptyState
+      v-else
+      compact
+      icon="pin"
+      tone="neutral"
+      title="Sin vehículos para seguir."
+      hint="Cuando recibas un vehículo aparece aquí su recorrido paso a paso."
+    />
+
+    <BottomSheet
+      :model-value="trackOpen !== null"
+      :title="trackItem ? trackItem.plate : 'Seguimiento'"
+      @update:model-value="(v: boolean) => { if (!v) trackOpen = null; }"
+    >
+      <template v-if="trackItem">
+        <div class="seg__sheethead">
+          <PlateTag :plate="trackItem.plate" size="lg" />
+          <p>{{ trackItem.client }} · {{ trackItem.orderNumber }}</p>
+          <p class="seg__now">{{ trackItem.currentLabel }}</p>
+        </div>
+        <TrackingStepper :steps="trackItem.steps" />
+      </template>
+    </BottomSheet>
     </div>
 
     <DeliveryModal
@@ -2897,10 +2847,10 @@ function assigneeName(orderId: string): string {
   color: var(--muted);
 }
 
-/* Barra inferior fija del asistente: respeta el area segura, sin dock flotante. */
+/* Barra inferior fija del asistente: queda justo encima de la barra de secciones. */
 .wizard__bar {
   position: sticky;
-  bottom: 0;
+  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) - 0.6rem);
   z-index: 5;
   display: flex;
   gap: 0.6rem;
@@ -3173,5 +3123,89 @@ function assigneeName(orderId: string): string {
 .tlstep__when--pending {
   font-style: italic;
   opacity: 0.7;
+}
+
+.seg__head {
+  margin-bottom: 0.2rem;
+}
+
+.seg__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.seg__sub {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.seg {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.seg__card {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+
+:root[data-theme='dark'] .seg__card {
+  border: 1px solid var(--border);
+}
+
+.seg__tap {
+  display: grid;
+  gap: 0.8rem;
+  width: 100%;
+  padding: 0.9rem 1rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.seg__top {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.seg__meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.seg__meta small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+
+.seg__sheethead {
+  display: grid;
+  justify-items: start;
+  gap: 0.3rem;
+  margin-bottom: 1.2rem;
+}
+
+.seg__sheethead p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.seg__now {
+  color: var(--good) !important;
+  font-weight: 800;
+  font-size: 1rem !important;
 }
 </style>

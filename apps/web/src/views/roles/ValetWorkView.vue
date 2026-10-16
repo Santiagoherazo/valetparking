@@ -11,7 +11,8 @@
  *   4. Ver el historial de entregas del turno.
  */
 
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
+import { sectionCounts, useSection } from '@/lib/role-nav';
 import { storeToRefs } from 'pinia';
 import Icon from '@/components/Icon.vue';
 import UiButton from '@/components/ui/Button.vue';
@@ -272,13 +273,19 @@ const history = computed(() =>
 /* ------------------------------ UI: pestañas ------------------------------- */
 
 type TabId = 'keys' | 'deliveries' | 'pickups' | 'history';
-const tab = ref<TabId>('keys');
+const tab = useSection(['keys', 'deliveries', 'pickups', 'history'] as const, 'keys');
 const tabs = computed(() => [
   { id: 'keys' as TabId, label: 'Llaves', count: pickups.value.length },
   { id: 'deliveries' as TabId, label: 'Entregas', count: delegated.value.length },
   { id: 'pickups' as TabId, label: 'Retiros', count: retiros.value.length },
   { id: 'history' as TabId, label: 'Historial', count: history.value.length },
 ]);
+watchEffect(() => {
+  for (const t of tabs.value) sectionCounts[t.id] = t.id === 'history' ? 0 : t.count;
+});
+onBeforeUnmount(() => {
+  for (const t of tabs.value) delete sectionCounts[t.id];
+});
 const pendingTotal = computed(
   () => pickups.value.length + delegated.value.length + retiros.value.length,
 );
@@ -323,21 +330,6 @@ const pendingTotal = computed(
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <nav class="tabs" role="tablist" aria-label="Secciones de trabajo">
-      <button
-        v-for="t in tabs"
-        :key="t.id"
-        type="button"
-        role="tab"
-        class="tab"
-        :class="{ 'tab--on': tab === t.id }"
-        :aria-selected="tab === t.id"
-        @click="tab = t.id"
-      >
-        <span>{{ t.label }}</span>
-        <span class="tab__count">{{ t.count }}</span>
-      </button>
-    </nav>
 
     <!-- Llaves por recibir -->
     <ul v-if="tab === 'keys' && pickups.length" class="job-list">

@@ -6,6 +6,7 @@
 import { onScopeDispose, ref, watch } from 'vue';
 import { useDataStore } from '@/stores/data';
 import { describeError } from '@/lib/supabase';
+import { pushToast } from '@/lib/toast';
 import { validate as runChecks, type Check, type ValidationResult } from '@/lib/validation';
 
 /** Cuanto dura en pantalla cada mensaje antes de borrarse solo. */
@@ -44,9 +45,11 @@ export function useOpsAction() {
       // devolveria datos anteriores y el usuario no veria su propia operacion.
       await store.reloadCoalesced({ freshAfter: true });
       notice.value = successMessage;
+      pushToast('ok', successMessage);
       return result;
     } catch (cause) {
       error.value = describeError(cause);
+      pushToast('error', error.value);
       return undefined;
     } finally {
       busy.value = false;
@@ -70,6 +73,7 @@ export function useOpsAction() {
     }
     invalidKeys.value = result.keys;
     error.value = result.message;
+    pushToast('error', result.message ?? 'Revisa los datos del formulario.');
     notice.value = null;
     return false;
   }
@@ -84,6 +88,7 @@ export function useOpsAction() {
   function reject(message: string, ...keys: string[]): void {
     invalidKeys.value = keys;
     error.value = message;
+    pushToast('error', message);
     notice.value = null;
   }
 
