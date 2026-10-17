@@ -78,6 +78,7 @@ export const {
   sendWhatsAppMessage,
   setModuleActive,
   setModuleRole,
+  setAppSetting,
   logAuditEvent,
   listAuditLog,
 } = container.operations;

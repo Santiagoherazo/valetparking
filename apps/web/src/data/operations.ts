@@ -2430,6 +2430,18 @@ export async function setModuleActive(moduleKey: string, active: boolean): Promi
 }
 
 /**
+ * Guarda un valor de configuracion global (p.ej. el layout del formulario de
+ * recepcion). Requiere el permiso `modules.manage`.
+ */
+export async function setAppSetting(key: string, value: string): Promise<void> {
+  const { error } = await requireSupabase().rpc('set_app_setting', {
+    p_key: key,
+    p_value: value,
+  });
+  if (error) throw new Error(describeError(error));
+}
+
+/**
  * Muestra u oculta un modulo para un rol. Requiere `modules.manage`.
  */
 export async function setModuleRole(

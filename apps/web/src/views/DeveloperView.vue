@@ -18,6 +18,7 @@ import EmptyState from '@/components/ui/EmptyState.vue';
 import { useDataStore } from '@/stores/data';
 import {
   listAuditLog,
+  setAppSetting,
   setModuleActive,
   setModuleRole,
   type AuditLogRecord,
@@ -54,6 +55,46 @@ watch(tab, (value) => {
 
 const modules = computed(() => store.dataset.modules ?? []);
 const roles = computed(() => store.dataset.roles ?? []);
+
+/* --------------------------- Apariencia recepcion ------------------------- */
+
+/** Modos disponibles para el formulario de recepcion (clave `reception_layout`). */
+const LAYOUT_OPTIONS: { id: string; label: string; hint: string; icon: IconName }[] = [
+  {
+    id: 'steps',
+    label: '4 pasos',
+    hint: 'Asistente con barra de progreso y un paso por pantalla.',
+    icon: 'chevron-right',
+  },
+  {
+    id: 'page',
+    label: 'De corrido',
+    hint: 'Todo el formulario en una sola pantalla continua.',
+    icon: 'file',
+  },
+  {
+    id: 'accordion',
+    label: 'Acordeón',
+    hint: 'Secciones plegables que se abren solas al avanzar.',
+    icon: 'chevron-down',
+  },
+];
+
+const receptionLayout = computed(() => store.dataset.settings?.reception_layout ?? 'steps');
+
+async function setReceptionLayout(value: string): Promise<void> {
+  if (value === receptionLayout.value) return;
+  busy.value = 'layout';
+  actionError.value = null;
+  actionOk.value = null;
+  try {
+    await run(() => setAppSetting('reception_layout', value), 'Apariencia de recepción actualizada');
+  } catch (error) {
+    actionError.value = describe(error);
+  } finally {
+    busy.value = null;
+  }
+}
 
 const busy = ref<string | null>(null);
 const actionError = ref<string | null>(null);
@@ -215,6 +256,32 @@ void loadAudit(tab.value === 'audit');
 
     <!-- Modulos -->
     <template v-if="tab === 'modules'">
+      <Card
+        level="2"
+        icon="wrench"
+        title="Apariencia de la recepción"
+        hint="Cómo se muestra el formulario al recibir un vehículo. Se aplica a todos los dispositivos."
+      >
+        <div class="layout__options">
+          <button
+            v-for="opt in LAYOUT_OPTIONS"
+            :key="opt.id"
+            type="button"
+            class="layout__opt"
+            :class="{ 'layout__opt--on': receptionLayout === opt.id }"
+            :disabled="busy === 'layout'"
+            @click="setReceptionLayout(opt.id)"
+          >
+            <span class="layout__opt-head">
+              <Icon :name="opt.icon" :size="16" />
+              <span class="layout__opt-label">{{ opt.label }}</span>
+              <Icon v-if="receptionLayout === opt.id" name="check" :size="16" />
+            </span>
+            <span class="layout__opt-hint">{{ opt.hint }}</span>
+          </button>
+        </div>
+      </Card>
+
       <Card
         level="2"
         icon="settings"
@@ -527,6 +594,51 @@ void loadAudit(tab.value === 'audit');
 .chip--locked {
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+.layout__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.5rem;
+}
+
+.layout__opt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-align: left;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.layout__opt:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.layout__opt--on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.layout__opt-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+}
+
+.layout__opt-label {
+  flex: 1 1 auto;
+}
+
+.layout__opt-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 .filters {

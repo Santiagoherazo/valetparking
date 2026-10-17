@@ -212,6 +212,69 @@ function toggleSection(key: SectionKey): void {
   openSections[key] = !openSections[key];
 }
 
+/* ------------------ Layout configurable desde DESARROLLADOR ---------------- */
+
+/**
+ * Cómo se muestra el formulario de recepción. Lo elige DEVELOPER desde su panel
+ * (`app_settings.reception_layout`) y llega en el dataset, así que cambia en
+ * vivo para todos los dispositivos:
+ *  - `steps`: asistente de 4 pasos con barra de progreso.
+ *  - `page`: todo el formulario en una sola pantalla.
+ *  - `accordion`: secciones plegables que avanzan al completarse.
+ */
+type LayoutMode = 'steps' | 'page' | 'accordion';
+const LAYOUT_VALUES: readonly LayoutMode[] = ['steps', 'page', 'accordion'];
+const layout = computed<LayoutMode>(() => {
+  const value = store.dataset.settings?.reception_layout ?? '';
+  return (LAYOUT_VALUES as readonly string[]).includes(value) ? (value as LayoutMode) : 'steps';
+});
+const isSteps = computed(() => layout.value === 'steps');
+const isAccordion = computed(() => layout.value === 'accordion');
+
+/** Cada sección pertenece a un paso del asistente (pasos 2 y 3 agrupan dos). */
+const STEP_OF_SECTION: Record<SectionKey, number> = {
+  cliente: 1,
+  vehiculo: 2,
+  objetos: 2,
+  evidencia: 3,
+  estado: 3,
+  firma: 4,
+};
+
+const STEPS = [
+  { n: 1, title: 'Cliente', hint: 'Quién entrega el vehículo' },
+  { n: 2, title: 'Vehículo', hint: 'Placa, servicio y objetos de valor' },
+  { n: 3, title: 'Evidencia', hint: 'Video del estado de ingreso' },
+  { n: 4, title: 'Firma', hint: 'Conformidad del cliente' },
+] as const;
+const step = ref(1);
+const lastStep = STEPS.length;
+const currentStep = computed(() => STEPS[step.value - 1] ?? STEPS[0]);
+
+/** Si una sección se ve según el layout activo. */
+function sectionOpen(key: SectionKey): boolean {
+  if (layout.value === 'page') return true;
+  if (layout.value === 'steps') return STEP_OF_SECTION[key] === step.value;
+  return openSections[key];
+}
+
+/** En modo pasos el formulario siempre está desplegado (no hay plegado). */
+const bodyVisible = computed(() => isSteps.value || formOpen.value);
+
+function goStep(n: number): void {
+  step.value = Math.min(Math.max(n, 1), lastStep);
+}
+
+function prevStep(): void {
+  clear();
+  goStep(step.value - 1);
+}
+
+/** En modo pasos el formulario no se pliega: enfoca al entrar al paso 1. */
+watch([isSteps, step], ([steps, n]) => {
+  if (steps && n === 1) void nextTick(() => nameInput.value?.focus());
+});
+
 /**
  * Firma en pantalla dedicada: en vez de un lienzo dentro del formulario, el
  * operario pasa el celular al cliente y firma a pantalla completa.
@@ -256,7 +319,10 @@ watch(
   (len) => {
     if (!len) return;
     const section = FIELD_SECTION[invalidKeys.value[0] ?? ''];
-    if (section) openSections[section] = true;
+    if (section) {
+      openSections[section] = true;
+      if (isSteps.value) step.value = STEP_OF_SECTION[section];
+    }
     void nextTick(() => {
       document
         .querySelector('.field--invalid')
@@ -351,6 +417,37 @@ const vehiculoDone = computed(
 const evidenciaDone = computed(() => vehicleMedia.value.some((v) => v.file && v.mediaType === 'VIDEO'));
 /** La firma no se puede inferir del formulario: la avisa el pad. */
 const firmaDone = ref(false);
+
+/** Avanza al siguiente paso validando solo los obligatorios del actual. */
+function nextStep(): void {
+  if (step.value === 1) {
+    if (
+      !validate([
+        required('name', 'Nombre', form.name),
+        required('phone', 'Celular', form.phone),
+      ])
+    ) {
+      return;
+    }
+  } else if (step.value === 2) {
+    if (
+      !validate([
+        required('plate', 'Placa', form.plate),
+        required('serviceId', 'Servicio', form.serviceId),
+        ...(restaurants.value.length > 0
+          ? [required('receivedStationId', 'Restaurante de recogida', form.receivedStationId)]
+          : []),
+      ])
+    ) {
+      return;
+    }
+  } else if (step.value === 3 && !evidenciaDone.value) {
+    reject('El video del vehículo es obligatorio.', 'vehicleMedia');
+    return;
+  }
+  clear();
+  goStep(step.value + 1);
+}
 
 /**
  * Avanza a la siguiente sección al SALIR de una completa, no mientras se
@@ -470,6 +567,7 @@ function resetForm(): void {
   signaturePad.value?.clear();
   firmaDone.value = false;
   signOpen.value = false;
+  step.value = 1;
   chipsOn.value = [];
   // El acordeón vuelve a empezar por Cliente en el siguiente ingreso.
   openSections.cliente = true;
@@ -1607,7 +1705,35 @@ function assigneeName(orderId: string): string {
     </Card>
 
     <section v-else class="wizard" aria-label="Recibir vehículo">
+      <div v-if="isSteps" class="wizard__head">
+        <ol class="progress" aria-label="Progreso de la recepción">
+          <li
+            v-for="st in STEPS"
+            :key="st.n"
+            class="progress__step"
+            :class="{ 'progress__step--on': step === st.n, 'progress__step--done': step > st.n }"
+            :aria-current="step === st.n ? 'step' : undefined"
+          >
+            <button
+              type="button"
+              class="progress__dot"
+              :disabled="st.n > step"
+              :aria-label="`Paso ${st.n}: ${st.title}`"
+              @click="goStep(st.n)"
+            >
+              <Icon v-if="step > st.n" name="check" :size="14" />
+              <template v-else>{{ st.n }}</template>
+            </button>
+            <span class="progress__label">{{ st.title }}</span>
+          </li>
+        </ol>
+        <span class="wizard__count">{{ `Paso ${step} de ${lastStep}` }}</span>
+        <span class="wizard__title">{{ currentStep.title }}</span>
+        <span class="wizard__hint">{{ currentStep.hint }}</span>
+      </div>
+
       <button
+        v-else
         type="button"
         class="wizard__head wizard__head--toggle"
         :aria-expanded="formOpen"
@@ -1616,27 +1742,29 @@ function assigneeName(orderId: string): string {
       >
         <span class="wizard__headtext">
           <span class="wizard__title">Recibir vehículo</span>
-          <span class="wizard__hint">Datos del cliente, vehículo, evidencia y firma en una sola pantalla.</span>
+          <span class="wizard__hint">{{ isAccordion ? 'Secciones plegables que avanzan al completarse.' : 'Datos del cliente, vehículo, evidencia y firma en una sola pantalla.' }}</span>
         </span>
         <Icon :name="formOpen ? 'chevron-up' : 'chevron-down'" :size="20" />
       </button>
 
-      <div v-show="formOpen" id="recibir-form" class="wizard__body">
+      <div v-show="bodyVisible" id="recibir-form" class="wizard__body">
 
       <div class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
-          :aria-expanded="openSections.cliente"
+          :class="{ 'subhead--static': !isAccordion }"
+          :disabled="!isAccordion"
+          :aria-expanded="isAccordion ? openSections.cliente : undefined"
           @click="toggleSection('cliente')"
         >
           <Icon name="user" :size="14" /> Cliente
           <span class="acc__state">
             <Icon v-if="clienteDone" name="check" :size="16" class="acc__check" />
-            <Icon :name="openSections.cliente ? 'chevron-up' : 'chevron-down'" :size="16" />
+            <Icon v-if="isAccordion" :name="openSections.cliente ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="openSections.cliente" class="acc__body">
+        <div v-show="sectionOpen('cliente')" class="acc__body">
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
             <span class="field__label">Nombre *</span>
@@ -1744,16 +1872,18 @@ function assigneeName(orderId: string): string {
         <button
           type="button"
           class="subhead subhead--btn"
-          :aria-expanded="openSections.vehiculo"
+          :class="{ 'subhead--static': !isAccordion }"
+          :disabled="!isAccordion"
+          :aria-expanded="isAccordion ? openSections.vehiculo : undefined"
           @click="toggleSection('vehiculo')"
         >
           <Icon name="car" :size="14" /> Vehículo y servicio
           <span class="acc__state">
             <Icon v-if="vehiculoDone" name="check" :size="16" class="acc__check" />
-            <Icon :name="openSections.vehiculo ? 'chevron-up' : 'chevron-down'" :size="16" />
+            <Icon v-if="isAccordion" :name="openSections.vehiculo ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="openSections.vehiculo" class="acc__body">
+        <div v-show="sectionOpen('vehiculo')" class="acc__body">
         <div class="form-grid">
           <div class="plate-control">
             <label class="field field--grow" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
@@ -1808,15 +1938,17 @@ function assigneeName(orderId: string): string {
         <button
           type="button"
           class="subhead subhead--btn"
-          :aria-expanded="openSections.objetos"
+          :class="{ 'subhead--static': !isAccordion }"
+          :disabled="!isAccordion"
+          :aria-expanded="isAccordion ? openSections.objetos : undefined"
           @click="toggleSection('objetos')"
         >
           <Icon name="package" :size="14" /> Objetos de valor
           <span class="acc__state">
-            <Icon :name="openSections.objetos ? 'chevron-up' : 'chevron-down'" :size="16" />
+            <Icon v-if="isAccordion" :name="openSections.objetos ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="openSections.objetos" class="acc__body">
+        <div v-show="sectionOpen('objetos')" class="acc__body">
         <label class="field field--check">
           <input v-model="hasValuables" type="checkbox" />
           <span>El cliente porta objetos de valor en el vehículo</span>
@@ -1873,16 +2005,18 @@ function assigneeName(orderId: string): string {
         <button
           type="button"
           class="subhead subhead--btn"
-          :aria-expanded="openSections.evidencia"
+          :class="{ 'subhead--static': !isAccordion }"
+          :disabled="!isAccordion"
+          :aria-expanded="isAccordion ? openSections.evidencia : undefined"
           @click="toggleSection('evidencia')"
         >
           <Icon name="camera" :size="14" /> Evidencia visual del vehículo
           <span class="acc__state">
             <Icon v-if="evidenciaDone" name="check" :size="16" class="acc__check" />
-            <Icon :name="openSections.evidencia ? 'chevron-up' : 'chevron-down'" :size="16" />
+            <Icon v-if="isAccordion" :name="openSections.evidencia ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="openSections.evidencia" class="acc__body">
+        <div v-show="sectionOpen('evidencia')" class="acc__body">
         <p class="capture-callout">
           <Icon name="camera" :size="18" />
           El video del vehículo es <strong>OBLIGATORIO</strong>. La foto es opcional.
@@ -1947,15 +2081,17 @@ function assigneeName(orderId: string): string {
         <button
           type="button"
           class="subhead subhead--btn"
-          :aria-expanded="openSections.estado"
+          :class="{ 'subhead--static': !isAccordion }"
+          :disabled="!isAccordion"
+          :aria-expanded="isAccordion ? openSections.estado : undefined"
           @click="toggleSection('estado')"
         >
           <Icon name="file" :size="14" /> Estado del ingreso
           <span class="acc__state">
-            <Icon :name="openSections.estado ? 'chevron-up' : 'chevron-down'" :size="16" />
+            <Icon v-if="isAccordion" :name="openSections.estado ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="openSections.estado" class="acc__body">
+        <div v-show="sectionOpen('estado')" class="acc__body">
         <div class="chips" role="group" aria-label="Daños a la vista">
           <button
             v-for="c in DAMAGE_CHIPS"
@@ -1991,16 +2127,18 @@ function assigneeName(orderId: string): string {
         <button
           type="button"
           class="subhead subhead--btn"
-          :aria-expanded="openSections.firma"
+          :class="{ 'subhead--static': !isAccordion }"
+          :disabled="!isAccordion"
+          :aria-expanded="isAccordion ? openSections.firma : undefined"
           @click="toggleSection('firma')"
         >
           <Icon name="signature" :size="14" /> Firma del cliente
           <span class="acc__state">
             <Icon v-if="firmaDone" name="check" :size="16" class="acc__check" />
-            <Icon :name="openSections.firma ? 'chevron-up' : 'chevron-down'" :size="16" />
+            <Icon v-if="isAccordion" :name="openSections.firma ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="openSections.firma" class="acc__body">
+        <div v-show="sectionOpen('firma')" class="acc__body">
         <p class="hint">
           {{ `${form.name} ${form.lastName}`.trim() || 'Cliente' }} · {{ form.plate.toUpperCase() || 'sin placa' }}
           · {{ selectedService?.name ?? 'sin servicio' }}
@@ -2022,16 +2160,39 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="wizard__bar">
+      <div class="wizard__bar" :class="{ 'wizard__bar--steps': isSteps }">
         <p v-if="!store.live" class="wizard__offline" role="alert">
           <Icon name="circle-alert" :size="14" /> Sin conexión: no puedes registrar el ingreso ahora.
         </p>
+        <UiButton
+          v-if="isSteps && step > 1"
+          class="wizard__back"
+          variant="outline"
+          size="lg"
+          icon="chevron-left"
+          :disabled="busy"
+          @click="prevStep"
+        >
+          Atrás
+        </UiButton>
         <div class="wizard__submit">
           <span class="wizard__total">
             <span class="wizard__total-label">Total</span>
             {{ money(selectedService?.price ?? 0) }}
           </span>
           <UiButton
+            v-if="isSteps && step < lastStep"
+            class="wizard__next"
+            variant="primary"
+            size="lg"
+            icon="chevron-right"
+            icon-position="right"
+            @click="nextStep"
+          >
+            Siguiente
+          </UiButton>
+          <UiButton
+            v-else
             class="wizard__next"
             variant="primary"
             size="lg"
@@ -2505,6 +2666,14 @@ function assigneeName(orderId: string): string {
   color: var(--text-2);
   text-align: left;
   cursor: pointer;
+}
+
+/* En modo "de corrido" o "pasos" la cabecera no pliega: es solo un título. */
+.subhead--btn.subhead--static,
+.subhead--btn.subhead--static:disabled {
+  cursor: default;
+  opacity: 1;
+  color: var(--text-2);
 }
 
 .acc__state {
@@ -3198,6 +3367,88 @@ function assigneeName(orderId: string): string {
   min-width: 0;
 }
 
+/* Modo "4 pasos": barra de progreso arriba de la cabecera. */
+.progress {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+.progress__step {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.progress__step + .progress__step::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  background: var(--border);
+}
+
+.progress__dot {
+  position: relative;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.progress__dot:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.progress__step--on .progress__dot {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.progress__step--done .progress__dot {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.progress__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress__step--on .progress__label {
+  color: var(--text);
+}
+
+.wizard__count {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
 .wizard__body {
   display: flex;
   flex-direction: column;
@@ -3267,6 +3518,26 @@ function assigneeName(orderId: string): string {
 
 .wizard__next {
   flex: 1 1 auto;
+}
+
+/* Modo pasos: Atrás a la izquierda y la acción a la derecha, en una fila. */
+.wizard__bar--steps {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.wizard__bar--steps .wizard__offline {
+  flex: 1 1 100%;
+}
+
+.wizard__bar--steps .wizard__submit {
+  flex: 1 1 auto;
+}
+
+.wizard__back {
+  flex: 0 0 auto;
+  min-width: 6.5rem;
 }
 
 /* Chips de daños: un toque añade el texto sin teclear. */

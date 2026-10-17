@@ -394,6 +394,7 @@ interface DatasetLoadPayload {
   shifts?: RawShift[];
   tracking?: RawTracking[];
   modules?: RawModule[];
+  settings?: Record<string, string>;
 }
 
 /**
@@ -446,6 +447,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
   const shifts = payload.shifts ?? [];
   const tracking = payload.tracking ?? [];
   const modules = payload.modules ?? [];
+  const settings = payload.settings ?? {};
 
   const mappedRoles: DemoRole[] = roles.map((r) => ({ id: r.id, code: r.code, name: r.name }));
 
@@ -731,5 +733,6 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     shifts: mappedShifts,
     tracking: mappedTracking,
     modules: mappedModules,
+    settings,
   };
 }

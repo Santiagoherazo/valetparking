@@ -323,6 +323,8 @@ export interface DemoDataset {
   shifts: DemoShift[];
   tracking: DemoTrackingEvent[];
   modules: DemoModule[];
+  /** Configuracion global (clave → valor) editable por DEVELOPER. */
+  settings?: Record<string, string>;
 }
 
 export const ACTIVE_OPERATION_STATUSES: readonly ParkingOperationStatus[] = [
