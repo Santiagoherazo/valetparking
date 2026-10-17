@@ -338,6 +338,21 @@ const pendingTotal = computed(
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
+    <nav class="tabs" role="tablist" aria-label="Secciones de trabajo">
+      <button
+        v-for="t in tabs"
+        :key="t.id"
+        type="button"
+        role="tab"
+        class="tab"
+        :class="{ 'tab--on': tab === t.id }"
+        :aria-selected="tab === t.id"
+        @click="tab = t.id"
+      >
+        <span>{{ t.label }}</span>
+        <span class="tab__count">{{ t.count }}</span>
+      </button>
+    </nav>
 
     <!-- Llaves por recibir -->
     <ul v-if="tab === 'keys' && pickups.length" class="job-list">

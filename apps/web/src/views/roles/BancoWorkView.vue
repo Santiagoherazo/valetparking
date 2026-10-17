@@ -1417,6 +1417,57 @@ function assigneeName(orderId: string): string {
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
+    <nav class="tabs" role="tablist" aria-label="Fases del turno del banco">
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'recibir' }"
+        :aria-selected="tab === 'recibir'"
+        @click="tab = 'recibir'"
+      >
+        <Icon name="inbox" :size="14" />
+        Recibir
+        <span v-if="receivedList.length" class="tabs__count">{{ receivedList.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'retiros' }"
+        :aria-selected="tab === 'retiros'"
+        @click="tab = 'retiros'"
+      >
+        <Icon name="warehouse" :size="14" />
+        Retiros
+        <span v-if="parkedOps.length" class="tabs__count">{{ parkedOps.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'entregas' }"
+        :aria-selected="tab === 'entregas'"
+        @click="tab = 'entregas'"
+      >
+        <Icon name="circle-dollar" :size="14" />
+        Entregas
+        <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'seguimiento' }"
+        :aria-selected="tab === 'seguimiento'"
+        @click="tab = 'seguimiento'"
+      >
+        <Icon name="pin" :size="14" />
+        Seguimiento
+        <span v-if="timeline.length" class="tabs__count">{{ timeline.length }}</span>
+      </button>
+    </nav>
+
     <div v-show="tab === 'recibir'" class="stack receipt-scope">
     <Card v-if="receipt" class="receipt" icon="receipt" title="Recibo de entrega" :hint="receipt.orderNumber">
       <dl class="receipt__grid">
