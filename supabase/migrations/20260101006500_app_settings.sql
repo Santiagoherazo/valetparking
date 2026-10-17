@@ -2,8 +2,8 @@
 -- 65. Configuracion global de la app
 --
 -- Tabla key/value leida por el dataset (bloque `settings`) y escrita por RPC
--- (permiso `modules.manage`). Permite al panel DEVELOPER cambiar en vivo, para
--- todos los dispositivos, el layout del formulario de recepcion.
+-- (permiso `modules.manage`). Permite al panel DEVELOPER cambiar ajustes en vivo
+-- para todos los dispositivos.
 -- =====================================================================
 
 create table if not exists public.app_settings (
@@ -13,7 +13,7 @@ create table if not exists public.app_settings (
 );
 
 comment on table public.app_settings is
-  'Configuracion global editable por DEVELOPER (p.ej. reception_layout).';
+  'Configuracion global editable por DEVELOPER.';
 
 drop trigger if exists app_settings_set_updated_at on public.app_settings;
 create trigger app_settings_set_updated_at before update on public.app_settings
@@ -63,15 +63,7 @@ revoke execute on function public.set_app_setting(text, text) from public, anon;
 grant execute on function public.set_app_setting(text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- 2. Semilla: layout del formulario de recepcion
--- ---------------------------------------------------------------------------
-
-insert into public.app_settings (key, value)
-values ('reception_layout', 'steps')
-on conflict (key) do nothing;
-
--- ---------------------------------------------------------------------------
--- 3. Realtime: propagar el cambio a los demas dispositivos
+-- 2. Realtime: propagar el cambio a los demas dispositivos
 -- ---------------------------------------------------------------------------
 
 do $$

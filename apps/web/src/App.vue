@@ -161,7 +161,14 @@ const BOTTOM_NAV: NavItem[] = [
 
 function isActive(to: string): boolean {
   const [path, query] = to.split('?');
-  if (path === '/') return route.path === '/';
+  if (path === '/') {
+    if (route.path !== '/') return false;
+    // El BANCO enruta sus secciones por `?v=`: "Mi estación" cubre las 3
+    // pestañas y "Historial" es un destino aparte.
+    return query
+      ? route.query.v === new URLSearchParams(query).get('v')
+      : route.query.v !== 'historial';
+  }
   if (!route.path.startsWith(path ?? '')) return false;
   if (query) {
     const wanted = new URLSearchParams(query).get('tab');
@@ -175,7 +182,10 @@ const nav = computed<NavGroup[]>(() => {
     return [
       {
         section: 'Banco',
-        items: [{ to: '/', label: myStation.value || 'Mi estación', icon: 'landmark', primary: true }],
+        items: [
+          { to: '/', label: myStation.value || 'Mi estación', icon: 'landmark', primary: true },
+          { to: '/?v=historial', label: 'Historial', icon: 'clock' },
+        ],
       },
     ];
   }
@@ -412,6 +422,18 @@ function logout(): Promise<unknown> {
     <div class="main">
       <header class="topbar">
         <div class="topbar__lead">
+          <!-- En movil los roles de campo no tienen barra inferior: este boton
+               abre el menu lateral (la seccion activa y el historial). -->
+          <button
+            v-if="!isAdmin"
+            type="button"
+            class="nav-toggle"
+            aria-label="Abrir menú"
+            :aria-expanded="mobileNavOpen"
+            @click="mobileNavOpen = !mobileNavOpen"
+          >
+            <Icon name="menu" :size="18" />
+          </button>
 
           <div class="user">
             <button
