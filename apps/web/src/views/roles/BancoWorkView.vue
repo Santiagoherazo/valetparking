@@ -1366,13 +1366,13 @@ function assigneeName(orderId: string): string {
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <div class="stack">
+    <div v-if="timeline.length" class="stack">
     <header class="seg__head">
       <h2 class="seg__title">Seguimiento</h2>
       <p class="seg__sub">Por dónde va cada vehículo, del punto A hasta la entrega.</p>
     </header>
 
-    <ul v-if="timeline.length" class="seg">
+    <ul class="seg">
       <li v-for="item in timeline" :key="item.orderId" class="seg__card">
         <button type="button" class="seg__tap" @click="trackOpen = item.orderId">
           <div class="seg__top">
@@ -1387,14 +1387,7 @@ function assigneeName(orderId: string): string {
         </button>
       </li>
     </ul>
-    <EmptyState
-      v-else
-      compact
-      icon="pin"
-      tone="neutral"
-      title="Sin vehículos para seguir."
-      hint="Cuando recibas un vehículo aparece aquí su recorrido paso a paso."
-    />
+    </div>
 
     <BottomSheet
       :model-value="trackOpen !== null"
@@ -1410,7 +1403,6 @@ function assigneeName(orderId: string): string {
         <TrackingStepper :steps="trackItem.steps" />
       </template>
     </BottomSheet>
-    </div>
 
     <nav class="tabs" role="tablist" aria-label="Fases del turno del banco">
       <button
