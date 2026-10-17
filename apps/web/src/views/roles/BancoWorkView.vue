@@ -119,6 +119,12 @@ const form = reactive({
  */
 const formOpen = ref(false);
 
+/** Al abrir el formulario, lleva el foco al primer campo (un toque menos). */
+const nameInput = ref<HTMLInputElement | null>(null);
+watch(formOpen, (open) => {
+  if (open) void nextTick(() => nameInput.value?.focus());
+});
+
 /** Escáner de placa en vivo: lee la placa desde la cámara, sin tomar foto. */
 const showPlateScanner = ref(false);
 
@@ -138,6 +144,9 @@ function onPlateDetected(plate: string): void {
 
 /** El operador escribió o leyó la placa: ya no la puso el autocompletado. */
 function onPlateTyped(): void {
+  // Normaliza mientras se escribe: mayúsculas, sin guiones ni espacios y tope
+  // de 10 (la placa se guarda como ABC123, así que evita duplicados por formato).
+  form.plate = form.plate.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
   autofilledPlate = false;
   schedulePlateCheck();
 }
@@ -1499,6 +1508,7 @@ function assigneeName(orderId: string): string {
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
             <span class="field__label">Nombre *</span>
             <input
+              ref="nameInput"
               v-model="form.name"
               class="input"
               type="text"
