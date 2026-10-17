@@ -59,7 +59,6 @@ import {
   setOrderReceivedBy,
   setOrderStatus,
   revertOrder,
-  correctVehiclePlate,
   setParkingOperationStatus,
   uploadOrderMedia,
   type MediaType,
@@ -69,7 +68,7 @@ import {
   type StationOption,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
-import { canCorrectPlate, canRevert, revertTier } from '@/lib/revert';
+import { canRevert, revertTier } from '@/lib/revert';
 import type { OrderStatus } from '@valetparking/shared';
 
 import { required } from '@/lib/validation';
@@ -998,9 +997,13 @@ function plateOf(orderId: string): string {
   return dataset.value.vehicles.find((v) => v.id === order?.vehicleId)?.plate ?? '—';
 }
 
-function clientOf(orderId: string): string {
+function customerOf(orderId: string) {
   const order = dataset.value.orders.find((o) => o.id === orderId);
-  const customer = dataset.value.customers.find((c) => c.id === order?.userId);
+  return dataset.value.customers.find((c) => c.id === order?.userId) ?? null;
+}
+
+function clientOf(orderId: string): string {
+  const customer = customerOf(orderId);
   return customer ? `${customer.name} ${customer.lastName}`.trim() : '—';
 }
 
@@ -1029,8 +1032,59 @@ function canAnnullOrder(orderId: string): boolean {
   return canRevert(auth.role, tierOfOrder(orderId));
 }
 
-function canFixPlateOrder(orderId: string): boolean {
-  return canCorrectPlate(auth.role, tierOfOrder(orderId));
+/* --------------------- 3c. Detalle del vehículo ------------------------- */
+
+/**
+ * Detalle de un vehículo recibido: se abre al tocar su placa en la lista.
+ * Reúne en un solo lugar los datos que antes pedían dos botones en la tarjeta
+ * (corregir placa y anular); aquí solo se conserva la anulación, que ahora vive
+ * en el pie de la hoja para no saturar la tarjeta.
+ */
+const detailsTarget = ref<string | null>(null);
+const detailsOpen = computed({
+  get: () => detailsTarget.value !== null,
+  set: (v: boolean) => {
+    if (!v) detailsTarget.value = null;
+  },
+});
+const detailsOrder = computed(() =>
+  detailsTarget.value ? orderOfId(detailsTarget.value) ?? null : null,
+);
+
+function openDetails(orderId: string): void {
+  detailsTarget.value = orderId;
+}
+
+function openRevertFromDetails(orderId: string): void {
+  detailsTarget.value = null;
+  openRevert(orderId);
+}
+
+/** Teléfono del cliente de la orden (para contactarlo desde el detalle). */
+function customerPhone(orderId: string): string {
+  return customerOf(orderId)?.phone ?? '';
+}
+
+/** Servicios contratados, p. ej. "Parqueadero día ×2". */
+function serviceSummary(orderId: string): string {
+  const order = orderOfId(orderId);
+  if (!order) return '—';
+  const names = order.items
+    .filter((i) => i.status !== 'CANCELLED')
+    .map((i) => {
+      const name = dataset.value.services.find((s) => s.id === i.serviceId)?.name ?? 'Servicio';
+      return i.quantity > 1 ? `${name} ×${i.quantity}` : name;
+    });
+  return names.length ? names.join(', ') : '—';
+}
+
+/** Daños y observaciones de la inspección de entrada. */
+function inspectionNote(orderId: string): string {
+  const inspection = dataset.value.inspections.find((i) => i.orderId === orderId);
+  if (!inspection) return 'Sin inspección registrada';
+  const parts = [inspection.hasDamage ? 'Con daños reportados' : 'Sin daños'];
+  if (inspection.observations) parts.push(inspection.observations);
+  return parts.join(' · ');
 }
 
 const revertTarget = ref<string | null>(null);
@@ -1068,41 +1122,6 @@ async function confirmRevert(): Promise<void> {
     entityType: 'order',
     entityId: id,
     detail: { reason },
-    kind: 'user_action',
-    status: 'success',
-  });
-}
-
-const plateTarget = ref<string | null>(null);
-const plateValue = ref('');
-const plateOpen = computed({
-  get: () => plateTarget.value !== null,
-  set: (v: boolean) => {
-    if (!v) plateTarget.value = null;
-  },
-});
-const plateCurrent = computed(() => (plateTarget.value ? plateOf(plateTarget.value) : ''));
-
-function openCorrectPlate(orderId: string): void {
-  plateValue.value = plateOf(orderId);
-  plateTarget.value = orderId;
-}
-
-async function confirmPlate(): Promise<void> {
-  const id = plateTarget.value;
-  const plate = plateValue.value.trim();
-  if (!id) return;
-  if (plate.replace(/[\s.-]/g, '').length < 3) {
-    reject('Escribe la placa correcta.');
-    return;
-  }
-  plateTarget.value = null;
-  await run(() => correctVehiclePlate(id, plate), 'Placa corregida', {
-    action: 'order.correct_plate',
-    module: 'orders',
-    entityType: 'order',
-    entityId: id,
-    detail: { plate },
     kind: 'user_action',
     status: 'success',
   });
@@ -2237,7 +2256,15 @@ function assigneeName(orderId: string): string {
           <div class="task__top">
             <div class="task__car"><CarTop /></div>
             <div class="task__ident">
-              <PlateTag :plate="plateOf(o.id)" size="lg" />
+              <button
+                type="button"
+                class="task__plate"
+                aria-label="Ver detalle del vehículo"
+                @click="openDetails(o.id)"
+              >
+                <PlateTag :plate="plateOf(o.id)" size="lg" />
+                <Icon name="chevron-right" :size="20" />
+              </button>
               <p class="task__sub">Orden {{ o.orderNumber }}</p>
             </div>
             <StatusBadge
@@ -2259,28 +2286,6 @@ function assigneeName(orderId: string): string {
               <dd class="facts__value">{{ dateTime(o.createdAt) }}</dd>
             </div>
           </dl>
-          <div class="task__actions">
-            <UiButton
-              v-if="canFixPlateOrder(o.id)"
-              variant="ghost"
-              size="sm"
-              icon="scan"
-              :disabled="busy || !store.live"
-              @click="openCorrectPlate(o.id)"
-            >
-              Corregir placa
-            </UiButton>
-            <UiButton
-              v-if="canAnnullOrder(o.id)"
-              variant="ghost"
-              size="sm"
-              icon="circle-x"
-              :disabled="busy || !store.live"
-              @click="openRevert(o.id)"
-            >
-              Anular
-            </UiButton>
-          </div>
         </li>
       </ul>
       <EmptyState
@@ -2572,13 +2577,67 @@ function assigneeName(orderId: string): string {
       </template>
     </BottomSheet>
 
-    <BottomSheet v-model="plateOpen" title="Corregir placa">
-      <p class="hint">Corrige la placa del vehículo mal registrado. Disponible mientras la operación no haya avanzado.</p>
-      <p v-if="plateCurrent && plateCurrent !== '—'" class="hint">Actual: <strong>{{ plateCurrent }}</strong></p>
-      <input v-model="plateValue" class="input" placeholder="Placa correcta" aria-label="Placa correcta" @keyup.enter="confirmPlate" />
+    <BottomSheet v-model="detailsOpen" title="Detalle del vehículo">
+      <div v-if="detailsOrder" class="detail">
+        <div class="detail__top">
+          <PlateTag :plate="plateOf(detailsOrder.id)" size="lg" />
+          <StatusBadge
+            :status="receivedStatus(detailsOrder.id).status"
+            :label="receivedStatus(detailsOrder.id).label"
+          />
+        </div>
+        <dl class="facts">
+          <div class="facts__item">
+            <dt class="facts__label">Orden</dt>
+            <dd class="facts__value">{{ detailsOrder.orderNumber }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Cliente</dt>
+            <dd class="facts__value">{{ clientOf(detailsOrder.id) }}</dd>
+          </div>
+          <div v-if="customerPhone(detailsOrder.id)" class="facts__item">
+            <dt class="facts__label">Teléfono</dt>
+            <dd class="facts__value">{{ customerPhone(detailsOrder.id) }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Servicio</dt>
+            <dd class="facts__value">{{ serviceSummary(detailsOrder.id) }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Total</dt>
+            <dd class="facts__value">{{ money(detailsOrder.total) }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Recibe</dt>
+            <dd class="facts__value">{{ receiverName(detailsOrder.receivedBy ?? null) }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Recibida</dt>
+            <dd class="facts__value">{{ dateTime(detailsOrder.createdAt) }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Estación</dt>
+            <dd class="facts__value">
+              {{ detailsOrder.stationId ? stationNameOf(detailsOrder.stationId) : '—' }}
+            </dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label">Novedades</dt>
+            <dd class="facts__value">{{ inspectionNote(detailsOrder.id) }}</dd>
+          </div>
+        </dl>
+      </div>
       <template #footer>
-        <UiButton variant="primary" size="lg" full-width icon="scan" :disabled="busy || plateValue.trim().length < 3" @click="confirmPlate">
-          Guardar placa
+        <UiButton
+          v-if="detailsOrder && canAnnullOrder(detailsOrder.id)"
+          variant="danger"
+          size="lg"
+          full-width
+          icon="circle-x"
+          :disabled="busy || !store.live"
+          @click="openRevertFromDetails(detailsOrder.id)"
+        >
+          Anular operación
         </UiButton>
       </template>
     </BottomSheet>
@@ -3728,11 +3787,37 @@ function assigneeName(orderId: string): string {
   min-width: 0;
 }
 
+/* La placa es el boton que abre el detalle: affordance de "tocar para ver". */
+.task__plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.task__plate:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
 .task__sub {
   margin-top: 0.4rem;
   font-family: var(--mono);
   font-size: 0.78rem;
   color: var(--muted);
+}
+
+.detail__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
 }
 
 .task__cta {
@@ -3741,12 +3826,6 @@ function assigneeName(orderId: string): string {
 
 .task .wa {
   justify-content: center;
-}
-
-.task__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
 }
 
 .revert-chips {
