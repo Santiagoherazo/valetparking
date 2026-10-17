@@ -28,9 +28,11 @@ import DeliveryModal from '@/components/DeliveryModal.vue';
 import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
 import EvidenceSections from '@/components/EvidenceSections.vue';
 import SlotPicker from '@/components/SlotPicker.vue';
+import Pager from '@/components/ui/Pager.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { usePager } from '@/composables/usePager';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import { useGeoTracking } from '@/composables/useGeoTracking';
 import {
@@ -47,6 +49,7 @@ import {
 } from '@/core/operations';
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
+import type { DemoParkingOperation } from '@/data/types';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -392,6 +395,53 @@ const history = computed(() =>
     .sort((a, b) => (b.exitAt ?? '').localeCompare(a.exitAt ?? '')),
 );
 
+/** Ultima marca de tiempo de una operacion: la usan los movimientos. */
+function lastMoveAt(op: DemoParkingOperation): string {
+  return op.exitAt ?? op.readyAt ?? op.exitRequestedAt ?? op.parkedAt ?? op.entryAt ?? '';
+}
+
+/** Todos los ingresos del parqueadero, del mas reciente al mas antiguo. */
+const historyAll = computed(() =>
+  dataset.value.parkingOperations
+    .slice()
+    .sort((a, b) => lastMoveAt(b).localeCompare(lastMoveAt(a))),
+);
+
+/** Filtro del historial: ingresos (adentro), salidas (entregados) o todos. */
+type HistoryFilter = 'ingresos' | 'salidas' | 'movimientos';
+const historyFilter = ref<HistoryFilter>('ingresos');
+
+const histSegs: { id: HistoryFilter; label: string }[] = [
+  { id: 'ingresos', label: 'Ingresos' },
+  { id: 'salidas', label: 'Salidas' },
+  { id: 'movimientos', label: 'Movimientos' },
+];
+
+const historyList = computed(() => {
+  if (historyFilter.value === 'ingresos') return historyAll.value.filter((op) => !op.exitAt);
+  if (historyFilter.value === 'salidas') return historyAll.value.filter((op) => !!op.exitAt);
+  return historyAll.value;
+});
+
+const historyCounts = computed(() => ({
+  ingresos: historyAll.value.filter((op) => !op.exitAt).length,
+  salidas: historyAll.value.filter((op) => !!op.exitAt).length,
+  movimientos: historyAll.value.length,
+}));
+
+const historyEmpty = computed(() => {
+  if (historyFilter.value === 'ingresos') {
+    return { title: 'No hay vehículos adentro.', hint: 'Los vehículos que ingresen y aún no salgan aparecen aquí.' };
+  }
+  if (historyFilter.value === 'salidas') {
+    return { title: 'Aún no hay salidas.', hint: 'Los vehículos entregados quedan listados aquí.' };
+  }
+  return { title: 'Sin movimientos todavía.', hint: 'Los ingresos, traslados y salidas del parqueadero aparecen aquí.' };
+});
+
+const { page: historyPage, pageCount: historyPageCount, paged: historyPaged, next: historyNext, prev: historyPrev } =
+  usePager(historyList, 6);
+
 /* ------------------------------ UI: pestañas ------------------------------- */
 
 type TabId = 'keys' | 'moving' | 'deliveries' | 'pickups' | 'history';
@@ -592,16 +642,45 @@ const pendingTotal = computed(
     <EmptyState v-else-if="tab === 'pickups'" title="No tienes retiros por recoger."
       hint="Las salidas que el BANCO te asigne aparecen aquí." icon="inbox" />
 
-    <!-- Historial -->
-    <ul v-if="tab === 'history' && history.length" class="history__list">
-      <li v-for="op in history.slice(0, 30)" :key="op.id" class="history__item">
-        <PlateTag :plate="vehiclePlate(op.vehicleId)" size="sm" />
-        <span class="history__order">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
-        <StatusBadge status="DELIVERED" />
-      </li>
-    </ul>
-    <EmptyState v-else-if="tab === 'history'" title="Aún no has entregado vehículos."
-      hint="Los vehículos que entregues quedan listados aquí." icon="clipboard" />
+    <!-- Historial: ingresos, salidas y movimientos -->
+    <template v-if="tab === 'history'">
+      <nav class="histseg" role="tablist" aria-label="Filtro del historial">
+        <button
+          v-for="f in histSegs"
+          :key="f.id"
+          type="button"
+          role="tab"
+          class="histseg__btn"
+          :class="{ 'histseg__btn--on': historyFilter === f.id }"
+          :aria-selected="historyFilter === f.id"
+          @click="historyFilter = f.id"
+        >
+          <span>{{ f.label }}</span>
+          <span class="histseg__count">{{ historyCounts[f.id] }}</span>
+        </button>
+      </nav>
+
+      <ul v-if="historyPaged.length" class="history__list">
+        <li v-for="op in historyPaged" :key="op.id" class="history__item">
+          <PlateTag :plate="vehiclePlate(op.vehicleId)" size="sm" />
+          <span class="history__order">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
+          <StatusBadge :status="op.status" />
+        </li>
+      </ul>
+      <Pager
+        v-if="historyPaged.length"
+        :page="historyPage"
+        :page-count="historyPageCount"
+        @prev="historyPrev"
+        @next="historyNext"
+      />
+      <EmptyState
+        v-else
+        :title="historyEmpty.title"
+        :hint="historyEmpty.hint"
+        icon="clipboard"
+      />
+    </template>
 
     <div v-if="viewing" class="overlay" @click.self="viewing = null">
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Estado del vehículo">
@@ -905,6 +984,48 @@ const pendingTotal = computed(
   min-height: var(--tap);
   min-width: var(--tap);
   border-radius: var(--radius-pill);
+}
+
+.histseg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.histseg__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: calc(var(--tap) - 0.35rem);
+  padding: 0 0.5rem;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.histseg__btn--on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
+}
+
+.histseg__count {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.histseg__btn--on .histseg__count {
+  color: var(--accent);
 }
 
 .history__list {
