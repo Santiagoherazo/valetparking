@@ -192,7 +192,7 @@ function requestCancel(): void {
       />
       <div class="modal__row">
         <button type="button" class="btn btn--tiny" @click="clearSignature">Limpiar firma</button>
-        <span class="modal__hint">{{ hasSignature ? 'Firmado' : 'Firma con el dedo o el mouse' }}</span>
+        <span class="modal__hint">{{ hasSignature ? 'Firmado' : 'Sin firmar' }}</span>
       </div>
 
       <button v-if="receivers.length" type="button" class="others" @click="toggleOthers">

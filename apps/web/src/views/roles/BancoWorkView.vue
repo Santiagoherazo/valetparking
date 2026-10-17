@@ -113,6 +113,12 @@ const form = reactive({
 /** Modelos del catalogo para la marca elegida (`otro` = texto libre). */
 // (marca, modelo y color fueron eliminados del formulario de recepción)
 
+/**
+ * Formulario de recepción plegado por defecto: así la lista de vehículos
+ * recibidos queda a la vista sin tener que pasar el formulario completo.
+ */
+const formOpen = ref(false);
+
 /** Escáner de placa en vivo: lee la placa desde la cámara, sin tomar foto. */
 const showPlateScanner = ref(false);
 
@@ -708,6 +714,7 @@ async function receive(): Promise<void> {
   // vehiculo sin que el operador tenga que pulsar nada.
   if (ok) {
     resetForm();
+    formOpen.value = false;
   }
 }
 
@@ -1478,10 +1485,21 @@ function assigneeName(orderId: string): string {
     </Card>
 
     <section v-else class="wizard" aria-label="Recibir vehículo">
-      <div class="wizard__head">
-        <h2 class="wizard__title">Recibir vehículo</h2>
-        <p class="wizard__hint">Datos del cliente, vehículo, evidencia y firma en una sola pantalla.</p>
-      </div>
+      <button
+        type="button"
+        class="wizard__head wizard__head--toggle"
+        :aria-expanded="formOpen"
+        aria-controls="recibir-form"
+        @click="formOpen = !formOpen"
+      >
+        <span class="wizard__headtext">
+          <span class="wizard__title">Recibir vehículo</span>
+          <span class="wizard__hint">Datos del cliente, vehículo, evidencia y firma en una sola pantalla.</span>
+        </span>
+        <Icon :name="formOpen ? 'chevron-up' : 'chevron-down'" :size="20" />
+      </button>
+
+      <div v-show="formOpen" id="recibir-form" class="wizard__body">
 
       <div class="block">
         <h3 class="subhead"><Icon name="user" :size="14" /> Cliente</h3>
@@ -1780,6 +1798,7 @@ function assigneeName(orderId: string): string {
         >
           Recibir vehículo
         </UiButton>
+      </div>
       </div>
     </section>
 
@@ -2848,6 +2867,33 @@ function assigneeName(orderId: string): string {
 
 :global(:root[data-theme='dark']) .wizard__head {
   border-color: var(--border);
+}
+
+/* Cabecera plegable: al tocarla se abre/cierra el formulario de recepción. */
+.wizard__head--toggle {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.wizard__headtext {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.wizard__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
 }
 
 .wizard__title {

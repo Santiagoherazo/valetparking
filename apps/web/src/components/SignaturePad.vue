@@ -121,7 +121,7 @@ defineExpose({ signed, toDataUrl, clear });
     />
     <div class="pad__row">
       <button type="button" class="btn btn--tiny" @click="clear">Limpiar firma</button>
-      <span class="pad__hint">{{ signed ? 'Firmado' : 'Firma con el dedo o el mouse' }}</span>
+      <span class="pad__hint">{{ signed ? 'Firmado' : 'Sin firmar' }}</span>
     </div>
   </div>
 </template>
