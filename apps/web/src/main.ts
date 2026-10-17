@@ -68,7 +68,9 @@ if (!navigator.onLine) markOffline();
 // (red inestable que no corta la interfaz).
 window.addEventListener('online', () => {
   markOnline();
-  void ensureCork();
+  // Solo quien crea órdenes reserva numeración: VALET/KEY no tienen
+  // `orders.create` y la RPC les respondería 403.
+  if (useAuthStore().canCreateOrders) void ensureCork();
   void flushQueue();
 });
 window.addEventListener('offline', markOffline);
@@ -109,7 +111,7 @@ void (async () => {
     // Trabajo heredado de la sesion anterior y cork por si hubo corte: se rellenan
     // apenas hay conexion.
     void listPending();
-    void ensureCork();
+    if (auth.canCreateOrders) void ensureCork();
     void flushQueue();
   }
 })();

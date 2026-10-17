@@ -40,6 +40,13 @@ export interface AuthProfile {
 export const STAFF_ROLES: readonly RoleCode[] = ['ADMIN', 'DEVELOPER', 'VALET', 'BANCO', 'KEY'];
 
 /**
+ * Roles que crean órdenes y por tanto necesitan la numeración diaria
+ * (`orders.create`). VALET/KEY no la usan: reservar el cork con ellos solo
+ * genera un 403 en `reserve_order_numbers` al arrancar.
+ */
+export const ORDER_CREATING_ROLES: readonly RoleCode[] = ['ADMIN', 'DEVELOPER', 'BANCO'];
+
+/**
  * Tope para la revocacion del refresh token en el servidor.
  *
  * Es una operacion best-effort: si la red no responde, el cierre de sesion se
@@ -119,6 +126,11 @@ export const useAuthStore = defineStore('auth', () => {
   });
 
   const isStaff = computed(() => roles.value.some((code) => STAFF_ROLES.includes(code)));
+
+  /** `true` si el rol activo puede crear órdenes (reserva de numeración). */
+  const canCreateOrders = computed(
+    () => role.value !== null && ORDER_CREATING_ROLES.includes(role.value),
+  );
 
   function can(roles_: readonly RoleCode[]): boolean {
     return role.value !== null && roles_.includes(role.value);
@@ -386,6 +398,7 @@ export const useAuthStore = defineStore('auth', () => {
     roles,
     activeRole,
     isStaff,
+    canCreateOrders,
     displayName,
     can,
     switchRole,
