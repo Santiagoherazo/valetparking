@@ -567,6 +567,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (lookupTimer) clearTimeout(lookupTimer);
   if (plateCheckTimer) clearTimeout(plateCheckTimer);
+  if (receiptTimer) clearTimeout(receiptTimer);
   for (const item of [...valuables.value, ...vehicleMedia.value]) {
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   }
@@ -754,6 +755,25 @@ interface Receipt {
 }
 const receipt = ref<Receipt | null>(null);
 
+/**
+ * El recibo se muestra un momento y se cierra solo, para dejar el formulario
+ * listo para el siguiente vehiculo sin que el operario tenga que pulsar nada.
+ */
+const RECEIPT_AUTO_CLOSE_MS = 10_000;
+let receiptTimer: ReturnType<typeof setTimeout> | undefined;
+
+function closeReceipt(): void {
+  if (receiptTimer) clearTimeout(receiptTimer);
+  receiptTimer = undefined;
+  receipt.value = null;
+}
+
+function showReceipt(next: Receipt): void {
+  receipt.value = next;
+  if (receiptTimer) clearTimeout(receiptTimer);
+  receiptTimer = setTimeout(closeReceipt, RECEIPT_AUTO_CLOSE_MS);
+}
+
 function receiverName(receiver: string | null): string {
   if (!receiver || receiver === auth.profile?.id) return auth.displayName || 'Yo';
   const person = dataset.value.users.find((u) => u.id === receiver);
@@ -929,7 +949,9 @@ async function receive(): Promise<void> {
       throw cause;
     }
 
-    receipt.value = {
+    const station =
+      receivedStation.value?.name ?? assignedStation.value?.name ?? branchName.value;
+    showReceipt({
       orderNumber: created.orderNumber,
       orderId: created.id,
       client: `${form.name} ${form.lastName}`.trim(),
@@ -937,11 +959,11 @@ async function receive(): Promise<void> {
       plate: form.plate.toUpperCase(),
       service: service.name,
       total: service.price,
-      station: receivedStation.value?.name ?? assignedStation.value?.name ?? branchName.value,
+      station,
       receiver: receiverName(receiver),
       receivedAt: new Date().toISOString(),
       signed: Boolean(signature),
-    };
+    });
 
     // Aviso al cliente por WhatsApp (best-effort: no debe romper la recepcion).
     void sendWhatsAppMessage({
@@ -950,7 +972,7 @@ async function receive(): Promise<void> {
       branchId: branchId.value ?? undefined,
       text:
         `Hola ${form.name}, recibimos tu vehículo ${form.plate.toUpperCase()} ` +
-        `(orden ${created.orderNumber}) en ${receipt.value.station}. ` +
+        `(orden ${created.orderNumber}) en ${station}. ` +
         'Responde "retiro" por aquí cuando quieras que lo traigamos a la recepción.',
     }).catch(() => undefined);
 
@@ -1779,10 +1801,11 @@ function assigneeName(orderId: string): string {
         Conserve este recibo. El vehículo sera trasladado al parqueadero y entregado contra
         presentacion del mismo.
       </p>
+      <p class="receipt__auto">Se cerrará solo en unos segundos para el siguiente registro.</p>
       <template #footer>
         <div class="receipt__actions">
           <UiButton variant="primary" size="lg" icon="file" @click="printReceipt">Imprimir</UiButton>
-          <UiButton variant="secondary" size="lg" icon="x" @click="receipt = null">Cerrar</UiButton>
+          <UiButton variant="secondary" size="lg" icon="x" @click="closeReceipt">Cerrar</UiButton>
         </div>
       </template>
     </Card>
@@ -3354,6 +3377,12 @@ function assigneeName(orderId: string): string {
 .receipt__note {
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.receipt__auto {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent-text);
 }
 
 .receipt__actions {
