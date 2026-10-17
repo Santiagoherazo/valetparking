@@ -195,7 +195,7 @@ function defaultReceivedStation(): string {
 }
 
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
-const tab = useSection(['recibir', 'retiros', 'entregas', 'historial'] as const, 'recibir');
+const tab = useSection(['ingresos', 'operacion', 'entregas', 'historial'] as const, 'ingresos');
 
 /**
  * Acordeón de recepción: cada sección se pliega al completarse y abre la
@@ -1041,17 +1041,6 @@ function inScope(order: { branchId: string }): boolean {
 /** Buscador por placa, cliente u orden: filtra la lista de la pestaña activa. */
 const search = ref('');
 
-/**
- * El vehiculo sigue "adentro" mientras no se le haya pedido el retiro: recien
- * recibido (sin operacion), tomado por el valet o ya parqueado. Al solicitar el
- * retiro deja de aparecer aqui y pasa a "Retiros": un vehiculo vive en una sola
- * pestaña a la vez.
- */
-function stillInside(orderId: string): boolean {
-  const op = opOf(orderId);
-  return !op || op.status === 'RECEIVED' || op.status === 'PARKED';
-}
-
 /** Coincide con el buscador por placa, cliente u orden (vacio = todo). */
 function matchesSearch(orderId: string, plate: string): boolean {
   const q = search.value.trim().toLowerCase();
@@ -1060,26 +1049,6 @@ function matchesSearch(orderId: string, plate: string): boolean {
   const orderNumber = orderOfId(orderId)?.orderNumber.toLowerCase() ?? '';
   return plate.toLowerCase().includes(q) || client.includes(q) || orderNumber.includes(q);
 }
-
-/** Vehiculos adentro (aun sin retiro pedido) de la sede. */
-const receivedList = computed(() =>
-  dataset.value.orders
-    .filter(
-      (o) =>
-        o.status === 'IN_PROGRESS' && inScope(o) && stillInside(o.id) && matchesSearch(o.id, plateOf(o.id)),
-    )
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 30),
-);
-
-/** Vehiculos recibidos, de 3 en 3 para no llenar la pantalla del telefono. */
-const {
-  page: recibidosPage,
-  pageCount: recibidosPageCount,
-  paged: recibidosRows,
-  next: recibidosNext,
-  prev: recibidosPrev,
-} = usePager(receivedList, 3);
 
 /** Operacion de parqueo de una orden. */
 function opOf(orderId: string) {
@@ -1348,29 +1317,77 @@ const waitingExit = computed(() =>
   dataset.value.parkingOperations.filter((op) => op.status === 'EXIT_REQUESTED' && opInScope(op)),
 );
 
-/** Los retiros ya solicitados tambien se listan, con el boton apagado. */
-const requestedRows = computed<ExitRow[]>(() =>
-  waitingExit.value
-    .map(toExitRow)
-    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
-);
+/** Estado de un vehiculo dentro de la sede. */
+type OperationState = 'RECEIVED' | 'PARKED' | 'EXIT_REQUESTED';
+
+/** Fila unica de "Operación": un vehiculo con lo justo para pintar su tarjeta. */
+interface OperationRow {
+  orderId: string;
+  orderNumber: string;
+  plate: string;
+  client: string;
+  receivedAt: string;
+  receivedBy: string | null;
+  state: OperationState;
+  status: { status: string; label: string };
+  exit: ExitRow | null;
+}
 
 /**
- * Solicitudes en curso: el vehiculo ya salio de "Recibidos" y espera que el
- * patio lo traiga. Filtrado por el buscador.
+ * Todo lo que esta adentro de la sede, en una sola lista: recien recibido (sin
+ * operacion), parqueado o con el retiro pedido. Cada tarjeta muestra la accion
+ * que toca (Solicitar retiro / Cancelar solicitud), sin repetir el vehiculo en
+ * dos lugares.
  */
-const retiroRows = computed<ExitRow[]>(() =>
-  requestedRows.value.filter((row) => matchesSearch(row.orderId, row.plate)),
+const operationAll = computed<OperationRow[]>(() => {
+  const rows: OperationRow[] = [];
+  for (const o of dataset.value.orders) {
+    if (o.status !== 'IN_PROGRESS' || !inScope(o)) continue;
+    const op = opOf(o.id);
+    const status = op?.status;
+    const state: OperationState | null =
+      status === 'EXIT_REQUESTED'
+        ? 'EXIT_REQUESTED'
+        : status === 'PARKED'
+          ? 'PARKED'
+          : status === 'RECEIVED' || status == null
+            ? 'RECEIVED'
+            : null;
+    if (!state) continue; // ya va camino a la entrega u otro estado
+    rows.push({
+      orderId: o.id,
+      orderNumber: o.orderNumber,
+      plate: plateOf(o.id),
+      client: clientOf(o.id),
+      receivedAt: o.createdAt,
+      receivedBy: o.receivedBy ?? null,
+      state,
+      status: receivedStatus(o.id),
+      exit: state === 'EXIT_REQUESTED' && op ? toExitRow(op) : null,
+    });
+  }
+  rows.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+  return rows.slice(0, 50);
+});
+
+/** Operacion filtrada por el buscador (placa, cliente u orden). */
+const operationList = computed<OperationRow[]>(() =>
+  operationAll.value.filter((row) => matchesSearch(row.orderId, row.plate)),
 );
 
-/** Retiros en camino: la fase mas densa, de 5 en 5. */
+/** Operacion: de 5 en 5 (en un telefono caben ~2, pero se avanza rapido). */
 const {
-  page: retirosPage,
-  pageCount: retirosPageCount,
-  paged: retirosRows,
-  next: retirosNext,
-  prev: retirosPrev,
-} = usePager(retiroRows, 5);
+  page: operacionPage,
+  pageCount: operacionPageCount,
+  paged: operacionRows,
+  next: operacionNext,
+  prev: operacionPrev,
+} = usePager(operationList, 5);
+
+/** Retiro de una fila de operacion (solo tiene dato si el estado es de retiro). */
+function exitOf(row: OperationRow): ExitRow {
+  return row.exit as ExitRow;
+}
 
 /**
  * Reglas del destino al solicitar el retiro. Solo se exige si la sede tiene de
@@ -1471,12 +1488,7 @@ async function confirmCancelRequest(): Promise<void> {
   if (ok) cancelTarget.value = null;
 }
 
-/** Se puede pedir el retiro solo cuando el valet ya dejo el auto parqueado. */
-function canRequestRetiro(orderId: string): boolean {
-  return opOf(orderId)?.status === 'PARKED';
-}
-
-/** Abre la hoja de retiro desde la lista de "Recibidos". */
+/** Abre la hoja de retiro desde la lista de "Operación". */
 function openRequestExitForOrder(orderId: string): void {
   const op = opOf(orderId);
   if (!op || op.status !== 'PARKED') return;
@@ -1691,8 +1703,7 @@ const {
 
 /** Al cambiar el buscador, cada lista vuelve a la primera pagina. */
 watch(search, () => {
-  recibidosPage.value = 1;
-  retirosPage.value = 1;
+  operacionPage.value = 1;
   entregasPage.value = 1;
   historialPage.value = 1;
 });
@@ -1907,12 +1918,11 @@ const timeline = computed<TimelineItem[]>(() =>
 
 const trackOpen = ref<string | null>(null);
 watchEffect(() => {
-  sectionCounts.recibir = receivedList.value.length;
-  sectionCounts.retiros = waitingExit.value.length;
+  sectionCounts.operacion = operationAll.value.length;
   sectionCounts.entregas = deliverable.value.length;
 });
 onBeforeUnmount(() => {
-  for (const k of ['recibir', 'retiros', 'entregas']) delete sectionCounts[k];
+  for (const k of ['ingresos', 'operacion', 'entregas']) delete sectionCounts[k];
 });
 const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackOpen.value) ?? null);
 
@@ -1952,8 +1962,8 @@ function assigneeName(orderId: string): string {
         <span class="hero__eyebrow">Banco · {{ assignedStation?.name ?? branchName }}</span>
       </div>
       <h1 class="hero__title">
-        <span class="hero__count">{{ receivedList.length }}</span>
-        {{ receivedList.length === 1 ? 'vehículo en operación' : 'vehículos en operación' }}
+        <span class="hero__count">{{ operationAll.length }}</span>
+        {{ operationAll.length === 1 ? 'vehículo en operación' : 'vehículos en operación' }}
       </h1>
       <p class="hero__line">
         {{ assignedStation ? 'Tu estación asignada' : 'Sin estación asignada' }} · se recibe, se entrega y se cobra aquí
@@ -2043,25 +2053,24 @@ function assigneeName(orderId: string): string {
         type="button"
         role="tab"
         class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'recibir' }"
-        :aria-selected="tab === 'recibir'"
-        @click="tab = 'recibir'"
+        :class="{ 'tabs__btn--on': tab === 'ingresos' }"
+        :aria-selected="tab === 'ingresos'"
+        @click="tab = 'ingresos'"
       >
         <Icon name="inbox" :size="14" />
-        Recibir
-        <span v-if="receivedList.length" class="tabs__count">{{ receivedList.length }}</span>
+        Ingresos
       </button>
       <button
         type="button"
         role="tab"
         class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'retiros' }"
-        :aria-selected="tab === 'retiros'"
-        @click="tab = 'retiros'"
+        :class="{ 'tabs__btn--on': tab === 'operacion' }"
+        :aria-selected="tab === 'operacion'"
+        @click="tab = 'operacion'"
       >
         <Icon name="warehouse" :size="14" />
-        Retiros
-        <span v-if="waitingExit.length" class="tabs__count">{{ waitingExit.length }}</span>
+        Operación
+        <span v-if="operationAll.length" class="tabs__count">{{ operationAll.length }}</span>
       </button>
       <button
         type="button"
@@ -2088,7 +2097,7 @@ function assigneeName(orderId: string): string {
       </button>
     </nav>
 
-    <div v-show="tab === 'recibir'" class="stack receipt-scope">
+    <div v-show="tab === 'ingresos'" class="stack receipt-scope">
     <Card v-if="receipt" class="receipt" icon="receipt" title="Recibo de entrega" :hint="receipt.orderNumber">
       <dl class="receipt__grid">
         <div><dt>Cliente</dt><dd>{{ receipt.client }}</dd></div>
@@ -2682,92 +2691,15 @@ function assigneeName(orderId: string): string {
       </div>
     </section>
 
-    <section class="list-section">
-      <h2 class="list-title">Vehículos recibidos <span class="list-title__n">{{ receivedList.length }}</span></h2>
-      <label class="field">
-        <span class="field__label">Buscar</span>
-        <input
-          v-model="search"
-          class="input"
-          type="search"
-          placeholder="Placa, cliente u orden"
-          autocomplete="off"
-        />
-      </label>
-      <ul v-if="receivedList.length" class="task-list">
-        <li v-for="o in recibidosRows" :key="o.id" class="task">
-          <div class="task__top">
-            <div class="task__car"><CarTop :status="opStatusOf(o.id)" /></div>
-            <div class="task__ident">
-              <button
-                type="button"
-                class="task__plate"
-                aria-label="Ver detalle del vehículo"
-                @click="openDetails(o.id)"
-              >
-                <PlateTag :plate="plateOf(o.id)" size="lg" />
-                <Icon name="chevron-right" :size="20" />
-              </button>
-              <p class="task__sub">Orden {{ o.orderNumber }}</p>
-            </div>
-            <StatusBadge
-              :status="receivedStatus(o.id).status"
-              :label="receivedStatus(o.id).label"
-            />
-          </div>
-          <dl class="facts">
-            <div class="facts__item">
-              <dt class="facts__label">Cliente</dt>
-              <dd class="facts__value">{{ clientOf(o.id) }}</dd>
-            </div>
-            <div class="facts__item">
-              <dt class="facts__label">Recibe</dt>
-              <dd class="facts__value">{{ receiverName(o.receivedBy ?? null) }}</dd>
-            </div>
-            <div class="facts__item">
-              <dt class="facts__label">Recibida</dt>
-              <dd class="facts__value">{{ dateTime(o.createdAt) }}</dd>
-            </div>
-          </dl>
-          <UiButton
-            v-if="canRequestRetiro(o.id)"
-            class="task__cta"
-            variant="primary"
-            size="lg"
-            icon="send"
-            full-width
-            :disabled="busy || !store.live"
-            @click="openRequestExitForOrder(o.id)"
-          >
-            Solicitar retiro
-          </UiButton>
-          <p v-else class="task__note">{{ patioNote(o.id) }}</p>
-        </li>
-      </ul>
-      <Pager
-        v-if="receivedList.length"
-        :page="recibidosPage"
-        :page-count="recibidosPageCount"
-        @prev="recibidosPrev"
-        @next="recibidosNext"
-      />
-      <EmptyState
-        v-else
-        compact
-        icon="inbox"
-        title="Aún no hay vehículos recibidos."
-        hint="Registra el vehículo arriba y aparece aquí con su placa y hora de ingreso."
-      />
-    </section>
     </div>
 
-    <div v-show="tab === 'retiros'" class="stack">
+    <div v-show="tab === 'operacion'" class="stack">
     <Card
       id="fase-patio"
       class="phase phase--patio"
       icon="warehouse"
-      title="Retiros en camino"
-      hint="Los que ya pediste: el patio los trae a la recepción"
+      title="Operación"
+      hint="Todos los vehículos que están en la sede: recibidos, parqueados y con retiro pedido"
     >
       <label class="field">
         <span class="field__label">Buscar</span>
@@ -2780,115 +2712,170 @@ function assigneeName(orderId: string): string {
         />
       </label>
 
-      <ul v-if="retiroRows.length" class="task-list">
-        <li v-for="row in retirosRows" :key="row.opId" class="task task--requested">
-          <div class="task__top">
-            <div class="task__car"><CarTop status="EXIT_REQUESTED" /></div>
-            <div class="task__ident">
-              <PlateTag :plate="row.plate" size="lg" />
-              <p class="task__sub">Orden {{ row.orderNumber }}</p>
+      <ul v-if="operationList.length" class="task-list">
+        <li
+          v-for="row in operacionRows"
+          :key="row.orderId"
+          class="task"
+          :class="{ 'task--requested': row.state === 'EXIT_REQUESTED' }"
+        >
+          <template v-if="row.state === 'EXIT_REQUESTED'">
+            <div class="task__top">
+              <div class="task__car"><CarTop status="EXIT_REQUESTED" /></div>
+              <div class="task__ident">
+                <PlateTag :plate="row.plate" size="lg" />
+                <p class="task__sub">Orden {{ row.orderNumber }}</p>
+              </div>
+              <StatusBadge status="EXIT_REQUESTED" />
             </div>
-            <StatusBadge status="EXIT_REQUESTED" />
-          </div>
-          <dl class="facts">
-            <div class="facts__item">
-              <dt class="facts__label">En camino</dt>
-              <dd class="facts__value">{{ waitedLabel(row.requestedAt) }}</dd>
+            <dl class="facts">
+              <div class="facts__item">
+                <dt class="facts__label">En camino</dt>
+                <dd class="facts__value">{{ waitedLabel(exitOf(row).requestedAt) }}</dd>
+              </div>
+              <div class="facts__item">
+                <dt class="facts__label">Solicitado</dt>
+                <dd class="facts__value">{{ dateTime(exitOf(row).requestedAt) }}</dd>
+              </div>
+            </dl>
+            <div class="wa-block">
+              <div class="wa-block__head">
+                <Icon name="phone" :size="14" />
+                <span class="wa-block__title">Aviso al cliente</span>
+                <span v-if="waRequestedByClient(row.orderId)" class="wa-block__pill">
+                  Pidió por WhatsApp
+                </span>
+              </div>
+              <p
+                v-if="waLabel(exitOf(row))"
+                class="wa-block__state"
+                :class="`wa-block__state--${waStateOf(exitOf(row))?.state}`"
+              >
+                {{ waLabel(exitOf(row)) }}
+              </p>
+              <p v-if="waStateOf(exitOf(row))?.error" class="wa-block__err">
+                {{ waStateOf(exitOf(row))?.error }}
+              </p>
+              <div class="wa-block__actions">
+                <UiButton
+                  size="sm"
+                  variant="outline"
+                  icon="send"
+                  :disabled="busy || !store.live || waStateOf(exitOf(row))?.state === 'sending'"
+                  @click="sendRetiroWhatsApp(exitOf(row))"
+                >
+                  {{ waStateOf(exitOf(row)) ? 'Reenviar aviso' : 'Avisar por WhatsApp' }}
+                </UiButton>
+                <button type="button" class="wa-block__link" @click="toggleWaPhone(exitOf(row))">
+                  {{ waPhoneFor === row.exit?.opId ? 'Cancelar' : 'Otro número' }}
+                </button>
+              </div>
+              <div v-if="waPhoneFor === row.exit?.opId" class="wa-block__phone">
+                <input
+                  v-model="waPhone"
+                  class="input"
+                  type="tel"
+                  inputmode="tel"
+                  placeholder="+57 300 000 0000"
+                />
+                <UiButton
+                  size="sm"
+                  variant="primary"
+                  icon="send"
+                  :disabled="busy || !store.live || !waPhone.trim()"
+                  @click="sendRetiroWhatsApp(exitOf(row), waPhone)"
+                >
+                  Enviar
+                </UiButton>
+              </div>
             </div>
-            <div class="facts__item">
-              <dt class="facts__label">Solicitado</dt>
-              <dd class="facts__value">{{ dateTime(row.requestedAt) }}</dd>
-            </div>
-          </dl>
-          <div class="wa-block">
-            <div class="wa-block__head">
-              <Icon name="phone" :size="14" />
-              <span class="wa-block__title">Aviso al cliente</span>
-              <span v-if="waRequestedByClient(row.orderId)" class="wa-block__pill">
-                Pidió por WhatsApp
-              </span>
-            </div>
-            <p
-              v-if="waLabel(row)"
-              class="wa-block__state"
-              :class="`wa-block__state--${waStateOf(row)?.state}`"
+            <button
+              type="button"
+              class="task__undo"
+              :disabled="busy || !store.live"
+              @click="openCancelRequest(exitOf(row))"
             >
-              {{ waLabel(row) }}
-            </p>
-            <p v-if="waStateOf(row)?.error" class="wa-block__err">{{ waStateOf(row)?.error }}</p>
-            <div class="wa-block__actions">
-              <UiButton
-                size="sm"
-                variant="outline"
-                icon="send"
-                :disabled="busy || !store.live || waStateOf(row)?.state === 'sending'"
-                @click="sendRetiroWhatsApp(row)"
-              >
-                {{ waStateOf(row) ? 'Reenviar aviso' : 'Avisar por WhatsApp' }}
-              </UiButton>
-              <button type="button" class="wa-block__link" @click="toggleWaPhone(row)">
-                {{ waPhoneFor === row.opId ? 'Cancelar' : 'Otro número' }}
-              </button>
+              <Icon name="undo" :size="14" />
+              Cancelar solicitud
+            </button>
+          </template>
+
+          <template v-else>
+            <div class="task__top">
+              <div class="task__car"><CarTop :status="opStatusOf(row.orderId)" /></div>
+              <div class="task__ident">
+                <button
+                  type="button"
+                  class="task__plate"
+                  aria-label="Ver detalle del vehículo"
+                  @click="openDetails(row.orderId)"
+                >
+                  <PlateTag :plate="row.plate" size="lg" />
+                  <Icon name="chevron-right" :size="20" />
+                </button>
+                <p class="task__sub">Orden {{ row.orderNumber }}</p>
+              </div>
+              <StatusBadge :status="row.status.status" :label="row.status.label" />
             </div>
-            <div v-if="waPhoneFor === row.opId" class="wa-block__phone">
-              <input
-                v-model="waPhone"
-                class="input"
-                type="tel"
-                inputmode="tel"
-                placeholder="+57 300 000 0000"
-              />
-              <UiButton
-                size="sm"
-                variant="primary"
-                icon="send"
-                :disabled="busy || !store.live || !waPhone.trim()"
-                @click="sendRetiroWhatsApp(row, waPhone)"
-              >
-                Enviar
-              </UiButton>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="task__undo"
-            :disabled="busy || !store.live"
-            @click="openCancelRequest(row)"
-          >
-            <Icon name="undo" :size="14" />
-            Cancelar solicitud
-          </button>
+            <dl class="facts">
+              <div class="facts__item">
+                <dt class="facts__label">Cliente</dt>
+                <dd class="facts__value">{{ row.client }}</dd>
+              </div>
+              <div class="facts__item">
+                <dt class="facts__label">Recibe</dt>
+                <dd class="facts__value">{{ receiverName(row.receivedBy) }}</dd>
+              </div>
+              <div class="facts__item">
+                <dt class="facts__label">Recibida</dt>
+                <dd class="facts__value">{{ dateTime(row.receivedAt) }}</dd>
+              </div>
+            </dl>
+            <UiButton
+              v-if="row.state === 'PARKED'"
+              class="task__cta"
+              variant="primary"
+              size="lg"
+              icon="send"
+              full-width
+              :disabled="busy || !store.live"
+              @click="openRequestExitForOrder(row.orderId)"
+            >
+              Solicitar retiro
+            </UiButton>
+            <p v-else class="task__note">{{ patioNote(row.orderId) }}</p>
+          </template>
         </li>
       </ul>
 
       <Pager
-        v-if="retiroRows.length"
-        :page="retirosPage"
-        :page-count="retirosPageCount"
-        @prev="retirosPrev"
-        @next="retirosNext"
+        v-if="operationList.length"
+        :page="operacionPage"
+        :page-count="operacionPageCount"
+        @prev="operacionPrev"
+        @next="operacionNext"
       />
 
       <EmptyState
-        v-if="retiroRows.length === 0"
+        v-if="operationList.length === 0"
         compact
         icon="warehouse"
-        :title="search ? 'Sin resultados.' : 'No hay retiros en camino.'"
+        :title="search ? 'Sin resultados.' : 'No hay vehículos en la sede.'"
         :hint="
           search
             ? 'Prueba con otra placa, cliente u orden.'
-            : 'Solicita el retiro desde Recibidos: aquí verás los que pediste y cuánto llevan.'
+            : 'Registra un vehículo en Ingresos: aparece aquí con su placa y hora.'
         "
       >
-        <button v-if="!search" type="button" class="jump" @click="tab = 'recibir'">
-          Ir a Recibidos
+        <button v-if="!search" type="button" class="jump" @click="tab = 'ingresos'">
+          Ir a Ingresos
         </button>
       </EmptyState>
 
       <template #footer>
-        <p v-if="waitingExit.length" class="foot-note">
+        <p v-if="parkedOps.length || waitingExit.length" class="foot-note">
           <Icon name="clock" :size="13" />
-          {{ waitingExit.length }} retiro(s) en camino a la recepción.
+          {{ parkedOps.length }} parqueado(s) · {{ waitingExit.length }} retiro(s) en camino.
         </p>
       </template>
     </Card>
@@ -2994,9 +2981,9 @@ function assigneeName(orderId: string): string {
         icon="circle-check"
         tone="neutral"
         title="No hay vehículos listos para entrega."
-        hint="Solicita el retiro en el paso 2: cuando el patio los marque listos vuelven a esta lista con su saldo."
+        hint="Solicita el retiro en Operación: cuando el patio los marque listos vuelven a esta lista con su saldo."
       >
-        <button type="button" class="jump" @click="tab = 'retiros'">Ir a solicitar retiro</button>
+        <button type="button" class="jump" @click="tab = 'operacion'">Ir a solicitar retiro</button>
       </EmptyState>
     </Card>
     </div>
@@ -3069,8 +3056,8 @@ function assigneeName(orderId: string): string {
               : 'Aquí quedan los vehículos entregados y las órdenes completadas.'
           "
         >
-          <button v-if="!search" type="button" class="jump" @click="tab = 'recibir'">
-            Ir a recibir un vehículo
+          <button v-if="!search" type="button" class="jump" @click="tab = 'ingresos'">
+            Ir a Ingresos
           </button>
         </EmptyState>
       </Card>
