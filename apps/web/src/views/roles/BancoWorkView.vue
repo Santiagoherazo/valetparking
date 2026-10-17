@@ -1037,9 +1037,36 @@ function inScope(order: { branchId: string }): boolean {
   return !store.live;
 }
 
+/** Buscador por placa, cliente u orden: filtra la lista de la pestaña activa. */
+const search = ref('');
+
+/**
+ * El vehiculo sigue "adentro" mientras no se le haya pedido el retiro: recien
+ * recibido (sin operacion), tomado por el valet o ya parqueado. Al solicitar el
+ * retiro deja de aparecer aqui y pasa a "Retiros": un vehiculo vive en una sola
+ * pestaña a la vez.
+ */
+function stillInside(orderId: string): boolean {
+  const op = opOf(orderId);
+  return !op || op.status === 'RECEIVED' || op.status === 'PARKED';
+}
+
+/** Coincide con el buscador por placa, cliente u orden (vacio = todo). */
+function matchesSearch(orderId: string, plate: string): boolean {
+  const q = search.value.trim().toLowerCase();
+  if (!q) return true;
+  const client = clientOf(orderId).toLowerCase();
+  const orderNumber = orderOfId(orderId)?.orderNumber.toLowerCase() ?? '';
+  return plate.toLowerCase().includes(q) || client.includes(q) || orderNumber.includes(q);
+}
+
+/** Vehiculos adentro (aun sin retiro pedido) de la sede. */
 const receivedList = computed(() =>
   dataset.value.orders
-    .filter((o) => o.status === 'IN_PROGRESS' && inScope(o))
+    .filter(
+      (o) =>
+        o.status === 'IN_PROGRESS' && inScope(o) && stillInside(o.id) && matchesSearch(o.id, plateOf(o.id)),
+    )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 30),
 );
@@ -1327,10 +1354,15 @@ const requestedRows = computed<ExitRow[]>(() =>
     .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
 );
 
-/** Estacionados + solicitados: una sola lista para no perder de vista ninguno. */
-const retiroRows = computed<ExitRow[]>(() => [...parkedOps.value, ...requestedRows.value]);
+/**
+ * Solicitudes en curso: el vehiculo ya salio de "Recibidos" y espera que el
+ * patio lo traiga. Filtrado por el buscador.
+ */
+const retiroRows = computed<ExitRow[]>(() =>
+  requestedRows.value.filter((row) => matchesSearch(row.orderId, row.plate)),
+);
 
-/** Retiros (estacionados + solicitados): la fase mas densa, de 5 en 5. */
+/** Retiros en camino: la fase mas densa, de 5 en 5. */
 const {
   page: retirosPage,
   pageCount: retirosPageCount,
@@ -1410,26 +1442,35 @@ async function confirmRequestExit(): Promise<void> {
   if (ok) requesting.value = null;
 }
 
-/** Solicitud manual de retiro escribiendo la placa (cuando el cliente la pide). */
-const manualPlate = ref('');
+/** Se puede pedir el retiro solo cuando el valet ya dejo el auto parqueado. */
+function canRequestRetiro(orderId: string): boolean {
+  return opOf(orderId)?.status === 'PARKED';
+}
 
-async function manualRequestExit(): Promise<void> {
-  if (!validate([required('manualPlate', 'Placa del vehiculo', manualPlate.value)])) return;
+/** Abre la hoja de retiro desde la lista de "Recibidos". */
+function openRequestExitForOrder(orderId: string): void {
+  const op = opOf(orderId);
+  if (!op || op.status !== 'PARKED') return;
+  openRequestExit(toExitRow(op));
+}
 
-  const needle = manualPlate.value.trim().toUpperCase().replace(/\s+/g, '');
-  const matches = (r: ExitRow) => r.plate.toUpperCase().replace(/\s+/g, '') === needle;
-  const row = parkedOps.value.find(matches);
-  if (!row) {
-    if (requestedRows.value.some(matches)) {
-      reject(`El retiro de la placa ${needle} ya fue solicitado.`, 'manualPlate');
-    } else {
-      reject(`No hay un vehículo estacionado con la placa ${needle}.`, 'manualPlate');
-    }
-    return;
-  }
-  clear();
-  manualPlate.value = '';
-  openRequestExit(row);
+/** Nota cuando el vehiculo aun no puede pedir retiro (sin parquear). */
+function patioNote(orderId: string): string {
+  const op = opOf(orderId);
+  if (!op) return 'Aún en recepción: el patio lo registra al estacionarlo.';
+  if (op.status === 'RECEIVED') return 'El valet lo lleva al parqueadero.';
+  return '';
+}
+
+/** Tiempo transcurrido desde que se pidio el retiro, en formato corto. */
+function waitedLabel(iso: string | null): string {
+  if (!iso) return '—';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return 'menos de 1 min';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
 }
 
 /** Telefono del cliente dueno de la orden (para el enlace de WhatsApp). */
@@ -1557,7 +1598,9 @@ const deliverable = computed<DeliveryTarget[]>(() => {
       rows.push(buildTarget(op));
     }
   }
-  return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
+  return rows
+    .filter((row) => matchesSearch(row.orderId, row.plate))
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
 });
 
 /** Entregas pendientes, de 3 en 3. */
@@ -1570,9 +1613,6 @@ const {
 } = usePager(deliverable, 3);
 
 /* ------------------------------- 5. Historial ------------------------------ */
-
-/** Buscador del historial: placa, cliente u orden. */
-const historyQuery = ref('');
 
 function isFinished(order: { id: string; status: OrderStatus }): boolean {
   if (order.status === 'COMPLETED') return true;
@@ -1607,16 +1647,9 @@ const historyAll = computed<HistoryRow[]>(() =>
 );
 
 /** Historial filtrado por el buscador (placa, cliente u orden). */
-const historyList = computed<HistoryRow[]>(() => {
-  const q = historyQuery.value.trim().toLowerCase();
-  if (!q) return historyAll.value;
-  return historyAll.value.filter(
-    (row) =>
-      row.plate.toLowerCase().includes(q) ||
-      row.client.toLowerCase().includes(q) ||
-      row.orderNumber.toLowerCase().includes(q),
-  );
-});
+const historyList = computed<HistoryRow[]>(() =>
+  historyAll.value.filter((row) => matchesSearch(row.orderId, row.plate)),
+);
 
 /** Historial, de 3 en 3. */
 const {
@@ -1627,7 +1660,11 @@ const {
   prev: historialPrev,
 } = usePager(historyList, 3);
 
-watch(historyQuery, () => {
+/** Al cambiar el buscador, cada lista vuelve a la primera pagina. */
+watch(search, () => {
+  recibidosPage.value = 1;
+  retirosPage.value = 1;
+  entregasPage.value = 1;
   historialPage.value = 1;
 });
 
@@ -1842,7 +1879,7 @@ const timeline = computed<TimelineItem[]>(() =>
 const trackOpen = ref<string | null>(null);
 watchEffect(() => {
   sectionCounts.recibir = receivedList.value.length;
-  sectionCounts.retiros = parkedOps.value.length;
+  sectionCounts.retiros = waitingExit.value.length;
   sectionCounts.entregas = deliverable.value.length;
 });
 onBeforeUnmount(() => {
@@ -1995,7 +2032,7 @@ function assigneeName(orderId: string): string {
       >
         <Icon name="warehouse" :size="14" />
         Retiros
-        <span v-if="parkedOps.length" class="tabs__count">{{ parkedOps.length }}</span>
+        <span v-if="waitingExit.length" class="tabs__count">{{ waitingExit.length }}</span>
       </button>
       <button
         type="button"
@@ -2618,6 +2655,16 @@ function assigneeName(orderId: string): string {
 
     <section class="list-section">
       <h2 class="list-title">Vehículos recibidos <span class="list-title__n">{{ receivedList.length }}</span></h2>
+      <label class="field">
+        <span class="field__label">Buscar</span>
+        <input
+          v-model="search"
+          class="input"
+          type="search"
+          placeholder="Placa, cliente u orden"
+          autocomplete="off"
+        />
+      </label>
       <ul v-if="receivedList.length" class="task-list">
         <li v-for="o in recibidosRows" :key="o.id" class="task">
           <div class="task__top">
@@ -2653,6 +2700,19 @@ function assigneeName(orderId: string): string {
               <dd class="facts__value">{{ dateTime(o.createdAt) }}</dd>
             </div>
           </dl>
+          <UiButton
+            v-if="canRequestRetiro(o.id)"
+            class="task__cta"
+            variant="primary"
+            size="lg"
+            icon="send"
+            full-width
+            :disabled="busy || !store.live"
+            @click="openRequestExitForOrder(o.id)"
+          >
+            Solicitar retiro
+          </UiButton>
+          <p v-else class="task__note">{{ patioNote(o.id) }}</p>
         </li>
       </ul>
       <Pager
@@ -2677,60 +2737,40 @@ function assigneeName(orderId: string): string {
       id="fase-patio"
       class="phase phase--patio"
       icon="warehouse"
-      title="Solicitar retiro"
-      hint="Paso 2 · Se elige el destino al solicitar y se avisa al patio"
+      title="Retiros en camino"
+      hint="Los que ya pediste: el patio los trae a la recepción"
     >
-      <form class="plate-form" novalidate @submit.prevent="manualRequestExit">
-        <label class="field" :class="{ 'field--invalid': invalidKeys.includes('manualPlate') }">
-          <span class="field__label">Placa del vehículo</span>
-          <span class="field__row">
-            <input
-              v-model="manualPlate"
-              class="input input--plate"
-              type="text"
-              placeholder="ABC123"
-            />
-            <UiButton type="submit" variant="primary" size="lg" icon="send" :disabled="busy || !store.live">
-              Solicitar por placa
-            </UiButton>
-          </span>
-        </label>
-      </form>
+      <label class="field">
+        <span class="field__label">Buscar</span>
+        <input
+          v-model="search"
+          class="input"
+          type="search"
+          placeholder="Placa, cliente u orden"
+          autocomplete="off"
+        />
+      </label>
 
       <ul v-if="retiroRows.length" class="task-list">
-        <li
-          v-for="row in retirosRows"
-          :key="row.opId"
-          class="task"
-          :class="{ 'task--requested': row.requested }"
-        >
+        <li v-for="row in retirosRows" :key="row.opId" class="task task--requested">
           <div class="task__top">
-            <div class="task__car">
-              <CarTop :status="row.requested ? 'EXIT_REQUESTED' : 'PARKED'" />
-            </div>
+            <div class="task__car"><CarTop status="EXIT_REQUESTED" /></div>
             <div class="task__ident">
               <PlateTag :plate="row.plate" size="lg" />
               <p class="task__sub">Orden {{ row.orderNumber }}</p>
             </div>
-            <StatusBadge :status="row.requested ? 'EXIT_REQUESTED' : 'PARKED'" />
+            <StatusBadge status="EXIT_REQUESTED" />
           </div>
           <dl class="facts">
             <div class="facts__item">
-              <dt class="facts__label">{{ row.requested ? 'Solicitado' : 'Parqueado' }}</dt>
-              <dd class="facts__value">{{ dateTime(row.requested ? row.requestedAt : row.since) }}</dd>
+              <dt class="facts__label">En camino</dt>
+              <dd class="facts__value">{{ waitedLabel(row.requestedAt) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label">Solicitado</dt>
+              <dd class="facts__value">{{ dateTime(row.requestedAt) }}</dd>
             </div>
           </dl>
-          <UiButton
-            class="task__cta"
-            :variant="row.requested ? 'secondary' : 'primary'"
-            size="lg"
-            :icon="row.requested ? 'check' : 'send'"
-            full-width
-            :disabled="row.requested || busy || !store.live"
-            @click="openRequestExit(row)"
-          >
-            {{ row.requested ? 'Vehículo solicitado' : 'Solicitar retiro' }}
-          </UiButton>
           <div class="wa-block">
             <div class="wa-block__head">
               <Icon name="phone" :size="14" />
@@ -2794,19 +2834,23 @@ function assigneeName(orderId: string): string {
       <EmptyState
         v-if="retiroRows.length === 0"
         compact
-        icon="parking"
-        title="No hay vehículos estacionados."
-        hint="Cuando el patio estacione un vehículo aparece aquí para solicitar su retiro por placa."
-      />
+        icon="warehouse"
+        :title="search ? 'Sin resultados.' : 'No hay retiros en camino.'"
+        :hint="
+          search
+            ? 'Prueba con otra placa, cliente u orden.'
+            : 'Solicita el retiro desde Recibidos: aquí verás los que pediste y cuánto llevan.'
+        "
+      >
+        <button v-if="!search" type="button" class="jump" @click="tab = 'recibir'">
+          Ir a Recibidos
+        </button>
+      </EmptyState>
 
       <template #footer>
         <p v-if="waitingExit.length" class="foot-note">
           <Icon name="clock" :size="13" />
-          {{ waitingExit.length }} retiro(s) avisado(s) al patio, esperando estar listo(s).
-        </p>
-        <p v-else class="foot-note">
-          <Icon name="clock" :size="13" />
-          Ningún retiro avisado al patio.
+          {{ waitingExit.length }} retiro(s) en camino a la recepción.
         </p>
       </template>
     </Card>
@@ -2826,6 +2870,17 @@ function assigneeName(orderId: string): string {
           queda, en foto o video.
         </span>
       </p>
+
+      <label class="field">
+        <span class="field__label">Buscar</span>
+        <input
+          v-model="search"
+          class="input"
+          type="search"
+          placeholder="Placa, cliente u orden"
+          autocomplete="off"
+        />
+      </label>
 
       <ul v-if="deliverable.length" class="job-list">
         <li v-for="row in entregasRows" :key="row.opId" class="job task">
@@ -2913,7 +2968,7 @@ function assigneeName(orderId: string): string {
         <label class="field">
           <span class="field__label">Buscar</span>
           <input
-            v-model="historyQuery"
+            v-model="search"
             class="input"
             type="search"
             placeholder="Placa, cliente u orden"
@@ -2969,14 +3024,14 @@ function assigneeName(orderId: string): string {
           v-if="historyList.length === 0"
           compact
           icon="clock"
-          :title="historyQuery ? 'Sin resultados.' : 'Aún no hay vehículos en el historial.'"
+          :title="search ? 'Sin resultados.' : 'Aún no hay vehículos en el historial.'"
           :hint="
-            historyQuery
+            search
               ? 'Prueba con otra placa, cliente u orden.'
               : 'Aquí quedan los vehículos entregados y las órdenes completadas.'
           "
         >
-          <button v-if="!historyQuery" type="button" class="jump" @click="tab = 'recibir'">
+          <button v-if="!search" type="button" class="jump" @click="tab = 'recibir'">
             Ir a recibir un vehículo
           </button>
         </EmptyState>
@@ -3548,18 +3603,6 @@ function assigneeName(orderId: string): string {
 .link {
   font-size: 0.82rem;
   font-weight: 700;
-}
-
-.plate-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.plate-form .field__row .input {
-  max-width: 16rem;
-  min-height: var(--control-h);
-  border-radius: var(--radius-pill);
 }
 
 .row-actions {
@@ -4543,6 +4586,12 @@ function assigneeName(orderId: string): string {
 
 .task__cta {
   min-height: var(--control-h);
+}
+
+.task__note {
+  margin: 0.5rem 0 0;
+  color: var(--text-2);
+  font-size: 0.85rem;
 }
 
 .revert-chips {
