@@ -867,7 +867,7 @@ function receivedStatus(orderId: string): { status: string; label: string } {
     case undefined:
       return { status: 'PENDING', label: 'En espera de recogida' };
     case 'RECEIVED':
-      return { status: 'IN_PROGRESS', label: 'En movimiento' };
+      return { status: 'IN_PROGRESS', label: 'En traslado' };
     case 'PARKED':
       return { status: 'PARKED', label: 'Parqueado' };
     case 'EXIT_REQUESTED':

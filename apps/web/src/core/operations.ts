@@ -45,6 +45,7 @@ export const {
   setOrderDeliveredBy,
   setOrderDeliveryAssignment,
   delegateDeliveryAndPayment,
+  parkParkingOperation,
   setOrderDestination,
   setOrderDeliveryLocation,
   setOrderItemStatus,

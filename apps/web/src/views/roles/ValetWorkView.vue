@@ -5,13 +5,15 @@
  * Funciones:
  *   1. Recibir las llaves en la estacion y llevar el vehiculo al
  *      parqueadero (crea la operacion de parqueo en RECEIVED).
- *   2. Traer el vehiculo desde el parqueadero cuando el KEY le asigna un
+ *   2. Confirmar el parqueo: elegir la plaza al llegar y cerrar el traslado
+ *      (RECEIVED -> PARKED). El traslado no se cierra solo.
+ *   3. Traer el vehiculo desde el parqueadero cuando el KEY le asigna un
  *      retiro (llaves/exits).
- *   3. Entregar el vehiculo al cliente (y cobrar si el BANCO delego el cobro).
- *   4. Ver el historial de entregas del turno.
+ *   4. Entregar el vehiculo al cliente (y cobrar si el BANCO delego el cobro).
+ *   5. Ver el historial de entregas del turno.
  */
 
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { sectionCounts, useSection } from '@/lib/role-nav';
 import { storeToRefs } from 'pinia';
 import Icon from '@/components/Icon.vue';
@@ -25,16 +27,19 @@ import CarTop from '@/components/CarTop.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
 import EvidenceSections from '@/components/EvidenceSections.vue';
+import SlotPicker from '@/components/SlotPicker.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
 import { useGeoTracking } from '@/composables/useGeoTracking';
 import {
+  createAssignment,
   createParkingOperation,
   listOrderMedia,
   listParkingLots,
   listStations,
+  parkParkingOperation,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
@@ -151,6 +156,113 @@ async function confirmTakeKeys(payload: {
   if (ok) takingKeys.value = null;
 }
 
+/* ------------------- 2. Confirmar el parqueo (cierra el traslado) ----------- */
+
+interface MovingRow {
+  opId: string;
+  orderId: string;
+  orderItemId: string;
+  vehicleId: string;
+  orderNumber: string;
+  plate: string;
+  client: string;
+}
+
+/**
+ * Vehiculos con las llaves ya tomadas que aun no tienen plaza: el valet los
+ * lleva al parqueadero y el traslado sigue abierto hasta que elija la plaza y
+ * confirme. Sin esto el carro queda en RECEIVED para siempre.
+ */
+const moving = computed<MovingRow[]>(() => {
+  const rows: MovingRow[] = [];
+  for (const op of dataset.value.parkingOperations) {
+    if (op.status !== 'RECEIVED') continue;
+    const order = dataset.value.orders.find((o) => o.id === op.orderId);
+    if (!order || !inBranch(order.branchId)) continue;
+    const customer = dataset.value.customers.find((c) => c.id === order.userId);
+    rows.push({
+      opId: op.id,
+      orderId: op.orderId,
+      orderItemId: op.orderItemId,
+      vehicleId: op.vehicleId,
+      orderNumber: order.orderNumber,
+      plate: vehiclePlate(op.vehicleId),
+      client: customer ? `${customer.name} ${customer.lastName}`.trim() : '—',
+    });
+  }
+  return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
+});
+
+const spaceFor = reactive<Record<string, string>>({});
+const spaceCode = (id: string | null | undefined) =>
+  id ? dataset.value.spaces.find((s) => s.id === id)?.code ?? '' : '';
+
+/** Valet vivo de un item (para no duplicar la asignacion al parquear). */
+function liveValetOf(orderItemId: string): string | null {
+  const hit = dataset.value.assignments.find(
+    (a) =>
+      a.orderItemId === orderItemId &&
+      a.assignmentRole === 'VALET' &&
+      a.status !== 'CANCELLED' &&
+      a.status !== 'COMPLETED',
+  );
+  return hit?.staffId ?? null;
+}
+
+const pickerOp = ref<MovingRow | null>(null);
+const confirming = ref<MovingRow | null>(null);
+
+async function confirmPark(payload: {
+  file: File | null;
+  mediaType: 'PHOTO' | 'VIDEO';
+  note: string;
+}): Promise<void> {
+  const row = confirming.value;
+  if (!row) return;
+  const spaceId = spaceFor[row.opId];
+  if (!spaceId) {
+    error.value = 'Elige la plaza donde quedó el vehículo antes de confirmar.';
+    return;
+  }
+  const ok = await run(async () => {
+    if (payload.file) {
+      const badFile = mediaProblem(payload.file);
+      if (badFile) throw new Error(badFile);
+      await uploadOrderMedia({
+        orderId: row.orderId,
+        kind: 'VEHICLE',
+        file: payload.file,
+        mediaType: payload.mediaType,
+        description: payload.note || 'Foto de la placa',
+      });
+    }
+    // Plaza + PARKED en una sola escritura: el trigger de espacios no marca la
+    // plaza ocupada si el cambio de estado falla (o al reves).
+    await parkParkingOperation(row.opId, spaceId);
+    // Deja registro de quien estaciono, sin pisar una asignacion existente.
+    if (!liveValetOf(row.orderItemId) && auth.profile?.id) {
+      await createAssignment({
+        orderItemId: row.orderItemId,
+        staffId: auth.profile.id,
+        assignmentRole: 'VALET',
+      });
+    }
+    return true as const;
+  }, `Vehículo parqueado · ${row.plate}`, {
+    action: 'valet.park_vehicle',
+    module: 'parking',
+    entityType: 'parking_operation',
+    entityId: row.opId,
+    detail: { plate: row.plate, orderId: row.orderId, spaceId },
+    kind: 'user_action',
+    status: 'success',
+  });
+  if (ok) {
+    confirming.value = null;
+    delete spaceFor[row.opId];
+  }
+}
+
 /* ------------------- Ver el estado con el que llega el vehiculo ------------- */
 
 const takingKeys = ref<PickupRow | null>(null);
@@ -228,12 +340,14 @@ const currentOrderId = computed(
   () =>
     delegated.value[0]?.orderId ??
     retiros.value[0]?.orderId ??
+    moving.value[0]?.orderId ??
     pickups.value[0]?.orderId ??
     null,
 );
 
 const hasActiveJob = computed(
-  () => pickups.value.length + retiros.value.length + delegated.value.length > 0,
+  () =>
+    pickups.value.length + moving.value.length + retiros.value.length + delegated.value.length > 0,
 );
 
 const geo = useGeoTracking({
@@ -280,10 +394,11 @@ const history = computed(() =>
 
 /* ------------------------------ UI: pestañas ------------------------------- */
 
-type TabId = 'keys' | 'deliveries' | 'pickups' | 'history';
-const tab = useSection(['keys', 'deliveries', 'pickups', 'history'] as const, 'keys');
+type TabId = 'keys' | 'moving' | 'deliveries' | 'pickups' | 'history';
+const tab = useSection(['keys', 'moving', 'deliveries', 'pickups', 'history'] as const, 'keys');
 const tabs = computed(() => [
   { id: 'keys' as TabId, label: 'Llaves', count: pickups.value.length },
+  { id: 'moving' as TabId, label: 'En traslado', count: moving.value.length },
   { id: 'deliveries' as TabId, label: 'Entregas', count: delegated.value.length },
   { id: 'pickups' as TabId, label: 'Retiros', count: retiros.value.length },
   { id: 'history' as TabId, label: 'Historial', count: history.value.length },
@@ -295,7 +410,7 @@ onBeforeUnmount(() => {
   for (const t of tabs.value) delete sectionCounts[t.id];
 });
 const pendingTotal = computed(
-  () => pickups.value.length + delegated.value.length + retiros.value.length,
+  () => pickups.value.length + moving.value.length + delegated.value.length + retiros.value.length,
 );
 </script>
 
@@ -310,7 +425,9 @@ const pendingTotal = computed(
         </div>
       </div>
       <StatRail>
-        <StatTile label="Por trasladar" :value="pickups.length" icon="car" tone="ink" hint="Llaves por recibir" />
+        <StatTile label="Por recibir" :value="pickups.length" icon="key" tone="ink" hint="Llaves en la estación" />
+        <StatTile label="En traslado" :value="moving.length" icon="car"
+          :tone="moving.length ? 'warn' : 'neutral'" hint="Llaves tomadas, falta parquear" />
         <StatTile label="Entregas delegadas" :value="delegated.length" icon="send"
           :tone="delegated.length ? 'warn' : 'neutral'" hint="Listas para entregar y cobrar" />
         <StatTile label="Retiros por recoger" :value="retiros.length" icon="car"
@@ -381,6 +498,42 @@ const pendingTotal = computed(
     </ul>
     <EmptyState v-else-if="tab === 'keys'" title="No hay vehículos listos para trasladar."
       hint="Cuando el BANCO registre el ingreso de un vehículo aparece aquí para recibir las llaves." icon="inbox" />
+
+    <!-- En traslado: llaves tomadas, falta confirmar el parqueo -->
+    <ul v-if="tab === 'moving' && moving.length" class="job-list">
+      <li v-for="row in moving" :key="row.opId" class="job">
+        <div class="job__head">
+          <div class="job__car"><CarTop /></div>
+          <div class="job__ident">
+            <PlateTag :plate="row.plate" size="lg" />
+            <p class="job__order">Orden {{ row.orderNumber }}</p>
+          </div>
+          <StatusBadge status="RECEIVED" label="En traslado" />
+        </div>
+        <p class="job__client">{{ row.client }}</p>
+        <button type="button" class="slotbtn" @click="pickerOp = row">
+          <Icon name="pin" :size="16" />
+          <span class="slotbtn__txt">
+            <span class="slotbtn__label">Plaza</span>
+            <span class="slotbtn__val">{{ spaceCode(spaceFor[row.opId]) || 'Sin asignar' }}</span>
+          </span>
+          <span class="slotbtn__go">Elegir plaza <Icon name="chevron-right" :size="16" /></span>
+        </button>
+        <UiButton class="job__primary" variant="primary" size="lg" full-width icon="parking"
+          :disabled="busy || !store.live || !spaceFor[row.opId]" @click="confirming = row">
+          Confirmar parqueo
+        </UiButton>
+        <div class="job__row">
+          <UiButton class="tap" variant="outline" icon="eye" :loading="analyzing"
+            :disabled="busy || !store.live" @click="viewStatus(row)">
+            Ver estado
+          </UiButton>
+        </div>
+      </li>
+    </ul>
+    <EmptyState v-else-if="tab === 'moving'" title="No hay vehículos en traslado."
+      hint="Al recibir las llaves de un vehículo queda aquí hasta que le asignes plaza y confirmes el parqueo."
+      icon="car" />
 
     <!-- Entregas delegadas -->
     <ul v-if="tab === 'deliveries' && delegated.length" class="job-list">
@@ -483,6 +636,27 @@ const pendingTotal = computed(
       :server-error="error"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
+    />
+
+    <SlotPicker
+      :open="pickerOp !== null"
+      :model-value="pickerOp ? spaceFor[pickerOp.opId] ?? '' : ''"
+      :plate="pickerOp?.plate ?? ''"
+      :branch-id="branchId"
+      @update:open="(v: boolean) => { if (!v) pickerOp = null; }"
+      @update:model-value="(v: string) => { if (pickerOp) spaceFor[pickerOp.opId] = v; }"
+    />
+
+    <CaptureMediaModal
+      v-if="confirming"
+      title="Confirmar parqueo"
+      :subtitle="`${confirming.plate} · Plaza ${spaceCode(spaceFor[confirming.opId]) || 'sin asignar'}`"
+      hint="Foto de la placa (opcional) para dejar constancia de dónde quedó estacionado."
+      confirm-label="Confirmar parqueo"
+      :required="false"
+      :server-error="error"
+      @confirm="confirmPark"
+      @cancel="confirming = null"
     />
 
     <DeliveryModal

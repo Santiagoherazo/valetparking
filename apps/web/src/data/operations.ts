@@ -1617,11 +1617,38 @@ export async function setParkingOperationStatus(
   }
 }
 
+/**
+ * Estaciona un vehiculo en una sola escritura: plaza + PARKED + parked_at.
+ *
+ * La plaza y el estado van juntos a proposito: en dos updates separados, si el
+ * segundo falla, el trigger de espacios deja la plaza marcada como ocupada sin
+ * que el vehiculo haya quedado parqueado (o al reves).
+ */
+export async function parkParkingOperation(operationId: string, spaceId: string): Promise<void> {
+  const patch: Record<string, unknown> = {
+    parking_space_id: spaceId,
+    status: 'PARKED' satisfies ParkingOperationStatus,
+    parked_at: new Date().toISOString(),
+  };
+  try {
+    const { error } = await requireSupabase()
+      .from('parking_operations')
+      .update(patch)
+      .eq('id', operationId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('parking_operations', operationId, patch);
+  }
+}
+
 /** Asigna (o cambia) el espacio fisico de una operacion de parqueo. */
 export async function setParkingOperationSpace(
   operationId: string,
   spaceId: string | null,
 ): Promise<void> {
+
   try {
     const { error } = await requireSupabase()
       .from('parking_operations')
