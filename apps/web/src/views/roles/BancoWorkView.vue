@@ -17,10 +17,12 @@ import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
+import { usePager } from '@/composables/usePager';
 import SignaturePad from '@/components/SignaturePad.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import PlateScannerModal from '@/components/PlateScannerModal.vue';
 import BottomSheet from '@/components/ui/BottomSheet.vue';
+import Pager from '@/components/ui/Pager.vue';
 import Icon from '@/components/Icon.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import PlateTag from '@/components/PlateTag.vue';
@@ -191,7 +193,7 @@ function defaultReceivedStation(): string {
 }
 
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
-const tab = useSection(['recibir', 'retiros', 'entregas'] as const, 'recibir');
+const tab = useSection(['recibir', 'retiros', 'entregas', 'historial'] as const, 'recibir');
 
 /**
  * Acordeón de recepción: cada sección se pliega al completarse y abre la
@@ -1016,6 +1018,25 @@ const receivedList = computed(() =>
     .slice(0, 30),
 );
 
+/** Vehiculos recibidos, de 3 en 3 para no llenar la pantalla del telefono. */
+const {
+  page: recibidosPage,
+  pageCount: recibidosPageCount,
+  paged: recibidosRows,
+  next: recibidosNext,
+  prev: recibidosPrev,
+} = usePager(receivedList, 3);
+
+/** Operacion de parqueo de una orden. */
+function opOf(orderId: string) {
+  return dataset.value.parkingOperations.find((p) => p.orderId === orderId);
+}
+
+/** Estado crudo de la operacion de parqueo de una orden (para el carrito). */
+function opStatusOf(orderId: string): ParkingOperationStatus | null {
+  return opOf(orderId)?.status ?? null;
+}
+
 /**
  * Estado del vehiculo recibido segun su operacion de parqueo:
  *   sin operacion -> en espera de que el valet recoja las llaves;
@@ -1283,6 +1304,15 @@ const requestedRows = computed<ExitRow[]>(() =>
 /** Estacionados + solicitados: una sola lista para no perder de vista ninguno. */
 const retiroRows = computed<ExitRow[]>(() => [...parkedOps.value, ...requestedRows.value]);
 
+/** Retiros (estacionados + solicitados), de 3 en 3. */
+const {
+  page: retirosPage,
+  pageCount: retirosPageCount,
+  paged: retirosRows,
+  next: retirosNext,
+  prev: retirosPrev,
+} = usePager(retiroRows, 3);
+
 /**
  * Reglas del destino al solicitar el retiro. Solo se exige si la sede tiene de
  * donde escoger: sin restaurantes ni sectores cargados no habria nada que
@@ -1419,6 +1449,77 @@ const deliverable = computed<DeliveryTarget[]>(() => {
     }
   }
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
+});
+
+/** Entregas pendientes, de 3 en 3. */
+const {
+  page: entregasPage,
+  pageCount: entregasPageCount,
+  paged: entregasRows,
+  next: entregasNext,
+  prev: entregasPrev,
+} = usePager(deliverable, 3);
+
+/* ------------------------------- 5. Historial ------------------------------ */
+
+/** Buscador del historial: placa, cliente u orden. */
+const historyQuery = ref('');
+
+function isFinished(order: { id: string; status: OrderStatus }): boolean {
+  if (order.status === 'COMPLETED') return true;
+  const status = opStatusOf(order.id);
+  return status === 'DELIVERED' || status === 'COMPLETED';
+}
+
+interface HistoryRow {
+  orderId: string;
+  orderNumber: string;
+  plate: string;
+  client: string;
+  finishedAt: string | null;
+  opStatus: ParkingOperationStatus | null;
+  orderStatus: OrderStatus;
+}
+
+/** Vehiculos ya entregados o completados de la sede, del mas reciente al mas viejo. */
+const historyAll = computed<HistoryRow[]>(() =>
+  dataset.value.orders
+    .filter((o) => inScope(o) && isFinished(o))
+    .sort((a, b) => (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt))
+    .map((o) => ({
+      orderId: o.id,
+      orderNumber: o.orderNumber,
+      plate: plateOf(o.id),
+      client: clientOf(o.id),
+      finishedAt: o.completedAt ?? opOf(o.id)?.exitAt ?? o.createdAt,
+      opStatus: opStatusOf(o.id),
+      orderStatus: o.status,
+    })),
+);
+
+/** Historial filtrado por el buscador (placa, cliente u orden). */
+const historyList = computed<HistoryRow[]>(() => {
+  const q = historyQuery.value.trim().toLowerCase();
+  if (!q) return historyAll.value;
+  return historyAll.value.filter(
+    (row) =>
+      row.plate.toLowerCase().includes(q) ||
+      row.client.toLowerCase().includes(q) ||
+      row.orderNumber.toLowerCase().includes(q),
+  );
+});
+
+/** Historial, de 3 en 3. */
+const {
+  page: historialPage,
+  pageCount: historialPageCount,
+  paged: historialRows,
+  next: historialNext,
+  prev: historialPrev,
+} = usePager(historyList, 3);
+
+watch(historyQuery, () => {
+  historialPage.value = 1;
 });
 
 /**
@@ -1798,6 +1899,17 @@ function assigneeName(orderId: string): string {
         <Icon name="circle-dollar" :size="14" />
         Entregas
         <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tabs__btn"
+        :class="{ 'tabs__btn--on': tab === 'historial' }"
+        :aria-selected="tab === 'historial'"
+        @click="tab = 'historial'"
+      >
+        <Icon name="clock" :size="14" />
+        Historial
       </button>
     </nav>
 
@@ -2377,9 +2489,9 @@ function assigneeName(orderId: string): string {
     <section class="list-section">
       <h2 class="list-title">Vehículos recibidos <span class="list-title__n">{{ receivedList.length }}</span></h2>
       <ul v-if="receivedList.length" class="task-list">
-        <li v-for="o in receivedList" :key="o.id" class="task">
+        <li v-for="o in recibidosRows" :key="o.id" class="task">
           <div class="task__top">
-            <div class="task__car"><CarTop /></div>
+            <div class="task__car"><CarTop :status="opStatusOf(o.id)" /></div>
             <div class="task__ident">
               <button
                 type="button"
@@ -2413,6 +2525,13 @@ function assigneeName(orderId: string): string {
           </dl>
         </li>
       </ul>
+      <Pager
+        v-if="receivedList.length"
+        :page="recibidosPage"
+        :page-count="recibidosPageCount"
+        @prev="recibidosPrev"
+        @next="recibidosNext"
+      />
       <EmptyState
         v-else
         compact
@@ -2450,13 +2569,15 @@ function assigneeName(orderId: string): string {
 
       <ul v-if="retiroRows.length" class="task-list">
         <li
-          v-for="row in retiroRows"
+          v-for="row in retirosRows"
           :key="row.opId"
           class="task"
           :class="{ 'task--requested': row.requested }"
         >
           <div class="task__top">
-            <div class="task__car"><CarTop /></div>
+            <div class="task__car">
+              <CarTop :status="row.requested ? 'EXIT_REQUESTED' : 'PARKED'" />
+            </div>
             <div class="task__ident">
               <PlateTag :plate="row.plate" size="lg" />
               <p class="task__sub">Orden {{ row.orderNumber }}</p>
@@ -2492,6 +2613,14 @@ function assigneeName(orderId: string): string {
           </a>
         </li>
       </ul>
+
+      <Pager
+        v-if="retiroRows.length"
+        :page="retirosPage"
+        :page-count="retirosPageCount"
+        @prev="retirosPrev"
+        @next="retirosNext"
+      />
 
       <EmptyState
         v-if="retiroRows.length === 0"
@@ -2530,9 +2659,9 @@ function assigneeName(orderId: string): string {
       </p>
 
       <ul v-if="deliverable.length" class="job-list">
-        <li v-for="row in deliverable" :key="row.opId" class="job task">
-          <div class="job__top">
-            <div class="task__car"><CarTop /></div>
+        <li v-for="row in entregasRows" :key="row.opId" class="job task">
+          <div class="task__top">
+            <div class="task__car"><CarTop :status="row.status" /></div>
             <div class="job__ident">
               <PlateTag :plate="row.plate" size="lg" />
               <p class="job__order">Orden {{ row.orderNumber }} · {{ row.client }}</p>
@@ -2590,8 +2719,16 @@ function assigneeName(orderId: string): string {
         </li>
       </ul>
 
+      <Pager
+        v-if="deliverable.length"
+        :page="entregasPage"
+        :page-count="entregasPageCount"
+        @prev="entregasPrev"
+        @next="entregasNext"
+      />
+
       <EmptyState
-        v-else
+        v-if="deliverable.length === 0"
         icon="circle-check"
         tone="neutral"
         title="No hay vehículos listos para entrega."
@@ -2600,6 +2737,81 @@ function assigneeName(orderId: string): string {
         <button type="button" class="jump" @click="tab = 'retiros'">Ir a solicitar retiro</button>
       </EmptyState>
     </Card>
+    </div>
+
+    <div v-show="tab === 'historial'" class="stack">
+      <Card icon="clock" title="Historial" hint="Vehículos entregados y órdenes completadas">
+        <label class="field">
+          <span class="field__label">Buscar</span>
+          <input
+            v-model="historyQuery"
+            class="input"
+            type="search"
+            placeholder="Placa, cliente u orden"
+            autocomplete="off"
+          />
+        </label>
+
+        <ul v-if="historyList.length" class="task-list">
+          <li v-for="row in historialRows" :key="row.orderId" class="task">
+            <div class="task__top">
+              <div class="task__car">
+                <CarTop :status="row.opStatus ?? 'DELIVERED'" />
+              </div>
+              <div class="task__ident">
+                <button
+                  type="button"
+                  class="task__plate"
+                  aria-label="Ver detalle del vehículo"
+                  @click="openDetails(row.orderId)"
+                >
+                  <PlateTag :plate="row.plate" size="lg" />
+                  <Icon name="chevron-right" :size="20" />
+                </button>
+                <p class="task__sub">Orden {{ row.orderNumber }}</p>
+              </div>
+              <StatusBadge
+                :status="row.orderStatus === 'COMPLETED' ? 'COMPLETED' : 'DELIVERED'"
+                :label="row.orderStatus === 'COMPLETED' ? 'Completado' : 'Entregado'"
+              />
+            </div>
+            <dl class="facts">
+              <div class="facts__item">
+                <dt class="facts__label">Cliente</dt>
+                <dd class="facts__value">{{ row.client }}</dd>
+              </div>
+              <div class="facts__item">
+                <dt class="facts__label">Cerrado</dt>
+                <dd class="facts__value">{{ dateTime(row.finishedAt) }}</dd>
+              </div>
+            </dl>
+          </li>
+        </ul>
+
+        <Pager
+          v-if="historyList.length"
+          :page="historialPage"
+          :page-count="historialPageCount"
+          @prev="historialPrev"
+          @next="historialNext"
+        />
+
+        <EmptyState
+          v-if="historyList.length === 0"
+          compact
+          icon="clock"
+          :title="historyQuery ? 'Sin resultados.' : 'Aún no hay vehículos en el historial.'"
+          :hint="
+            historyQuery
+              ? 'Prueba con otra placa, cliente u orden.'
+              : 'Aquí quedan los vehículos entregados y las órdenes completadas.'
+          "
+        >
+          <button v-if="!historyQuery" type="button" class="jump" @click="tab = 'recibir'">
+            Ir a recibir un vehículo
+          </button>
+        </EmptyState>
+      </Card>
     </div>
 
     <DeliveryModal
@@ -3447,7 +3659,7 @@ function assigneeName(orderId: string): string {
   }
 }
 
-/* Tabs de fase: segmentado en pildora; los 3 botones se reparten el ancho. */
+/* Tabs de fase: segmentado en pildora; los 4 botones se reparten el ancho. */
 .tabs {
   display: flex;
   gap: 0.25rem;
@@ -3478,6 +3690,19 @@ function assigneeName(orderId: string): string {
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
+}
+
+/* Con 4 fases el ancho se aprieta: se cae el icono y la letra para que quepan. */
+@media (max-width: 30rem) {
+  .tabs__btn {
+    gap: 0.2rem;
+    padding: 0 0.35rem;
+    font-size: 0.78rem;
+  }
+
+  .tabs__btn > svg {
+    display: none;
+  }
 }
 
 .tabs__btn:hover {

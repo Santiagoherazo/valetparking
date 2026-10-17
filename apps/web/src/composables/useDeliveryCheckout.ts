@@ -44,6 +44,8 @@ export interface DeliveryTarget {
   due: number;
   /** Valet a quien el BANCO delego el cobro (null = lo cobra quien entrega). */
   paymentDelegatedTo: string | null;
+  /** Estado de la operacion de parqueo (para el carrito). */
+  status: string;
 }
 
 type Run = ReturnType<typeof useOpsAction>['run'];
@@ -100,6 +102,7 @@ export function useDeliveryCheckout(run: Run) {
     orderId: string;
     orderItemId: string;
     vehicleId: string;
+    status: string;
   }): DeliveryTarget {
     const order = dataset.value.orders.find((o) => o.id === op.orderId);
     const customer = dataset.value.customers.find((c) => c.id === order?.userId);
@@ -118,6 +121,7 @@ export function useDeliveryCheckout(run: Run) {
       paid,
       due: Math.max(0, total - paid),
       paymentDelegatedTo: order?.paymentDelegatedTo ?? null,
+      status: op.status,
     };
   }
 
