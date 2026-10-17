@@ -250,11 +250,20 @@ const step = ref(1);
 const lastStep = STEPS.length;
 const currentStep = computed(() => STEPS[step.value - 1] ?? STEPS[0]);
 
-/** Si una sección se ve según el layout activo. */
+/** Si el cuerpo de una sección se ve según el layout activo. */
 function sectionOpen(key: SectionKey): boolean {
   if (layout.value === 'page') return true;
   if (layout.value === 'steps') return STEP_OF_SECTION[key] === step.value;
   return openSections[key];
+}
+
+/**
+ * Si el bloque completo (cabecera incluida) se muestra. En modo pasos solo se
+ * ve el bloque del paso actual: así no quedan las seis cabeceras del acordeón
+ * asomando junto a la barra de progreso (mezcla de los tres estilos).
+ */
+function sectionVisible(key: SectionKey): boolean {
+  return !isSteps.value || STEP_OF_SECTION[key] === step.value;
 }
 
 /** En modo pasos el formulario siempre está desplegado (no hay plegado). */
@@ -1768,7 +1777,7 @@ function assigneeName(orderId: string): string {
 
       <div v-show="bodyVisible" id="recibir-form" class="wizard__body">
 
-      <div class="block acc">
+      <div v-show="sectionVisible('cliente')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -1887,7 +1896,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block acc">
+      <div v-show="sectionVisible('vehiculo')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -1953,7 +1962,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block acc">
+      <div v-show="sectionVisible('objetos')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -2020,7 +2029,11 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block acc" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
+      <div
+        v-show="sectionVisible('evidencia')"
+        class="block acc"
+        :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }"
+      >
         <button
           type="button"
           class="subhead subhead--btn"
@@ -2096,7 +2109,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block acc">
+      <div v-show="sectionVisible('estado')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -2142,7 +2155,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div class="block acc">
+      <div v-show="sectionVisible('firma')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
