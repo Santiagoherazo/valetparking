@@ -3052,18 +3052,11 @@ function assigneeName(orderId: string): string {
   color: var(--muted);
 }
 
-/* Barra inferior fija del asistente: queda justo encima de la barra de secciones. */
+/* Barra de acciones del asistente: acompaña al formulario, sin flotar. */
 .wizard__bar {
-  position: sticky;
-  bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) - 0.6rem);
-  z-index: 5;
   display: flex;
   gap: 0.6rem;
-  margin: 0 -1.2rem;
-  padding: 0.7rem 1.2rem calc(0.7rem + var(--safe-bottom));
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 -10px 24px -16px rgba(20, 24, 31, 0.3);
+  margin-top: 0.2rem;
 }
 
 .wizard__bar > :deep(.btn-base) {
