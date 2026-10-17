@@ -352,16 +352,34 @@ const evidenciaDone = computed(() => vehicleMedia.value.some((v) => v.file && v.
 /** La firma no se puede inferir del formulario: la avisa el pad. */
 const firmaDone = ref(false);
 
-watch(clienteDone, (done) => {
+/**
+ * Avanza a la siguiente sección al SALIR de una completa, no mientras se
+ * escribe: el operario termina de teclear el celular o la placa sin que el
+ * formulario salte solo. Si el foco sigue dentro de la misma sección, espera.
+ */
+function advanceOnBlur(
+  event: FocusEvent,
+  from: SectionKey,
+  to: SectionKey,
+  done: boolean,
+): void {
+  const next = event.relatedTarget as Node | null;
+  const block = (event.currentTarget as Element | null)?.closest('.block.acc');
+  if (block && next && block.contains(next)) return;
   if (!done) return;
-  openSections.cliente = false;
-  openSections.vehiculo = true;
-});
-watch(vehiculoDone, (done) => {
-  if (!done) return;
-  openSections.vehiculo = false;
-  openSections.evidencia = true;
-});
+  openSections[from] = false;
+  openSections[to] = true;
+}
+
+function blurCliente(event: FocusEvent): void {
+  advanceOnBlur(event, 'cliente', 'vehiculo', clienteDone.value);
+}
+
+function blurVehiculo(event: FocusEvent): void {
+  advanceOnBlur(event, 'vehiculo', 'evidencia', vehiculoDone.value);
+}
+
+// La evidencia es una acción discreta (elegir el video): ahí sí avanza solo.
 watch(evidenciaDone, (done) => {
   if (!done) return;
   openSections.evidencia = false;
@@ -1629,6 +1647,7 @@ function assigneeName(orderId: string): string {
               type="text"
               placeholder="Nombre"
               @input="onCustomerTyped"
+              @blur="blurCliente"
             />
           </label>
           <label class="field">
@@ -1639,12 +1658,18 @@ function assigneeName(orderId: string): string {
               type="text"
               placeholder="Apellido"
               @input="onCustomerTyped"
+              @blur="blurCliente"
             />
           </label>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('phone') }">
             <span class="field__label">Celular *</span>
             <div class="field__row">
-              <select v-model="form.countryCode" class="input input--code" aria-label="Indicativo de país">
+              <select
+                v-model="form.countryCode"
+                class="input input--code"
+                aria-label="Indicativo de país"
+                @blur="blurCliente"
+              >
                 <option value="+57">+57 CO</option>
                 <option value="+54">+54 AR</option>
                 <option value="+51">+51 PE</option>
@@ -1692,7 +1717,13 @@ function assigneeName(orderId: string): string {
                 <option value="+972">+972 Israel</option>
                 <option value="+355">+355 Albania</option>
               </select>
-              <input v-model="form.phone" class="input input--phone" type="tel" placeholder="3001234567" />
+              <input
+                v-model="form.phone"
+                class="input input--phone"
+                type="tel"
+                placeholder="3001234567"
+                @blur="blurCliente"
+              />
             </div>
             <p
               v-if="lookupState === 'found'"
@@ -1733,6 +1764,7 @@ function assigneeName(orderId: string): string {
                 type="text"
                 placeholder="ABC123"
                 @input="onPlateTyped"
+                @blur="blurVehiculo"
               />
               <p v-if="plateAlert" class="field__lookup field__lookup--alert" role="alert">
                 <Icon name="circle-alert" :size="13" /> {{ plateAlert }}
@@ -1751,7 +1783,7 @@ function assigneeName(orderId: string): string {
           </div>
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('serviceId') }">
             <span class="field__label">Servicio *</span>
-            <select v-model="form.serviceId" class="input">
+            <select v-model="form.serviceId" class="input" @blur="blurVehiculo">
               <option v-for="s in services" :key="s.id" :value="s.id">
                 {{ s.name }} · {{ money(s.price) }}
               </option>
@@ -1763,7 +1795,7 @@ function assigneeName(orderId: string): string {
             :class="{ 'field--invalid': invalidKeys.includes('receivedStationId') }"
           >
             <span class="field__label">Restaurante de recogida *</span>
-            <select v-model="form.receivedStationId" class="input">
+            <select v-model="form.receivedStationId" class="input" @blur="blurVehiculo">
               <option value="" disabled>Seleccione...</option>
               <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
             </select>
