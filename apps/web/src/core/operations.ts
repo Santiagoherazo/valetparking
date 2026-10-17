@@ -39,6 +39,7 @@ export const {
   setOrderStatus,
   revertOrder,
   correctVehiclePlate,
+  cancelParkingExitRequest,
   discardPendingOrder,
   setOrderReceivedBy,
   setOrderDeliveredBy,

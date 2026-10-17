@@ -62,6 +62,7 @@ import {
   setOrderReceivedBy,
   setOrderStatus,
   revertOrder,
+  cancelParkingExitRequest,
   setParkingOperationStatus,
   uploadOrderMedia,
   listOrderMedia,
@@ -1442,6 +1443,34 @@ async function confirmRequestExit(): Promise<void> {
   if (ok) requesting.value = null;
 }
 
+/**
+ * Deshacer una solicitud de retiro pedida por equivocacion. Pide confirmacion
+ * (un toque accidental no debe mover el vehiculo) y devuelve el auto a
+ * "Recibidos" sin tocar la orden.
+ */
+const cancelTarget = ref<ExitRow | null>(null);
+const cancelOpen = computed({
+  get: () => cancelTarget.value !== null,
+  set: (v: boolean) => {
+    if (!v) cancelTarget.value = null;
+  },
+});
+
+function openCancelRequest(row: ExitRow): void {
+  clear();
+  cancelTarget.value = row;
+}
+
+async function confirmCancelRequest(): Promise<void> {
+  const row = cancelTarget.value;
+  if (!row) return;
+  const ok = await run(async () => {
+    await cancelParkingExitRequest(row.opId);
+    return true;
+  }, `Solicitud cancelada · ${row.plate}`);
+  if (ok) cancelTarget.value = null;
+}
+
 /** Se puede pedir el retiro solo cuando el valet ya dejo el auto parqueado. */
 function canRequestRetiro(orderId: string): boolean {
   return opOf(orderId)?.status === 'PARKED';
@@ -2820,6 +2849,15 @@ function assigneeName(orderId: string): string {
               </UiButton>
             </div>
           </div>
+          <button
+            type="button"
+            class="task__undo"
+            :disabled="busy || !store.live"
+            @click="openCancelRequest(row)"
+          >
+            <Icon name="undo" :size="14" />
+            Cancelar solicitud
+          </button>
         </li>
       </ul>
 
@@ -3118,6 +3156,35 @@ function assigneeName(orderId: string): string {
           @click="confirmRequestExit"
         >
           Solicitar retiro
+        </UiButton>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet v-model="cancelOpen" title="Cancelar solicitud de retiro">
+      <p class="hint">
+        El vehículo <strong>{{ cancelTarget?.plate }}</strong> vuelve a "Recibidos" y se borra el
+        destino elegido. La orden sigue en curso: esto solo deshace la solicitud de retiro.
+      </p>
+      <template #footer>
+        <UiButton
+          variant="danger"
+          size="lg"
+          icon="undo"
+          full-width
+          :loading="busy"
+          :disabled="!store.live"
+          @click="confirmCancelRequest"
+        >
+          Sí, cancelar solicitud
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="lg"
+          full-width
+          :disabled="busy"
+          @click="cancelTarget = null"
+        >
+          Volver
         </UiButton>
       </template>
     </BottomSheet>
@@ -4592,6 +4659,32 @@ function assigneeName(orderId: string): string {
   margin: 0.5rem 0 0;
   color: var(--text-2);
   font-size: 0.85rem;
+}
+
+/* Deshacer una solicitud de retiro: accion secundaria, discreta. */
+.task__undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  align-self: flex-start;
+  margin-top: 0.6rem;
+  padding: 0.35rem 0.2rem;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task__undo:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.task__undo:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .revert-chips {

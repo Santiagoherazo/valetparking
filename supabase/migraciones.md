@@ -230,3 +230,14 @@ sin error) y "Solicitar retiro" no hacia nada. La migracion otorga
 Ademas, `whatsapp-webhook` ahora guarda el mensaje entrante con `order_id` y
 `branch_id` del vehiculo activo del cliente (antes quedaban nulos), para que el
 BANCO vea el entrante por RLS y se marque "pidio por WhatsApp" en el retiro.
+
+`20260101006700` permite **deshacer una solicitud de retiro** pedida por
+equivocacion, sin anular la orden. Recrea `assert_parking_status_transition`
+para permitir el retroceso `EXIT_REQUESTED -> PARKED` solo cuando el RPC lo pide
+(`app.cancel_exit_request = on`; el resto de transiciones sigue igual) y agrega
+el RPC `cancel_parking_exit_request(op)`: SECURITY DEFINER, exige
+`parking.operate` y acceso a la sede, verifica que la operacion este en
+`EXIT_REQUESTED`, la devuelve a `PARKED` (limpia `exit_requested_at` y
+`exit_reminder_at`), borra el destino elegido (`destination_station_id`,
+`sector_id`, `delivery_location`) y deja el evento en la auditoria. Asi el
+vehiculo reaparece en "Recibidos" para volver a solicitar su retiro.

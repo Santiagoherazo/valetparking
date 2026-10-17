@@ -1304,6 +1304,32 @@ export async function correctVehiclePlate(orderId: string, plate: string): Promi
   }
 }
 
+/**
+ * Deshace una solicitud de retiro pedida por equivocacion: la operacion vuelve
+ * a PARKED, el vehiculo reaparece en "Recibidos" y se limpia el destino. La
+ * orden sigue en curso (no se anula).
+ */
+export async function cancelParkingExitRequest(operationId: string): Promise<void> {
+  try {
+    const { error } = await requireSupabase().rpc('cancel_parking_exit_request', {
+      p_op_id: operationId,
+    });
+    if (error) throw new Error(describeError(error));
+    markOnline();
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await enqueue({
+      id: clientId(),
+      kind: 'RPC',
+      rpcName: 'cancel_parking_exit_request',
+      table: '',
+      payload: { p_op_id: operationId },
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
+
 export async function setOrderReceivedBy(orderId: string, userId: string | null): Promise<void> {
   try {
     const { error } = await requireSupabase()
