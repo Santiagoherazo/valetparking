@@ -9,7 +9,7 @@
  *   * Android nativo: avisa si hay una version mas nueva del APK.
  */
 
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { isLiveMode } from '@/lib/supabase';
 import {
@@ -92,13 +92,12 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
+  stopCountdown();
   document.removeEventListener('visibilitychange', onVisibility);
 });
 
-const showWebGate = computed(
-  () => Boolean(state.value?.available) && (!dismissed.value || state.value?.mandatory),
-);
-const mandatory = computed(() => Boolean(state.value?.mandatory || state.value?.unsupported));
+/** Un solo aviso de version web: si hay una nueva, se recarga sola en 5 s. */
+const showWebGate = computed(() => Boolean(state.value?.available));
 
 /** En el login el aviso del APK ya lo muestra `LoginView`; aqui se duplicaria. */
 const onAuthScreen = computed(() => Boolean(route.meta.public));
@@ -109,8 +108,79 @@ const showInstall = computed(
     androidBrowser &&
     !onAuthScreen.value &&
     apkRelease.value !== null &&
-    !installDismissed.value,
+    !installDismissed.value &&
+    !showWebGate.value,
 );
+
+/** Cuenta regresiva del aviso web: al llegar a 0 se recarga sola. */
+const countdown = ref(0);
+const autoReloadBlocked = ref(false);
+let countdownTimer: ReturnType<typeof setInterval> | undefined;
+
+const RELOAD_KEY = 'vp-update-reloaded';
+
+/** Evita un bucle: si ya recargamos por esta version, no volver a hacerlo. */
+function alreadyReloaded(version: string): boolean {
+  try {
+    return sessionStorage.getItem(RELOAD_KEY) === version;
+  } catch {
+    return false;
+  }
+}
+
+function markReloaded(version: string | undefined): void {
+  if (!version) return;
+  try {
+    sessionStorage.setItem(RELOAD_KEY, version);
+  } catch {
+    /* sin persistencia: se permite un reintento manual */
+  }
+}
+
+function stopCountdown(): void {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = undefined;
+  }
+}
+
+function startCountdown(): void {
+  stopCountdown();
+  const version = state.value?.release?.version;
+  // Ya recargamos por esta version y sigue apareciendo: dejar el boton manual.
+  if (version && alreadyReloaded(version)) {
+    autoReloadBlocked.value = true;
+    countdown.value = 0;
+    return;
+  }
+  autoReloadBlocked.value = false;
+  countdown.value = 5;
+  countdownTimer = setInterval(() => {
+    // En segundo plano no se cuenta: se espera a que la pestaña vuelva.
+    if (document.visibilityState !== 'visible') return;
+    countdown.value -= 1;
+    if (countdown.value <= 0) {
+      stopCountdown();
+      markReloaded(version);
+      void reload();
+    }
+  }, 1000);
+}
+
+function reloadNow(): void {
+  markReloaded(state.value?.release?.version);
+  void reload();
+}
+
+watch(
+  showWebGate,
+  (active) => {
+    if (active) startCountdown();
+    else stopCountdown();
+  },
+  { immediate: true },
+);
+
 /** Dentro de la app nativa: avisa de una version mas nueva del APK. */
 const showApkBanner = computed(
   () => !androidBrowser && apkRelease.value !== null && !dismissed.value,
@@ -194,26 +264,13 @@ function sizeLabel(bytes: number): string {
 </script>
 
 <template>
-  <div v-if="showWebGate" class="gate" role="alertdialog" aria-modal="true">
-    <div class="gate__card">
-      <p class="gate__eyebrow">Actualización disponible</p>
-      <h2 class="gate__title">Nueva versión {{ state?.release?.version }}</h2>
-      <p class="gate__text">
-        Tienes la versión {{ state?.current }}. Hay mejoras y correcciones listas.
-      </p>
-      <p v-if="state?.release?.releaseNotes" class="gate__notes">
-        {{ state.release.releaseNotes }}
-      </p>
-      <div class="gate__actions">
-        <button type="button" class="btn btn--primary" @click="reload">Actualizar ahora</button>
-        <button v-if="!mandatory" type="button" class="btn" @click="dismissed = true">
-          Más tarde
-        </button>
-      </div>
-      <p v-if="mandatory" class="gate__mandatory">
-        Esta actualización es obligatoria para seguir operando.
-      </p>
+  <div v-if="showWebGate" class="toast" role="alert">
+    <div class="toast__text">
+      <strong>Actualización disponible · v{{ state?.release?.version }}</strong>
+      <span v-if="!autoReloadBlocked">Tienes la {{ state?.current }}. Se recargará sola en {{ countdown }} s.</span>
+      <span v-else>Tienes la {{ state?.current }}. Toca Actualizar para continuar.</span>
     </div>
+    <button type="button" class="btn btn--tiny btn--primary" @click="reloadNow">Actualizar</button>
   </div>
 
   <div v-if="showInstall" class="gate" role="dialog" aria-modal="true">
@@ -350,34 +407,52 @@ function sizeLabel(bytes: number): string {
   margin-top: 0.75rem;
 }
 
-.apk {
+.apk,
+.toast {
   position: fixed;
   left: 50%;
   bottom: calc(var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom));
   transform: translateX(-50%);
-  z-index: 900;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.75rem;
-  background: var(--ink);
-  color: var(--on-ink);
-  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   padding: 0.75rem 0.9rem;
   box-shadow: var(--shadow-pop);
   width: min(560px, calc(100% - 2rem));
 }
 
-.apk__text {
+.apk {
+  z-index: 900;
+}
+
+.toast {
+  z-index: 950;
+  border-color: var(--accent-line);
+}
+
+.apk__text,
+.toast__text {
   display: flex;
   flex-direction: column;
   font-size: 0.85rem;
+  min-width: 0;
 }
 
-.apk__text span {
-  color: var(--on-ink-muted);
+.apk__text span,
+.toast__text span {
+  color: var(--muted);
   font-size: 0.75rem;
+}
+
+.toast .btn {
+  margin-left: auto;
+  min-height: var(--tap);
+  padding: 0 1rem;
 }
 
 .apk__actions {

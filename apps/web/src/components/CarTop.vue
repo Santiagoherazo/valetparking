@@ -85,12 +85,40 @@ const glyph = computed(() => {
       <rect x="9" y="5" width="6" height="3" rx="1.5" fill="#fff" fill-opacity=".85" />
       <rect x="29" y="5" width="6" height="3" rx="1.5" fill="#fff" fill-opacity=".85" />
     </g>
+    <!-- Rayas del cajon de parqueadero: solo cuando el carro esta estacionado. -->
+    <g class="cartop__bay">
+      <line x1="7" y1="1" x2="37" y2="1" />
+      <line x1="7" y="83" x2="37" y2="83" />
+    </g>
+    <!-- Puertas abiertas: el carro espera en la recepcion (aun sin operacion). -->
+    <g class="cartop__doors">
+      <rect
+        class="cartop__door cartop__door--l"
+        x="5"
+        y="34"
+        width="6"
+        height="22"
+        rx="3"
+        :fill="color"
+      />
+      <rect
+        class="cartop__door cartop__door--r"
+        x="33"
+        y="34"
+        width="6"
+        height="22"
+        rx="3"
+        :fill="color"
+      />
+    </g>
+    <circle v-if="glyph" class="cartop__badge" cx="22" cy="47" r="9.5" />
     <text
       v-if="glyph"
       class="cartop__glyph"
       x="22"
-      y="51"
+      y="47"
       text-anchor="middle"
+      dominant-baseline="central"
     >{{ glyph }}</text>
   </svg>
 </template>
@@ -109,6 +137,49 @@ const glyph = computed(() => {
   font-weight: 800;
   fill: #14181f;
   fill-opacity: 0.8;
+}
+
+/* Pastilla blanca detras del simbolo de estado para que se lea sobre el color. */
+.cartop__badge {
+  fill: #ffffff;
+  fill-opacity: 0.94;
+}
+
+/* Recibido y aun esperando al valet: quieto, con las puertas abiertas. */
+.cartop__doors {
+  opacity: 0;
+}
+
+.cartop--idle .cartop__doors {
+  opacity: 1;
+}
+
+.cartop__door {
+  stroke: #14181f;
+  stroke-opacity: 0.22;
+  transform-box: fill-box;
+}
+
+.cartop__door--l {
+  transform-origin: top left;
+  transform: rotate(-46deg);
+}
+
+.cartop__door--r {
+  transform-origin: top right;
+  transform: rotate(46deg);
+}
+
+/* Parqueado: quieto, con el cajon dibujado en el piso. */
+.cartop__bay {
+  opacity: 0;
+  stroke: var(--border-strong, #cfd4dd);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.cartop--parked .cartop__bay {
+  opacity: 0.9;
 }
 
 /* En camino (recibido / retiro solicitado): el carro avanza con un vaiven. */
