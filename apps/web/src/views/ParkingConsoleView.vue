@@ -302,7 +302,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
             <select v-model="form.orderItemId" class="input" required>
               <option value="" disabled>Selecciona item</option>
               <option v-for="p in parkableItems" :key="p.itemId" :value="p.itemId">
-                <span class="mono">{{ p.orderNumber }}</span> · <span class="mono">{{ p.plate }}</span>
+                {{ p.orderNumber }} · {{ p.plate }}
               </option>
             </select>
           </label>
