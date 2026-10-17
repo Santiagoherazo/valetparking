@@ -193,13 +193,46 @@ function defaultReceivedStation(): string {
 const tab = useSection(['recibir', 'retiros', 'entregas'] as const, 'recibir');
 
 /**
- * Recepción en una sola pantalla: si la validación falla, lleva al operario al
- * primer campo marcado como inválido (el formulario es un solo scroll).
+ * Acordeón de recepción: cada sección se pliega al completarse y abre la
+ * siguiente, para que el formulario no sea un scroll de dos pantallas. Arranca
+ * con Cliente abierto y el resto plegado (el botón "Recibir" queda a la vista).
+ */
+type SectionKey = 'cliente' | 'vehiculo' | 'objetos' | 'evidencia' | 'estado' | 'firma';
+
+const openSections = reactive<Record<SectionKey, boolean>>({
+  cliente: true,
+  vehiculo: false,
+  objetos: false,
+  evidencia: false,
+  estado: false,
+  firma: false,
+});
+
+function toggleSection(key: SectionKey): void {
+  openSections[key] = !openSections[key];
+}
+
+/** Campo inválido -> sección del acordeón que lo contiene (para abrirla). */
+const FIELD_SECTION: Record<string, SectionKey> = {
+  name: 'cliente',
+  phone: 'cliente',
+  plate: 'vehiculo',
+  serviceId: 'vehiculo',
+  receivedStationId: 'vehiculo',
+  vehicleMedia: 'evidencia',
+  signature: 'firma',
+};
+
+/**
+ * Recepción en un solo flujo: si la validación falla, abre la sección del
+ * primer campo inválido y lleva al operario hasta él.
  */
 watch(
   () => invalidKeys.value.length,
   (len) => {
     if (!len) return;
+    const section = FIELD_SECTION[invalidKeys.value[0] ?? ''];
+    if (section) openSections[section] = true;
     void nextTick(() => {
       document
         .querySelector('.field--invalid')
@@ -280,6 +313,36 @@ interface SignaturePadExposed {
 const signaturePad = ref<SignaturePadExposed | null>(null);
 const vehicleMedia = ref<MediaDraft[]>([]);
 
+/* ------------------------- Acordeón: completado --------------------------- */
+
+/** Secciones completas: al completarse se pliegan y abren la siguiente. */
+const clienteDone = computed(() => form.name.trim().length >= 2 && form.phone.trim().length >= 7);
+const vehiculoDone = computed(
+  () =>
+    form.plate.trim().length >= 5 &&
+    Boolean(form.serviceId) &&
+    (restaurants.value.length === 0 || Boolean(form.receivedStationId)),
+);
+const evidenciaDone = computed(() => vehicleMedia.value.some((v) => v.file && v.mediaType === 'VIDEO'));
+/** La firma no se puede inferir del formulario: la avisa el pad. */
+const firmaDone = ref(false);
+
+watch(clienteDone, (done) => {
+  if (!done) return;
+  openSections.cliente = false;
+  openSections.vehiculo = true;
+});
+watch(vehiculoDone, (done) => {
+  if (!done) return;
+  openSections.vehiculo = false;
+  openSections.evidencia = true;
+});
+watch(evidenciaDone, (done) => {
+  if (!done) return;
+  openSections.evidencia = false;
+  openSections.firma = true;
+});
+
 /** El video abre la camara directo; la foto es para enfocar algo puntual. */
 function captureVehicleMedia(event: Event, kind: 'PHOTO' | 'VIDEO'): void {
   const input = event.target as HTMLInputElement;
@@ -357,6 +420,14 @@ function resetForm(): void {
   lookupState.value = 'idle';
   plateAlert.value = null;
   signaturePad.value?.clear();
+  firmaDone.value = false;
+  // El acordeón vuelve a empezar por Cliente en el siguiente ingreso.
+  openSections.cliente = true;
+  openSections.vehiculo = false;
+  openSections.objetos = false;
+  openSections.evidencia = false;
+  openSections.estado = false;
+  openSections.firma = false;
 }
 
 const lookupState = ref<'idle' | 'found' | 'new'>('idle');
@@ -1502,8 +1573,20 @@ function assigneeName(orderId: string): string {
 
       <div v-show="formOpen" id="recibir-form" class="wizard__body">
 
-      <div class="block">
-        <h3 class="subhead"><Icon name="user" :size="14" /> Cliente</h3>
+      <div class="block acc">
+        <button
+          type="button"
+          class="subhead subhead--btn"
+          :aria-expanded="openSections.cliente"
+          @click="toggleSection('cliente')"
+        >
+          <Icon name="user" :size="14" /> Cliente
+          <span class="acc__state">
+            <Icon v-if="clienteDone" name="check" :size="16" class="acc__check" />
+            <Icon :name="openSections.cliente ? 'chevron-up' : 'chevron-down'" :size="16" />
+          </span>
+        </button>
+        <div v-show="openSections.cliente" class="acc__body">
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
             <span class="field__label">Nombre *</span>
@@ -1591,10 +1674,23 @@ function assigneeName(orderId: string): string {
             </p>
           </label>
         </div>
+        </div>
       </div>
 
-      <div class="block">
-        <h3 class="subhead"><Icon name="car" :size="14" /> Vehículo y servicio</h3>
+      <div class="block acc">
+        <button
+          type="button"
+          class="subhead subhead--btn"
+          :aria-expanded="openSections.vehiculo"
+          @click="toggleSection('vehiculo')"
+        >
+          <Icon name="car" :size="14" /> Vehículo y servicio
+          <span class="acc__state">
+            <Icon v-if="vehiculoDone" name="check" :size="16" class="acc__check" />
+            <Icon :name="openSections.vehiculo ? 'chevron-up' : 'chevron-down'" :size="16" />
+          </span>
+        </button>
+        <div v-show="openSections.vehiculo" class="acc__body">
         <div class="form-grid">
           <div class="plate-control">
             <label class="field field--grow" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
@@ -1641,10 +1737,22 @@ function assigneeName(orderId: string): string {
             </select>
           </label>
         </div>
+        </div>
       </div>
 
-      <div class="block">
-        <h3 class="subhead"><Icon name="package" :size="14" /> Objetos de valor</h3>
+      <div class="block acc">
+        <button
+          type="button"
+          class="subhead subhead--btn"
+          :aria-expanded="openSections.objetos"
+          @click="toggleSection('objetos')"
+        >
+          <Icon name="package" :size="14" /> Objetos de valor
+          <span class="acc__state">
+            <Icon :name="openSections.objetos ? 'chevron-up' : 'chevron-down'" :size="16" />
+          </span>
+        </button>
+        <div v-show="openSections.objetos" class="acc__body">
         <label class="field field--check">
           <input v-model="hasValuables" type="checkbox" />
           <span>El cliente porta objetos de valor en el vehículo</span>
@@ -1694,10 +1802,23 @@ function assigneeName(orderId: string): string {
           </UiButton>
           <p class="hint">Solo se aceptan foto o video. Puedes grabar un video con todo.</p>
         </div>
+        </div>
       </div>
 
-      <div class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
-        <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehículo</h3>
+      <div class="block acc" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
+        <button
+          type="button"
+          class="subhead subhead--btn"
+          :aria-expanded="openSections.evidencia"
+          @click="toggleSection('evidencia')"
+        >
+          <Icon name="camera" :size="14" /> Evidencia visual del vehículo
+          <span class="acc__state">
+            <Icon v-if="evidenciaDone" name="check" :size="16" class="acc__check" />
+            <Icon :name="openSections.evidencia ? 'chevron-up' : 'chevron-down'" :size="16" />
+          </span>
+        </button>
+        <div v-show="openSections.evidencia" class="acc__body">
         <p class="capture-callout">
           <Icon name="camera" :size="18" />
           El video del vehículo es <strong>OBLIGATORIO</strong>. La foto es opcional.
@@ -1755,10 +1876,22 @@ function assigneeName(orderId: string): string {
             </div>
           </div>
         </div>
+        </div>
       </div>
 
-      <div class="block">
-        <h3 class="subhead"><Icon name="file" :size="14" /> Estado del ingreso</h3>
+      <div class="block acc">
+        <button
+          type="button"
+          class="subhead subhead--btn"
+          :aria-expanded="openSections.estado"
+          @click="toggleSection('estado')"
+        >
+          <Icon name="file" :size="14" /> Estado del ingreso
+          <span class="acc__state">
+            <Icon :name="openSections.estado ? 'chevron-up' : 'chevron-down'" :size="16" />
+          </span>
+        </button>
+        <div v-show="openSections.estado" class="acc__body">
         <div class="form-grid">
           <label class="field field--span">
             <span class="field__label">Comentarios / observaciones</span>
@@ -1774,10 +1907,23 @@ function assigneeName(orderId: string): string {
           <input v-model="form.hasDamage" type="checkbox" />
           <span>Presenta daños visibles</span>
         </label>
+        </div>
       </div>
 
-      <div class="block">
-        <h3 class="subhead"><Icon name="signature" :size="14" /> Firma del cliente</h3>
+      <div class="block acc">
+        <button
+          type="button"
+          class="subhead subhead--btn"
+          :aria-expanded="openSections.firma"
+          @click="toggleSection('firma')"
+        >
+          <Icon name="signature" :size="14" /> Firma del cliente
+          <span class="acc__state">
+            <Icon v-if="firmaDone" name="check" :size="16" class="acc__check" />
+            <Icon :name="openSections.firma ? 'chevron-up' : 'chevron-down'" :size="16" />
+          </span>
+        </button>
+        <div v-show="openSections.firma" class="acc__body">
         <p class="hint">
           {{ `${form.name} ${form.lastName}`.trim() || 'Cliente' }} · {{ form.plate.toUpperCase() || 'sin placa' }}
           · {{ selectedService?.name ?? 'sin servicio' }}
@@ -1785,7 +1931,9 @@ function assigneeName(orderId: string): string {
         <SignaturePad
           ref="signaturePad"
           :class="{ 'field--invalid': invalidKeys.includes('signature') }"
+          @signed="firmaDone = $event"
         />
+        </div>
       </div>
 
       <div class="wizard__bar">
@@ -2216,6 +2364,48 @@ function assigneeName(orderId: string): string {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-2);
+}
+
+/* Al plegarse, el bloque se aprieta: 6 cabeceras ocupan poco y el botón
+   "Recibir" queda a la vista sin recorrer el formulario entero. */
+.block.acc {
+  padding: 0.5rem 1rem;
+  gap: 0.6rem;
+}
+
+/* Acordeón de recepción: cabecera pulsable que pliega cada sección. */
+.subhead--btn {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.acc__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.acc__check {
+  color: var(--good);
+}
+
+.acc__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
 }
 
 .field--span {

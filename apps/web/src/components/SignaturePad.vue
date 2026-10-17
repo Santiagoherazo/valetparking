@@ -4,13 +4,16 @@
  * `clear()` para leer la firma como PNG (data URL) o limpiarla.
  */
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+
+const emit = defineEmits<{ signed: [boolean] }>();
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const hasSignature = ref(false);
 let drawing = false;
 
 const signed = computed(() => hasSignature.value);
+watch(signed, (value) => emit('signed', value));
 
 function setupCanvas(): void {
   const el = canvas.value;
