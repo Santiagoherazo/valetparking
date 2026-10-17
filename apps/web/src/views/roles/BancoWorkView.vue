@@ -71,7 +71,7 @@ import {
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { canRevert, revertTier } from '@/lib/revert';
-import type { OrderStatus } from '@valetparking/shared';
+import type { OrderStatus, ParkingOperationStatus } from '@valetparking/shared';
 
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
@@ -1232,19 +1232,31 @@ interface ExitRow {
   opId: string;
   orderId: string;
   vehicleId: string;
-  orderNumber: string;
   plate: string;
+  orderNumber: string;
   since: string | null;
+  /** Ya se aviso al patio: el boton queda desactivado y se marca "solicitado". */
+  requested: boolean;
+  requestedAt: string | null;
 }
 
-function toExitRow(op: { id: string; orderId: string; vehicleId: string; parkedAt: string | null }): ExitRow {
+function toExitRow(op: {
+  id: string;
+  orderId: string;
+  vehicleId: string;
+  parkedAt: string | null;
+  status: ParkingOperationStatus;
+  exitRequestedAt?: string | null;
+}): ExitRow {
   return {
     opId: op.id,
     orderId: op.orderId,
     vehicleId: op.vehicleId,
-    orderNumber: orderOfId(op.orderId)?.orderNumber ?? '—',
     plate: vehiclePlateOf(op.vehicleId),
+    orderNumber: orderOfId(op.orderId)?.orderNumber ?? '—',
     since: op.parkedAt,
+    requested: op.status === 'EXIT_REQUESTED',
+    requestedAt: op.exitRequestedAt ?? null,
   };
 }
 
@@ -1260,6 +1272,16 @@ const parkedOps = computed<ExitRow[]>(() =>
 const waitingExit = computed(() =>
   dataset.value.parkingOperations.filter((op) => op.status === 'EXIT_REQUESTED' && opInScope(op)),
 );
+
+/** Los retiros ya solicitados tambien se listan, con el boton apagado. */
+const requestedRows = computed<ExitRow[]>(() =>
+  waitingExit.value
+    .map(toExitRow)
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
+);
+
+/** Estacionados + solicitados: una sola lista para no perder de vista ninguno. */
+const retiroRows = computed<ExitRow[]>(() => [...parkedOps.value, ...requestedRows.value]);
 
 /**
  * Reglas del destino al solicitar el retiro. Solo se exige si la sede tiene de
@@ -1346,11 +1368,14 @@ async function manualRequestExit(): Promise<void> {
   if (!validate([required('manualPlate', 'Placa del vehiculo', manualPlate.value)])) return;
 
   const needle = manualPlate.value.trim().toUpperCase().replace(/\s+/g, '');
-  const row = parkedOps.value.find(
-    (r) => r.plate.toUpperCase().replace(/\s+/g, '') === needle,
-  );
+  const matches = (r: ExitRow) => r.plate.toUpperCase().replace(/\s+/g, '') === needle;
+  const row = parkedOps.value.find(matches);
   if (!row) {
-    reject(`No hay un vehículo estacionado con la placa ${needle}.`, 'manualPlate');
+    if (requestedRows.value.some(matches)) {
+      reject(`El retiro de la placa ${needle} ya fue solicitado.`, 'manualPlate');
+    } else {
+      reject(`No hay un vehículo estacionado con la placa ${needle}.`, 'manualPlate');
+    }
     return;
   }
   clear();
@@ -2423,34 +2448,40 @@ function assigneeName(orderId: string): string {
         </label>
       </form>
 
-      <ul v-if="parkedOps.length" class="task-list">
-        <li v-for="row in parkedOps" :key="row.opId" class="task">
+      <ul v-if="retiroRows.length" class="task-list">
+        <li
+          v-for="row in retiroRows"
+          :key="row.opId"
+          class="task"
+          :class="{ 'task--requested': row.requested }"
+        >
           <div class="task__top">
             <div class="task__car"><CarTop /></div>
             <div class="task__ident">
               <PlateTag :plate="row.plate" size="lg" />
               <p class="task__sub">Orden {{ row.orderNumber }}</p>
             </div>
-            <StatusBadge status="PARKED" />
+            <StatusBadge :status="row.requested ? 'EXIT_REQUESTED' : 'PARKED'" />
           </div>
           <dl class="facts">
             <div class="facts__item">
-              <dt class="facts__label">Parqueado</dt>
-              <dd class="facts__value">{{ dateTime(row.since) }}</dd>
+              <dt class="facts__label">{{ row.requested ? 'Solicitado' : 'Parqueado' }}</dt>
+              <dd class="facts__value">{{ dateTime(row.requested ? row.requestedAt : row.since) }}</dd>
             </div>
           </dl>
           <UiButton
             class="task__cta"
-            variant="primary"
+            :variant="row.requested ? 'secondary' : 'primary'"
             size="lg"
-            icon="send"
+            :icon="row.requested ? 'check' : 'send'"
             full-width
-            :disabled="busy || !store.live"
+            :disabled="row.requested || busy || !store.live"
             @click="openRequestExit(row)"
           >
-            Solicitar retiro
+            {{ row.requested ? 'Vehículo solicitado' : 'Solicitar retiro' }}
           </UiButton>
           <a
+            v-if="!row.requested"
             class="wa"
             :href="waLink(row)"
             target="_blank"
@@ -2463,7 +2494,7 @@ function assigneeName(orderId: string): string {
       </ul>
 
       <EmptyState
-        v-if="parkedOps.length === 0"
+        v-if="retiroRows.length === 0"
         compact
         icon="parking"
         title="No hay vehículos estacionados."
@@ -3933,6 +3964,13 @@ function assigneeName(orderId: string): string {
 
 :global(:root[data-theme='dark']) .task {
   border-color: var(--border);
+}
+
+/* Retiro ya avisado al patio: fila apagada para distinguirla de las pendientes. */
+.task--requested {
+  background: var(--surface-2);
+  border-color: var(--border);
+  box-shadow: none;
 }
 
 .task__top {
