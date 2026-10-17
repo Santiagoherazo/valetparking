@@ -268,6 +268,23 @@ function sectionVisible(key: SectionKey): boolean {
   return !isSteps.value || STEP_OF_SECTION[key] === step.value;
 }
 
+/** Orden de las secciones tal como aparecen en el formulario. */
+const SECTION_ORDER: SectionKey[] = ['cliente', 'vehiculo', 'objetos', 'evidencia', 'estado', 'firma'];
+
+/** Primera sección de cada paso: la que ya nombra el título del encabezado. */
+const primarySection = computed<SectionKey>(
+  () => SECTION_ORDER.find((key) => STEP_OF_SECTION[key] === step.value) ?? 'cliente',
+);
+
+/**
+ * Si se ve la subcabecera del bloque. En modo pasos el paso ya tiene su título
+ * en el encabezado, así que la primera sección no repite el rótulo; las
+ * secciones extra del mismo paso (objetos, estado) conservan la suya.
+ */
+function showSubhead(key: SectionKey): boolean {
+  return !isSteps.value || key !== primarySection.value;
+}
+
 /** En modo pasos el formulario siempre está desplegado (no hay plegado). */
 const bodyVisible = computed(() => isSteps.value || formOpen.value);
 
@@ -1793,9 +1810,10 @@ function assigneeName(orderId: string): string {
             <span class="progress__label">{{ st.title }}</span>
           </li>
         </ol>
-        <span class="wizard__count">{{ `Paso ${step} de ${lastStep}` }}</span>
-        <span class="wizard__title">{{ currentStep.title }}</span>
-        <span class="wizard__hint">{{ currentStep.hint }}</span>
+        <div class="wizard__intro">
+          <h2 class="wizard__title">{{ currentStep.title }}</h2>
+          <p class="wizard__hint">{{ currentStep.hint }}</p>
+        </div>
       </div>
 
       <button
@@ -1813,10 +1831,16 @@ function assigneeName(orderId: string): string {
         <Icon :name="formOpen ? 'chevron-up' : 'chevron-down'" :size="20" />
       </button>
 
-      <div v-if="bodyVisible" id="recibir-form" class="wizard__body">
+      <div
+        v-if="bodyVisible"
+        id="recibir-form"
+        class="wizard__body"
+        :class="{ 'wizard__body--steps': isSteps }"
+      >
 
       <div v-if="sectionVisible('cliente')" class="block acc">
         <button
+          v-if="showSubhead('cliente')"
           type="button"
           class="subhead subhead--btn"
           :class="{ 'subhead--static': !isAccordion }"
@@ -1936,6 +1960,7 @@ function assigneeName(orderId: string): string {
 
       <div v-if="sectionVisible('vehiculo')" class="block acc">
         <button
+          v-if="showSubhead('vehiculo')"
           type="button"
           class="subhead subhead--btn"
           :class="{ 'subhead--static': !isAccordion }"
@@ -2002,6 +2027,7 @@ function assigneeName(orderId: string): string {
 
       <div v-if="sectionVisible('objetos')" class="block acc">
         <button
+          v-if="showSubhead('objetos')"
           type="button"
           class="subhead subhead--btn"
           :class="{ 'subhead--static': !isAccordion }"
@@ -2073,6 +2099,7 @@ function assigneeName(orderId: string): string {
         :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }"
       >
         <button
+          v-if="showSubhead('evidencia')"
           type="button"
           class="subhead subhead--btn"
           :class="{ 'subhead--static': !isAccordion }"
@@ -2149,6 +2176,7 @@ function assigneeName(orderId: string): string {
 
       <div v-if="sectionVisible('estado')" class="block acc">
         <button
+          v-if="showSubhead('estado')"
           type="button"
           class="subhead subhead--btn"
           :class="{ 'subhead--static': !isAccordion }"
@@ -2195,6 +2223,7 @@ function assigneeName(orderId: string): string {
 
       <div v-if="sectionVisible('firma')" class="block acc">
         <button
+          v-if="showSubhead('firma')"
           type="button"
           class="subhead subhead--btn"
           :class="{ 'subhead--static': !isAccordion }"
@@ -2246,10 +2275,6 @@ function assigneeName(orderId: string): string {
           Atrás
         </UiButton>
         <div class="wizard__submit">
-          <span class="wizard__total">
-            <span class="wizard__total-label">Total</span>
-            {{ money(selectedService?.price ?? 0) }}
-          </span>
           <UiButton
             v-if="isSteps && step < lastStep"
             class="wizard__next"
@@ -3610,12 +3635,11 @@ function assigneeName(orderId: string): string {
   color: var(--text);
 }
 
-.wizard__count {
-  font-size: 0.68rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
+.wizard__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-top: 0.45rem;
 }
 
 .wizard__body {
@@ -3625,14 +3649,21 @@ function assigneeName(orderId: string): string {
   min-width: 0;
 }
 
+/* En pasos hay pocos bloques: el contenido respira como el formulario original. */
+.wizard__body--steps .block.acc {
+  padding: 1rem;
+}
+
 .wizard__title {
-  font-size: 1.6rem;
+  margin: 0;
+  font-size: 1.35rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
 .wizard__hint {
+  margin: 0;
   font-size: 0.82rem;
   color: var(--muted);
 }
@@ -3648,27 +3679,7 @@ function assigneeName(orderId: string): string {
 .wizard__submit {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.8rem;
-}
-
-.wizard__total {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-  font-family: var(--mono);
-  font-size: 1rem;
-  font-weight: 800;
-  color: var(--text);
-}
-
-.wizard__total-label {
-  font-family: inherit;
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
 }
 
 .wizard__offline {
