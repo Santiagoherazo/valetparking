@@ -2409,10 +2409,67 @@ export interface SendWhatsAppResult {
  */
 export async function sendWhatsAppMessage(input: SendWhatsAppInput): Promise<SendWhatsAppResult> {
   const { data, error } = await requireSupabase().functions.invoke('whatsapp-send', { body: input });
-  if (error) throw new Error(describeError(error));
+  if (error) {
+    // La Edge Function devuelve { error } con el motivo real (p.ej. falta de
+    // configuracion); supabase-js solo expone un mensaje generico.
+    let serverMessage: string | null = null;
+    const context = (error as { context?: Response }).context;
+    if (context && typeof context.clone === 'function') {
+      try {
+        const body = (await context.clone().json()) as { error?: string };
+        serverMessage = body?.error ?? null;
+      } catch {
+        serverMessage = null;
+      }
+    }
+    throw new Error(serverMessage ?? describeError(error));
+  }
   const result = data as (SendWhatsAppResult & { error?: string }) | null;
   if (result?.error) throw new Error(result.error);
   return result ?? { ok: true };
+}
+
+export interface WhatsappMessage {
+  id: string;
+  /** `IN` = entrante (del cliente), `OUT` = enviado por la operacion. */
+  direction: string;
+  status: string | null;
+  orderId: string | null;
+  fromPhone: string | null;
+  toPhone: string | null;
+  body: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+/**
+ * Bitacora de WhatsApp de la sede (entrantes y salientes), mas recientes
+ * primero. Sirve para mostrar el estado del aviso al cliente, permitir
+ * reenviarlo y detectar solicitudes entrantes ("pidio por WhatsApp").
+ */
+export async function listWhatsappMessages(
+  branchId?: string | null,
+  limit = 200,
+): Promise<WhatsappMessage[]> {
+  let query = requireSupabase()
+    .from('whatsapp_messages')
+    .select('id, direction, status, order_id, from_phone, to_phone, body, error, created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) throw new Error(describeError(error));
+  return (data ?? []).map((m) => ({
+    id: m.id as string,
+    direction: (m.direction as string) ?? 'OUT',
+    status: (m.status as string | null) ?? null,
+    orderId: (m.order_id as string | null) ?? null,
+    fromPhone: (m.from_phone as string | null) ?? null,
+    toPhone: (m.to_phone as string | null) ?? null,
+    body: (m.body as string | null) ?? null,
+    error: (m.error as string | null) ?? null,
+    createdAt: (m.created_at as string) ?? '',
+  }));
 }
 
 /* ------------------------------- Modulos ---------------------------------- */

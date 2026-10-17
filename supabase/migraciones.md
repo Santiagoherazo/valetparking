@@ -214,3 +214,19 @@ quien tenga `audit.view`. Agrega los permisos `modules.manage` y `audit.view`
 (filtrable). Recrea `dataset_load()` con el bloque `modules` (con sus roles),
 `dataset_change_marker()` con `modules`/`module_roles` y publica ambas tablas en
 Realtime.
+
+`20260101006600` cierra brechas de permisos de los roles de campo detectadas al
+probar el BANCO. Las politicas de `stations` exigen `stations.view`, pero el
+renombrado desde `work_points.view` no habia llegado a la base remota y los
+roles de campo conservaban el permiso viejo: la lista de estaciones (restaurante
+de recogida y destino del retiro) salia vacia. Ademas el BANCO necesita
+`parking.operate` (mueve `parking_operations` al solicitar el retiro) y
+`payments.view` / `payments.manage` (registra el cobro de la entrega); sin
+`parking.operate`, la actualizacion la filtraba RLS **en silencio** (0 filas,
+sin error) y "Solicitar retiro" no hacia nada. La migracion otorga
+`stations.view` a BANCO/VALET/KEY y `parking.operate`, `payments.view`,
+`payments.manage` al BANCO (idempotente).
+
+Ademas, `whatsapp-webhook` ahora guarda el mensaje entrante con `order_id` y
+`branch_id` del vehiculo activo del cliente (antes quedaban nulos), para que el
+BANCO vea el entrante por RLS y se marque "pidio por WhatsApp" en el retiro.

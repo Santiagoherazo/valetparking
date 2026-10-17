@@ -158,6 +158,14 @@ async function handleIncoming(message: IncomingMessage) {
   const { data: customers } = await admin.rpc('find_customer_by_phone', { p_phone: from });
   const customer = Array.isArray(customers) ? customers[0] : customers;
 
+  const { data: rows } = customer
+    ? await admin.rpc('active_parking_for_customer', { p_customer_id: customer.id })
+    : { data: null };
+  const active = Array.isArray(rows) ? rows[0] : rows;
+
+  // Se guarda con la orden y la sede del vehiculo activo (cuando existe) para
+  // que el BANCO pueda ver el entrante y marcar "pidio por WhatsApp": por RLS
+  // solo ve los mensajes de su sede.
   await admin.from('whatsapp_messages').insert({
     wa_message_id: message.id,
     direction: 'IN',
@@ -165,14 +173,11 @@ async function handleIncoming(message: IncomingMessage) {
     message_type: message.type === 'text' ? 'text' : 'unknown',
     from_phone: from,
     customer_id: customer?.id ?? null,
+    order_id: (active?.order_id as string | undefined) ?? null,
+    branch_id: (active?.branch_id as string | undefined) ?? null,
     body: bodyText || null,
     payload: message as unknown as Record<string, unknown>,
   });
-
-  const { data: rows } = customer
-    ? await admin.rpc('active_parking_for_customer', { p_customer_id: customer.id })
-    : { data: null };
-  const active = Array.isArray(rows) ? rows[0] : rows;
 
   const named = customer?.name ? `, ${customer.name}` : '';
 

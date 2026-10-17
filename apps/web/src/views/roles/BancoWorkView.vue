@@ -55,6 +55,7 @@ import {
   listStations,
   saveSignature,
   sendWhatsAppMessage,
+  listWhatsappMessages,
   setOrderDeliveryAssignment,
   setOrderDeliveryLocation,
   setOrderDestination,
@@ -70,6 +71,7 @@ import {
   type ServiceOption,
   type StaffOption,
   type StationOption,
+  type WhatsappMessage,
 } from '@/core/operations';
 import { dateTime, money } from '@/lib/format';
 import { canRevert, revertTier } from '@/lib/revert';
@@ -78,7 +80,6 @@ import type { OrderStatus, ParkingOperationStatus } from '@valetparking/shared';
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
-import { whatsappLink } from '@/lib/phone';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -564,6 +565,7 @@ onMounted(async () => {
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
   }
+  void loadWaMessages();
 });
 
 onBeforeUnmount(() => {
@@ -745,6 +747,7 @@ async function checkPlate(): Promise<void> {
 interface Receipt {
   orderNumber: string;
   orderId: string;
+  customerId: string;
   client: string;
   phone: string;
   plate: string;
@@ -754,6 +757,8 @@ interface Receipt {
   receiver: string;
   receivedAt: string;
   signed: boolean;
+  /** Estado del aviso de recepcion por WhatsApp (se actualiza al enviarlo). */
+  wa?: WaSendState;
 }
 const receipt = ref<Receipt | null>(null);
 
@@ -780,6 +785,33 @@ function receiverName(receiver: string | null): string {
   if (!receiver || receiver === auth.profile?.id) return auth.displayName || 'Yo';
   const person = dataset.value.users.find((u) => u.id === receiver);
   return person ? `${person.name} ${person.lastName}`.trim() : 'Otra persona';
+}
+
+function waReceptionText(r: Receipt): string {
+  return (
+    `Hola ${r.client}, recibimos tu vehículo ${r.plate} (orden ${r.orderNumber}) en ${r.station}. ` +
+    'Responde "retiro" por aquí cuando quieras que lo traigamos a la recepción.'
+  );
+}
+
+/** Avisa al cliente que su vehiculo quedo registrado (reintentable). */
+async function sendReceptionWhatsApp(r: Receipt): Promise<void> {
+  r.wa = { state: 'sending', at: new Date().toISOString() };
+  try {
+    await sendWhatsAppMessage({
+      customerId: r.customerId,
+      orderId: r.orderId,
+      branchId: branchId.value ?? undefined,
+      text: waReceptionText(r),
+    });
+    r.wa = { state: 'ok', at: new Date().toISOString() };
+  } catch (cause) {
+    r.wa = {
+      state: 'error',
+      at: new Date().toISOString(),
+      error: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
 }
 
 async function receive(): Promise<void> {
@@ -956,6 +988,7 @@ async function receive(): Promise<void> {
     showReceipt({
       orderNumber: created.orderNumber,
       orderId: created.id,
+      customerId: customer.id,
       client: `${form.name} ${form.lastName}`.trim(),
       phone: phone,
       plate: form.plate.toUpperCase(),
@@ -968,15 +1001,8 @@ async function receive(): Promise<void> {
     });
 
     // Aviso al cliente por WhatsApp (best-effort: no debe romper la recepcion).
-    void sendWhatsAppMessage({
-      customerId: customer.id,
-      orderId: created.id,
-      branchId: branchId.value ?? undefined,
-      text:
-        `Hola ${form.name}, recibimos tu vehículo ${form.plate.toUpperCase()} ` +
-        `(orden ${created.orderNumber}) en ${station}. ` +
-        'Responde "retiro" por aquí cuando quieras que lo traigamos a la recepción.',
-    }).catch(() => undefined);
+    // El recibo muestra si se envio o no, con opcion de reintentar.
+    if (receipt.value) void sendReceptionWhatsApp(receipt.value);
 
     return created;
   }, 'Vehículo recibido', {
@@ -1304,14 +1330,14 @@ const requestedRows = computed<ExitRow[]>(() =>
 /** Estacionados + solicitados: una sola lista para no perder de vista ninguno. */
 const retiroRows = computed<ExitRow[]>(() => [...parkedOps.value, ...requestedRows.value]);
 
-/** Retiros (estacionados + solicitados), de 3 en 3. */
+/** Retiros (estacionados + solicitados): la fase mas densa, de 5 en 5. */
 const {
   page: retirosPage,
   pageCount: retirosPageCount,
   paged: retirosRows,
   next: retirosNext,
   prev: retirosPrev,
-} = usePager(retiroRows, 3);
+} = usePager(retiroRows, 5);
 
 /**
  * Reglas del destino al solicitar el retiro. Solo se exige si la sede tiene de
@@ -1357,16 +1383,9 @@ async function requestExit(row: ExitRow): Promise<boolean> {
   // No dejar el destino pegado al siguiente retiro.
   if (ok) {
     Object.assign(retiro, defaultRetiro());
-    const order = orderOfId(row.orderId);
-    if (order) {
-      // El cliente pidio su carro: se le confirma por WhatsApp (best-effort).
-      void sendWhatsAppMessage({
-        customerId: order.userId,
-        orderId: row.orderId,
-        branchId: order.branchId,
-        text: `Estamos trayendo tu vehículo ${row.plate} a la recepción (orden ${row.orderNumber}).`,
-      }).catch(() => undefined);
-    }
+    // El cliente pidio su carro: se le confirma por WhatsApp (best-effort);
+    // el estado del envio queda visible en la tarjeta por si hay que reenviar.
+    void sendRetiroWhatsApp(row);
   }
 
   return ok === true;
@@ -1420,13 +1439,103 @@ function customerPhoneOf(orderId: string): string | null {
   return customer?.phone ?? null;
 }
 
-/** Enlace de WhatsApp para avisar del retiro (abre el chat si hay telefono). */
-function waLink(row: ExitRow): string {
-  return whatsappLink(customerPhoneOf(row.orderId), waMessage(row));
+function waMessage(row: ExitRow): string {
+  return `Estamos trayendo tu vehículo ${row.plate} a la recepción (orden ${row.orderNumber}).`;
 }
 
-function waMessage(row: ExitRow): string {
-  return `Solicitud de retiro: vehiculo ${row.plate} (orden ${row.orderNumber}). Favor traerlo a la recepcion.`;
+/* ------------------------------- WhatsApp --------------------------------- */
+
+/**
+ * Bitacora de WhatsApp de la sede: sirve para mostrar el estado del ultimo
+ * aviso al cliente, permitir reenviarlo (o a otro numero) y detectar si el
+ * retiro entro por WhatsApp.
+ */
+const waMessages = ref<WhatsappMessage[]>([]);
+
+interface WaSendState {
+  state: 'sending' | 'ok' | 'error';
+  at: string;
+  error?: string;
+}
+
+/** Estado del ultimo envio hecho en esta sesion (por orden). */
+const waSendState = reactive<Record<string, WaSendState>>({});
+
+const waPhoneFor = ref<string | null>(null);
+const waPhone = ref('');
+
+async function loadWaMessages(): Promise<void> {
+  try {
+    waMessages.value = await listWhatsappMessages(branchId.value);
+  } catch {
+    // La bitacora es informativa: si falla no rompe la operacion.
+  }
+}
+
+/** Ultimo mensaje saliente de la orden (para mostrar el estado persistido). */
+function waOutOf(orderId: string): WhatsappMessage | undefined {
+  return waMessages.value.find((m) => m.orderId === orderId && m.direction === 'OUT');
+}
+
+/** El cliente pidio el retiro por WhatsApp (mensaje entrante de la orden). */
+function waRequestedByClient(orderId: string): boolean {
+  return waMessages.value.some((m) => m.orderId === orderId && m.direction === 'IN');
+}
+
+/** Estado combinado (sesion > bitacora) del aviso al cliente. */
+function waStateOf(row: ExitRow): WaSendState | null {
+  const local = waSendState[row.orderId];
+  if (local) return local;
+  const last = waOutOf(row.orderId);
+  if (!last) return null;
+  return {
+    state: last.status === 'failed' ? 'error' : 'ok',
+    at: last.createdAt,
+    error: last.error ?? undefined,
+  };
+}
+
+function waLabel(row: ExitRow): string {
+  const s = waStateOf(row);
+  if (!s) return '';
+  if (s.state === 'sending') return 'Enviando…';
+  const when = s.at ? dateTime(s.at) : '';
+  return s.state === 'ok' ? `Aviso enviado · ${when}` : `No se pudo enviar · ${when}`;
+}
+
+function toggleWaPhone(row: ExitRow): void {
+  if (waPhoneFor.value === row.opId) {
+    waPhoneFor.value = null;
+    return;
+  }
+  waPhoneFor.value = row.opId;
+  waPhone.value = customerPhoneOf(row.orderId) ?? '';
+}
+
+/** Envia (o reenvia) el aviso de retiro al cliente; `to` permite otro numero. */
+async function sendRetiroWhatsApp(row: ExitRow, to?: string): Promise<void> {
+  const order = orderOfId(row.orderId);
+  const custom = (to ?? '').trim();
+  waSendState[row.orderId] = { state: 'sending', at: new Date().toISOString() };
+  try {
+    await sendWhatsAppMessage({
+      to: custom || undefined,
+      customerId: custom ? undefined : order?.userId,
+      orderId: row.orderId,
+      branchId: order?.branchId,
+      text: waMessage(row),
+    });
+    waSendState[row.orderId] = { state: 'ok', at: new Date().toISOString() };
+    waPhoneFor.value = null;
+    waPhone.value = '';
+  } catch (cause) {
+    waSendState[row.orderId] = {
+      state: 'error',
+      at: new Date().toISOString(),
+      error: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
+  void loadWaMessages();
 }
 
 const { delivering, valetOptions, openDelivery, confirmDelivery, buildTarget, paidFor } =
@@ -1933,6 +2042,18 @@ function assigneeName(orderId: string): string {
             />
           </dd>
         </div>
+        <div v-if="receipt.wa">
+          <dt>Aviso WhatsApp</dt>
+          <dd :class="`receipt__wa receipt__wa--${receipt.wa.state}`">
+            {{
+              receipt.wa.state === 'sending'
+                ? 'Enviando…'
+                : receipt.wa.state === 'ok'
+                  ? 'Enviado'
+                  : `No se pudo enviar`
+            }}
+          </dd>
+        </div>
       </dl>
       <p class="receipt__note">
         Conserve este recibo. El vehículo sera trasladado al parqueadero y entregado contra
@@ -1942,6 +2063,15 @@ function assigneeName(orderId: string): string {
       <template #footer>
         <div class="receipt__actions">
           <UiButton variant="primary" size="lg" icon="file" @click="printReceipt">Imprimir</UiButton>
+          <UiButton
+            v-if="receipt.wa?.state === 'error'"
+            variant="secondary"
+            size="lg"
+            icon="send"
+            @click="sendReceptionWhatsApp(receipt)"
+          >
+            Reintentar aviso
+          </UiButton>
           <UiButton variant="secondary" size="lg" icon="x" @click="closeReceipt">Cerrar</UiButton>
         </div>
       </template>
@@ -2601,16 +2731,55 @@ function assigneeName(orderId: string): string {
           >
             {{ row.requested ? 'Vehículo solicitado' : 'Solicitar retiro' }}
           </UiButton>
-          <a
-            v-if="!row.requested"
-            class="wa"
-            :href="waLink(row)"
-            target="_blank"
-            rel="noopener"
-            :aria-label="`Avisar por WhatsApp el retiro de ${row.plate}`"
-          >
-            <Icon name="phone" :size="14" /> Avisar por WhatsApp
-          </a>
+          <div class="wa-block">
+            <div class="wa-block__head">
+              <Icon name="phone" :size="14" />
+              <span class="wa-block__title">Aviso al cliente</span>
+              <span v-if="waRequestedByClient(row.orderId)" class="wa-block__pill">
+                Pidió por WhatsApp
+              </span>
+            </div>
+            <p
+              v-if="waLabel(row)"
+              class="wa-block__state"
+              :class="`wa-block__state--${waStateOf(row)?.state}`"
+            >
+              {{ waLabel(row) }}
+            </p>
+            <p v-if="waStateOf(row)?.error" class="wa-block__err">{{ waStateOf(row)?.error }}</p>
+            <div class="wa-block__actions">
+              <UiButton
+                size="sm"
+                variant="outline"
+                icon="send"
+                :disabled="busy || !store.live || waStateOf(row)?.state === 'sending'"
+                @click="sendRetiroWhatsApp(row)"
+              >
+                {{ waStateOf(row) ? 'Reenviar aviso' : 'Avisar por WhatsApp' }}
+              </UiButton>
+              <button type="button" class="wa-block__link" @click="toggleWaPhone(row)">
+                {{ waPhoneFor === row.opId ? 'Cancelar' : 'Otro número' }}
+              </button>
+            </div>
+            <div v-if="waPhoneFor === row.opId" class="wa-block__phone">
+              <input
+                v-model="waPhone"
+                class="input"
+                type="tel"
+                inputmode="tel"
+                placeholder="+57 300 000 0000"
+              />
+              <UiButton
+                size="sm"
+                variant="primary"
+                icon="send"
+                :disabled="busy || !store.live || !waPhone.trim()"
+                @click="sendRetiroWhatsApp(row, waPhone)"
+              >
+                Enviar
+              </UiButton>
+            </div>
+          </div>
         </li>
       </ul>
 
@@ -3400,24 +3569,87 @@ function assigneeName(orderId: string): string {
   flex-wrap: wrap;
 }
 
-.wa {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-height: var(--tap);
-  padding: 0 1rem;
-  border-radius: var(--radius-pill);
+/* Aviso al cliente por WhatsApp: estado del envio, reenvio y otro numero. */
+.wa-block {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   background: var(--surface-2);
-  color: var(--text-2);
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-decoration: none;
 }
 
-.wa:hover {
-  background: var(--surface-3);
-  color: var(--text);
-  text-decoration: none;
+.wa-block__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.wa-block__pill {
+  margin-left: auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wa-block__state {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.wa-block__state--ok {
+  color: var(--good);
+}
+
+.wa-block__state--error {
+  color: var(--bad);
+}
+
+.wa-block__err {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--bad);
+}
+
+.wa-block__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.wa-block__link {
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.wa-block__phone {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wa-block__phone .input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Regla de la entrega (solo efectivo o transferencia), legible sin abrir el modal. */
@@ -3620,6 +3852,18 @@ function assigneeName(orderId: string): string {
 .receipt__note {
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.receipt__wa {
+  font-weight: 700;
+}
+
+.receipt__wa--ok {
+  color: var(--good);
+}
+
+.receipt__wa--error {
+  color: var(--bad);
 }
 
 .receipt__auto {
@@ -4299,10 +4543,6 @@ function assigneeName(orderId: string): string {
 
 .task__cta {
   min-height: var(--control-h);
-}
-
-.task .wa {
-  justify-content: center;
 }
 
 .revert-chips {
