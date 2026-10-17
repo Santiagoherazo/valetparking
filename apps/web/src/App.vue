@@ -279,9 +279,8 @@ const initials = computed(() => {
 
 function onDocumentClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null;
-  if (menuOpen.value && !target?.closest('.user')) menuOpen.value = false;
   if (roleMenuOpen.value && !target?.closest('.roleswitch')) roleMenuOpen.value = false;
-  if (mobileNavOpen.value && !target?.closest('.shell') && !target?.closest('.nav-toggle')) {
+  if (mobileNavOpen.value && !target?.closest('.shell') && !target?.closest('.nav-toggle') && !target?.closest('.user__button')) {
     mobileNavOpen.value = false;
   }
 }
@@ -338,7 +337,6 @@ const loggingOut = ref(false);
 function logout(): Promise<unknown> {
   if (loggingOut.value) return Promise.resolve();
   loggingOut.value = true;
-  menuOpen.value = false;
   mobileNavOpen.value = false;
 
   void releasePushToken()
@@ -410,13 +408,122 @@ function logout(): Promise<unknown> {
           <p class="seed__note">Modo demo · datos simulados</p>
         </div>
 
-        <div v-if="!auth.requiresAuth && !collapsed" class="who">
-          <p class="who__name">{{ auth.displayName || 'Sesión' }}</p>
-          <p class="who__role">{{ roleLabel }}</p>
-    </div>
+        <div class="sidemenu__user" :class="{ 'sidemenu__user--collapsed': collapsed }">
+          <div class="sidemenu__userhead">
+            <span class="sidemenu__avatar">{{ initials }}</span>
+            <div v-if="!collapsed" class="sidemenu__userblock">
+              <div class="sidemenu__userdata">
+                <p class="sidemenu__username">{{ auth.displayName || 'Sesión' }}</p>
+                <p class="sidemenu__roleline">
+                  <Icon :name="roleIcon" :size="12" />
+                  <span>{{ roleLabel }}</span>
+                </p>
+              </div>
+              <template v-if="auth.roles.length > 1">
+                <div class="roleswitch sidemenu__roleswitch">
+                  <button
+                    type="button"
+                    class="tool tool--role"
+                    :aria-label="`Cambiar de rol (actual: ${roleLabel})`"
+                    :aria-expanded="roleMenuOpen"
+                    @click.stop="roleMenuOpen = !roleMenuOpen"
+                  >
+                    <Icon :name="roleIcon" :size="16" />
+                    <Icon name="chevron-down" :size="11" />
+                  </button>
+                  <div v-if="roleMenuOpen" class="roleswitch__menu">
+                    <p class="roleswitch__label">Cambiar de rol</p>
+                    <button
+                      v-for="r in auth.roles"
+                      :key="r"
+                      type="button"
+                      class="roleswitch__opt"
+                      :class="{ 'roleswitch__opt--on': r === auth.role }"
+                      @click="pickRole(r)"
+                    >
+                      <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
+                      <span>{{ ROLE_LABEL[r] ?? r }}</span>
+                      <Icon v-if="r === auth.role" name="check" :size="14" class="roleswitch__check" />
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+            <template v-else-if="auth.roles.length > 1 && collapsed">
+              <div class="roleswitch sidemenu__roleswitch">
+                <button
+                  type="button"
+                  class="tool tool--role"
+                  :aria-label="`Cambiar de rol (actual: ${roleLabel})`"
+                  :aria-expanded="roleMenuOpen"
+                  @click.stop="roleMenuOpen = !roleMenuOpen"
+                >
+                  <Icon :name="roleIcon" :size="16" />
+                  <Icon name="chevron-down" :size="11" />
+                </button>
+                <div v-if="roleMenuOpen" class="roleswitch__menu roleswitch__menu--collapsed">
+                  <p class="roleswitch__label">Cambiar de rol</p>
+                  <button
+                    v-for="r in auth.roles"
+                    :key="r"
+                    type="button"
+                    class="roleswitch__opt"
+                    :class="{ 'roleswitch__opt--on': r === auth.role }"
+                    @click="pickRole(r)"
+                  >
+                    <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
+                    <span>{{ ROLE_LABEL[r] ?? r }}</span>
+                    <Icon v-if="r === auth.role" name="check" :size="14" class="roleswitch__check" />
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
 
-    <ToastHost />
-  </div>
+          <div v-if="!collapsed" class="sidemenu__prefs">
+            <p class="sidemenu__label">Preferencias del usuario</p>
+            <div class="themepick themepick--stack" role="radiogroup" aria-label="Tema">
+              <button
+                v-for="opt in THEME_OPTIONS"
+                :key="opt.id"
+                type="button"
+                role="radio"
+                class="themepick__opt"
+                :class="{ 'themepick__opt--on': themePref === opt.id }"
+                :aria-checked="themePref === opt.id"
+                @click="setThemePreference(opt.id)"
+              >
+                <Icon :name="opt.icon" :size="16" />
+                <span>{{ opt.label }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!collapsed && auth.requiresAuth" class="sidemenu__actions">
+            <UiButton
+              variant="ghost"
+              size="sm"
+              icon="bell"
+              full-width
+              @click="((diagOpen = true), (mobileNavOpen = false))"
+            >
+              Diagnóstico de notificaciones
+            </UiButton>
+            <UiButton
+              variant="outline"
+              size="sm"
+              icon="logout"
+              full-width
+              :loading="loggingOut"
+              @click="logout"
+            >
+              {{ loggingOut ? 'Cerrando...' : 'Cerrar sesión' }}
+            </UiButton>
+          </div>
+        </div>
+
+        <ToastHost />
+      </div>
     </aside>
 
     <div class="main">
@@ -439,82 +546,12 @@ function logout(): Promise<unknown> {
             <button
               type="button"
               class="user__button"
-              aria-label="Cuenta y preferencias"
-              :aria-expanded="menuOpen"
-              @click="menuOpen = !menuOpen"
+              aria-label="Abrir menú"
+              :aria-expanded="mobileNavOpen"
+              @click="mobileNavOpen = !mobileNavOpen"
             >
               <span class="user__avatar">{{ initials }}</span>
             </button>
-            <div v-if="menuOpen" class="user__menu">
-              <div class="user__menuhead">
-                <span class="user__avatar user__avatar--lg">{{ initials }}</span>
-                <span class="user__meta">
-                  <span class="user__name">{{ auth.displayName || 'Sesión' }}</span>
-                  <span class="user__role">
-                    <Icon :name="roleIcon" :size="12" /> {{ roleLabel }}
-                  </span>
-                </span>
-              </div>
-
-              <p class="user__label">Apariencia</p>
-              <div class="themepick" role="radiogroup" aria-label="Tema">
-                <button
-                  v-for="opt in THEME_OPTIONS"
-                  :key="opt.id"
-                  type="button"
-                  role="radio"
-                  class="themepick__opt"
-                  :class="{ 'themepick__opt--on': themePref === opt.id }"
-                  :aria-checked="themePref === opt.id"
-                  @click="setThemePreference(opt.id)"
-                >
-                  <Icon :name="opt.icon" :size="16" />
-                  <span>{{ opt.label }}</span>
-                </button>
-              </div>
-
-              <template v-if="auth.roles.length > 1">
-                <p class="user__label">Rol activo</p>
-                <div class="rolepick" role="radiogroup" aria-label="Rol activo">
-                  <button
-                    v-for="r in auth.roles"
-                    :key="r"
-                    type="button"
-                    role="radio"
-                    class="rolepick__opt"
-                    :class="{ 'rolepick__opt--on': r === auth.role }"
-                    :aria-checked="r === auth.role"
-                    @click="pickRole(r)"
-                  >
-                    <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
-                    <span>{{ ROLE_LABEL[r] ?? r }}</span>
-                    <Icon v-if="r === auth.role" name="check" :size="14" class="rolepick__check" />
-                  </button>
-                </div>
-              </template>
-
-              <UiButton
-                v-if="auth.requiresAuth"
-                variant="ghost"
-                size="md"
-                icon="bell"
-                full-width
-                @click="((diagOpen = true), (menuOpen = false))"
-              >
-                Diagnóstico de notificaciones
-              </UiButton>
-              <UiButton
-                v-if="auth.requiresAuth"
-                variant="outline"
-                size="md"
-                icon="logout"
-                full-width
-                :loading="loggingOut"
-                @click="logout"
-              >
-                {{ loggingOut ? 'Cerrando...' : 'Cerrar sesión' }}
-              </UiButton>
-            </div>
           </div>
           <div class="topbar__hello">
             <p class="topbar__greet">{{ greeting }}, {{ firstName }}</p>
@@ -574,14 +611,7 @@ function logout(): Promise<unknown> {
             </div>
           </div>
 
-          <button
-            type="button"
-            class="tool"
-            :aria-label="themePref === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
-            @click.stop="setThemePreference(themePref === 'dark' ? 'light' : 'dark')"
-          >
-            <Icon :name="themePref === 'dark' ? 'sun' : 'moon'" :size="18" />
-          </button>
+          <!-- Tema se gestiona desde el menú lateral unificado -->
 
         </div>
       </header>
@@ -950,37 +980,109 @@ function logout(): Promise<unknown> {
   color: var(--muted);
 }
 
-.user__menu {
-  position: absolute;
-  top: calc(100% + 0.4rem);
-  left: 0;
-  width: min(300px, calc(100vw - 2rem));
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 0.9rem;
-  box-shadow: var(--shadow-pop);
-  z-index: 50;
+.sidemenu__user {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.8rem;
+  padding: 0.7rem 0.7rem 0.65rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
-.user__menuhead {
+.sidemenu__user--collapsed {
+  align-items: center;
+  padding: 0.55rem 0.4rem;
+  gap: 0.5rem;
+}
+
+.sidemenu__userhead {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border);
+  gap: 0.65rem;
 }
 
-.user__label {
+.sidemenu__avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+  display: grid;
+  place-items: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  flex: none;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.sidemenu__userblock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidemenu__userdata {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 0.15rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidemenu__username {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.sidemenu__roleline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.sidemenu__roleswitch {
+  flex: none;
+}
+
+.sidemenu__prefs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.sidemenu__label {
   font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: var(--muted);
-  margin-bottom: -0.35rem;
+}
+
+.sidemenu__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
 .themepick {
@@ -990,6 +1092,10 @@ function logout(): Promise<unknown> {
   padding: 3px;
   background: var(--surface-3);
   border-radius: var(--radius-pill);
+}
+
+.themepick--stack {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .themepick__opt {
@@ -1077,6 +1183,12 @@ function logout(): Promise<unknown> {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.roleswitch__menu--collapsed {
+  right: auto;
+  left: calc(100% + 0.4rem);
+  top: 0;
 }
 
 .roleswitch__label {
