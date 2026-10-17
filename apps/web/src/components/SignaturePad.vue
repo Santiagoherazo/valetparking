@@ -108,7 +108,12 @@ onMounted(async () => {
 
 onBeforeUnmount(() => window.removeEventListener('resize', setupCanvas));
 
-defineExpose({ signed, toDataUrl, clear });
+/** Reajusta el lienzo cuando el pad pasa de oculto a visible (rect medible). */
+function resize(): void {
+  setupCanvas();
+}
+
+defineExpose({ signed, toDataUrl, clear, resize });
 </script>
 
 <template>

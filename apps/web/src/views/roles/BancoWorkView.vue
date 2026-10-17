@@ -212,7 +212,31 @@ function toggleSection(key: SectionKey): void {
   openSections[key] = !openSections[key];
 }
 
-/** Campo inválido -> sección del acordeón que lo contiene (para abrirla). */
+/**
+ * Firma en pantalla dedicada: en vez de un lienzo dentro del formulario, el
+ * operario pasa el celular al cliente y firma a pantalla completa.
+ */
+const signOpen = ref(false);
+
+/** Daños frecuentes: un toque añade el texto a las observaciones (sin teclear). */
+const DAMAGE_CHIPS = ['Rayón', 'Golpe', 'Vidrio roto', 'Espejo', 'Llanta', 'Óxido'] as const;
+const chipsOn = ref<string[]>([]);
+
+function syncChips(): void {
+  const free = form.observations
+    .split(' · ')
+    .map((s) => s.trim())
+    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s));
+  form.observations = [...chipsOn.value, ...free].join(' · ');
+}
+
+function toggleDamageChip(label: string): void {
+  const i = chipsOn.value.indexOf(label);
+  if (i >= 0) chipsOn.value.splice(i, 1);
+  else chipsOn.value.push(label);
+  if (chipsOn.value.length) form.hasDamage = true;
+  syncChips();
+}
 const FIELD_SECTION: Record<string, SectionKey> = {
   name: 'cliente',
   phone: 'cliente',
@@ -308,6 +332,7 @@ interface SignaturePadExposed {
   signed: boolean;
   toDataUrl: () => string | null;
   clear: () => void;
+  resize: () => void;
 }
 
 const signaturePad = ref<SignaturePadExposed | null>(null);
@@ -341,6 +366,11 @@ watch(evidenciaDone, (done) => {
   if (!done) return;
   openSections.evidencia = false;
   openSections.firma = true;
+});
+
+/** El pad vive oculto (mide 1px); al abrir la pantalla de firma se reajusta. */
+watch(signOpen, (open) => {
+  if (open) void nextTick(() => signaturePad.value?.resize());
 });
 
 /** El video abre la camara directo; la foto es para enfocar algo puntual. */
@@ -421,6 +451,8 @@ function resetForm(): void {
   plateAlert.value = null;
   signaturePad.value?.clear();
   firmaDone.value = false;
+  signOpen.value = false;
+  chipsOn.value = [];
   // El acordeón vuelve a empezar por Cliente en el siguiente ingreso.
   openSections.cliente = true;
   openSections.vehiculo = false;
@@ -1892,6 +1924,19 @@ function assigneeName(orderId: string): string {
           </span>
         </button>
         <div v-show="openSections.estado" class="acc__body">
+        <div class="chips" role="group" aria-label="Daños a la vista">
+          <button
+            v-for="c in DAMAGE_CHIPS"
+            :key="c"
+            type="button"
+            class="chip"
+            :class="{ 'chip--on': chipsOn.includes(c) }"
+            :aria-pressed="chipsOn.includes(c)"
+            @click="toggleDamageChip(c)"
+          >
+            {{ c }}
+          </button>
+        </div>
         <div class="form-grid">
           <label class="field field--span">
             <span class="field__label">Comentarios / observaciones</span>
@@ -1928,27 +1973,67 @@ function assigneeName(orderId: string): string {
           {{ `${form.name} ${form.lastName}`.trim() || 'Cliente' }} · {{ form.plate.toUpperCase() || 'sin placa' }}
           · {{ selectedService?.name ?? 'sin servicio' }}
         </p>
-        <SignaturePad
-          ref="signaturePad"
-          :class="{ 'field--invalid': invalidKeys.includes('signature') }"
-          @signed="firmaDone = $event"
-        />
+        <div class="sign-card" :class="{ 'field--invalid': invalidKeys.includes('signature') }">
+          <template v-if="firmaDone">
+            <p class="sign-card__ok"><Icon name="check" :size="16" /> Firma registrada</p>
+            <UiButton variant="outline" size="sm" icon="signature" @click="signOpen = true">
+              Volver a firmar
+            </UiButton>
+          </template>
+          <template v-else>
+            <p class="sign-card__hint">Pasa el celular al cliente cuando estés listo.</p>
+            <UiButton variant="primary" size="lg" icon="signature" @click="signOpen = true">
+              Firmar con el cliente
+            </UiButton>
+          </template>
+        </div>
         </div>
       </div>
 
       <div class="wizard__bar">
-        <UiButton
-          class="wizard__next"
-          variant="primary"
-          size="lg"
-          icon="check"
-          :loading="busy"
-          :disabled="!store.live"
-          @click="receive"
-        >
-          Recibir vehículo
-        </UiButton>
+        <p v-if="!store.live" class="wizard__offline" role="alert">
+          <Icon name="circle-alert" :size="14" /> Sin conexión: no puedes registrar el ingreso ahora.
+        </p>
+        <div class="wizard__submit">
+          <span class="wizard__total">
+            <span class="wizard__total-label">Total</span>
+            {{ money(selectedService?.price ?? 0) }}
+          </span>
+          <UiButton
+            class="wizard__next"
+            variant="primary"
+            size="lg"
+            icon="check"
+            :loading="busy"
+            :disabled="!store.live"
+            @click="receive"
+          >
+            Recibir vehículo
+          </UiButton>
+        </div>
       </div>
+      </div>
+
+      <div
+        v-show="signOpen"
+        class="signature-screen"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Firma del cliente"
+      >
+        <header class="signature-screen__head">
+          <div>
+            <h3>Firma del cliente</h3>
+            <p>Pasa el celular al cliente para que firme.</p>
+          </div>
+          <button type="button" class="signature-screen__x" aria-label="Cerrar" @click="signOpen = false">
+            ×
+          </button>
+        </header>
+        <SignaturePad ref="signaturePad" @signed="firmaDone = $event" />
+        <footer class="signature-screen__foot">
+          <UiButton variant="primary" size="lg" icon="check" @click="signOpen = false">Listo</UiButton>
+        </footer>
       </div>
     </section>
 
@@ -3103,8 +3188,45 @@ function assigneeName(orderId: string): string {
 /* Acción de cierre del formulario: acompaña al contenido, sin flotar. */
 .wizard__bar {
   display: flex;
+  flex-direction: column;
   gap: 0.6rem;
   margin-top: 0.2rem;
+}
+
+.wizard__submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.wizard__total {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.wizard__total-label {
+  font-family: inherit;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.wizard__offline {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent-text);
 }
 
 .wizard__bar > :deep(.btn-base) {
@@ -3113,6 +3235,126 @@ function assigneeName(orderId: string): string {
 
 .wizard__next {
   flex: 1 1 auto;
+}
+
+/* Chips de daños: un toque añade el texto sin teclear. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip {
+  min-height: var(--tap);
+  padding: 0 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chip--on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Tarjeta de firma: abre la pantalla dedicada para firmar. */
+.sign-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.sign-card__hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sign-card__ok {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--good);
+}
+
+/* Pantalla completa de firma: el cliente firma sin scroll ni ruido. */
+.signature-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.1rem 1.1rem calc(1.1rem + var(--safe-bottom));
+  background: var(--surface);
+}
+
+.signature-screen__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.signature-screen__head h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.signature-screen__head p {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.signature-screen__x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  background: var(--surface-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.signature-screen :deep(.pad) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.signature-screen :deep(.pad__canvas) {
+  flex: 1 1 auto;
+  height: auto;
+}
+
+.signature-screen__foot {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.signature-screen__foot > :deep(.btn-base) {
+  flex: 1;
+  min-height: var(--control-h);
 }
 
 /* ------------------------------ Tarjetas de tarea ------------------------- */
