@@ -92,6 +92,7 @@ const REALTIME_TABLES = [
   'tracking_events',
   'modules',
   'module_roles',
+  'app_settings',
 ] as const;
 
 export function startAutoRefresh(

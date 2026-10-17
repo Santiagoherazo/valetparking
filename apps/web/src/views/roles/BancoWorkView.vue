@@ -61,7 +61,9 @@ import {
   revertOrder,
   setParkingOperationStatus,
   uploadOrderMedia,
+  listOrderMedia,
   type MediaType,
+  type OrderMediaItem,
   type SectorOption,
   type ServiceOption,
   type StaffOption,
@@ -1060,8 +1062,44 @@ const detailsOrder = computed(() =>
   detailsTarget.value ? orderOfId(detailsTarget.value) ?? null : null,
 );
 
+/** Evidencia (fotos y videos) de la orden, cargada solo al abrir el detalle. */
+const detailMedia = ref<OrderMediaItem[]>([]);
+const detailMediaLoading = ref(false);
+const detailMediaError = ref('');
+
+async function loadDetailMedia(orderId: string): Promise<void> {
+  detailMedia.value = [];
+  detailMediaError.value = '';
+  if (!store.live) return;
+  detailMediaLoading.value = true;
+  try {
+    detailMedia.value = await listOrderMedia(orderId);
+  } catch (e) {
+    detailMediaError.value = e instanceof Error ? e.message : 'No se pudo cargar la evidencia.';
+  } finally {
+    detailMediaLoading.value = false;
+  }
+}
+
+const detailVehicleMedia = computed(() =>
+  detailMedia.value.filter((m) => m.kind === 'VEHICLE' || m.kind === 'DAMAGE'),
+);
+const detailValuableMedia = computed(() =>
+  detailMedia.value.filter((m) => m.kind === 'VALUABLE'),
+);
+const detailSignatureMedia = computed(() =>
+  detailMedia.value.filter((m) => m.kind === 'SIGNATURE'),
+);
+const detailMediaCount = computed(
+  () =>
+    detailVehicleMedia.value.length +
+    detailValuableMedia.value.length +
+    detailSignatureMedia.value.length,
+);
+
 function openDetails(orderId: string): void {
   detailsTarget.value = orderId;
+  void loadDetailMedia(orderId);
 }
 
 function openRevertFromDetails(orderId: string): void {
@@ -1775,9 +1813,9 @@ function assigneeName(orderId: string): string {
         <Icon :name="formOpen ? 'chevron-up' : 'chevron-down'" :size="20" />
       </button>
 
-      <div v-show="bodyVisible" id="recibir-form" class="wizard__body">
+      <div v-if="bodyVisible" id="recibir-form" class="wizard__body">
 
-      <div v-show="sectionVisible('cliente')" class="block acc">
+      <div v-if="sectionVisible('cliente')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -1792,7 +1830,7 @@ function assigneeName(orderId: string): string {
             <Icon v-if="isAccordion" :name="openSections.cliente ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="sectionOpen('cliente')" class="acc__body">
+        <div v-if="sectionOpen('cliente')" class="acc__body">
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
             <span class="field__label">Nombre *</span>
@@ -1896,7 +1934,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="sectionVisible('vehiculo')" class="block acc">
+      <div v-if="sectionVisible('vehiculo')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -1911,7 +1949,7 @@ function assigneeName(orderId: string): string {
             <Icon v-if="isAccordion" :name="openSections.vehiculo ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="sectionOpen('vehiculo')" class="acc__body">
+        <div v-if="sectionOpen('vehiculo')" class="acc__body">
         <div class="form-grid">
           <div class="plate-control">
             <label class="field field--grow" :class="{ 'field--invalid': invalidKeys.includes('plate') }">
@@ -1962,7 +2000,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="sectionVisible('objetos')" class="block acc">
+      <div v-if="sectionVisible('objetos')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -1976,7 +2014,7 @@ function assigneeName(orderId: string): string {
             <Icon v-if="isAccordion" :name="openSections.objetos ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="sectionOpen('objetos')" class="acc__body">
+        <div v-if="sectionOpen('objetos')" class="acc__body">
         <label class="field field--check">
           <input v-model="hasValuables" type="checkbox" />
           <span>El cliente porta objetos de valor en el vehículo</span>
@@ -2030,7 +2068,7 @@ function assigneeName(orderId: string): string {
       </div>
 
       <div
-        v-show="sectionVisible('evidencia')"
+        v-if="sectionVisible('evidencia')"
         class="block acc"
         :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }"
       >
@@ -2048,7 +2086,7 @@ function assigneeName(orderId: string): string {
             <Icon v-if="isAccordion" :name="openSections.evidencia ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="sectionOpen('evidencia')" class="acc__body">
+        <div v-if="sectionOpen('evidencia')" class="acc__body">
         <p class="capture-callout">
           <Icon name="camera" :size="18" />
           El video del vehículo es <strong>OBLIGATORIO</strong>. La foto es opcional.
@@ -2109,7 +2147,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="sectionVisible('estado')" class="block acc">
+      <div v-if="sectionVisible('estado')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -2123,7 +2161,7 @@ function assigneeName(orderId: string): string {
             <Icon v-if="isAccordion" :name="openSections.estado ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="sectionOpen('estado')" class="acc__body">
+        <div v-if="sectionOpen('estado')" class="acc__body">
         <div class="chips" role="group" aria-label="Daños a la vista">
           <button
             v-for="c in DAMAGE_CHIPS"
@@ -2155,7 +2193,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="sectionVisible('firma')" class="block acc">
+      <div v-if="sectionVisible('firma')" class="block acc">
         <button
           type="button"
           class="subhead subhead--btn"
@@ -2170,7 +2208,7 @@ function assigneeName(orderId: string): string {
             <Icon v-if="isAccordion" :name="openSections.firma ? 'chevron-up' : 'chevron-down'" :size="16" />
           </span>
         </button>
-        <div v-show="sectionOpen('firma')" class="acc__body">
+        <div v-if="sectionOpen('firma')" class="acc__body">
         <p class="hint">
           {{ `${form.name} ${form.lastName}`.trim() || 'Cliente' }} · {{ form.plate.toUpperCase() || 'sin placa' }}
           · {{ selectedService?.name ?? 'sin servicio' }}
@@ -2639,6 +2677,65 @@ function assigneeName(orderId: string): string {
             <dd class="facts__value">{{ inspectionNote(detailsOrder.id) }}</dd>
           </div>
         </dl>
+
+        <div class="detail__media">
+          <p v-if="detailMediaLoading" class="hint">Cargando evidencia…</p>
+          <p v-else-if="detailMediaError" class="hint">{{ detailMediaError }}</p>
+          <p v-else-if="!detailMediaCount" class="hint">Sin fotos ni videos registrados.</p>
+          <template v-else>
+            <section v-if="detailSignatureMedia.length" class="detail__group">
+              <h4 class="detail__grouptitle">
+                <Icon name="signature" :size="14" /> Firma del cliente
+              </h4>
+              <div class="media-grid">
+                <a
+                  v-for="m in detailSignatureMedia"
+                  :key="m.id"
+                  :href="m.url"
+                  target="_blank"
+                  rel="noopener"
+                  class="media-cell"
+                >
+                  <img :src="m.url" alt="Firma del cliente" loading="lazy" />
+                </a>
+              </div>
+            </section>
+            <section v-if="detailVehicleMedia.length" class="detail__group">
+              <h4 class="detail__grouptitle"><Icon name="camera" :size="14" /> Evidencia del vehículo</h4>
+              <div class="media-grid">
+                <template v-for="m in detailVehicleMedia" :key="m.id">
+                  <video
+                    v-if="m.mediaType === 'VIDEO'"
+                    class="media-cell"
+                    :src="m.url"
+                    controls
+                    preload="metadata"
+                  />
+                  <a v-else :href="m.url" target="_blank" rel="noopener" class="media-cell">
+                    <img :src="m.url" alt="Evidencia del vehículo" loading="lazy" />
+                  </a>
+                </template>
+              </div>
+            </section>
+            <section v-if="detailValuableMedia.length" class="detail__group">
+              <h4 class="detail__grouptitle"><Icon name="package" :size="14" /> Objetos de valor</h4>
+              <div class="media-grid">
+                <template v-for="m in detailValuableMedia" :key="m.id">
+                  <video
+                    v-if="m.mediaType === 'VIDEO'"
+                    class="media-cell"
+                    :src="m.url"
+                    controls
+                    preload="metadata"
+                  />
+                  <a v-else :href="m.url" target="_blank" rel="noopener" class="media-cell">
+                    <img :src="m.url" alt="Objeto de valor" loading="lazy" />
+                  </a>
+                </template>
+              </div>
+            </section>
+          </template>
+        </div>
       </div>
       <template #footer>
         <UiButton
@@ -3831,6 +3928,54 @@ function assigneeName(orderId: string): string {
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 1rem;
+}
+
+.detail__media {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.detail__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.detail__grouptitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+}
+
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 0.5rem;
+}
+
+.media-cell {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  overflow: hidden;
+}
+
+.media-cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .task__cta {
