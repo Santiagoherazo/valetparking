@@ -1810,6 +1810,7 @@ function assigneeName(orderId: string): string {
             <span class="progress__label">{{ st.title }}</span>
           </li>
         </ol>
+        <p class="wizard__count">Paso {{ step }} de {{ lastStep }}</p>
         <div class="wizard__intro">
           <h2 class="wizard__title">{{ currentStep.title }}</h2>
           <p class="wizard__hint">{{ currentStep.hint }}</p>
@@ -3587,38 +3588,45 @@ function assigneeName(orderId: string): string {
   right: 50%;
   width: 100%;
   height: 3px;
-  background: var(--border);
+  background: var(--surface-3);
+  z-index: 0;
+}
+
+.progress__step--done + .progress__step::before,
+.progress__step--on::before {
+  background: var(--accent);
 }
 
 .progress__dot {
   position: relative;
-  width: 2.1rem;
-  height: 2.1rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  color: var(--muted);
-  font: inherit;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.85rem;
   font-weight: 800;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .progress__dot:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
+  cursor: default;
 }
 
 .progress__step--on .progress__dot {
   background: var(--accent);
   color: var(--on-accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 .progress__step--done .progress__dot {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .progress__label {
@@ -3638,8 +3646,16 @@ function assigneeName(orderId: string): string {
 .wizard__intro {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
-  margin-top: 0.45rem;
+  gap: 0.2rem;
+  margin-top: 0;
+}
+
+.wizard__count {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
 }
 
 .wizard__body {
@@ -3656,7 +3672,7 @@ function assigneeName(orderId: string): string {
 
 .wizard__title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.6rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.15;
