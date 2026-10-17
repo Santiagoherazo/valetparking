@@ -281,20 +281,25 @@ function clearSlot(): void {
 .legend__sw {
   width: 14px;
   height: 14px;
-  border-radius: 4px;
-  border: 2px dashed var(--border-strong);
+  border-radius: 6px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+}
+
+.legend__sw--free {
+  border-color: color-mix(in srgb, var(--good) 40%, var(--border));
+  background: color-mix(in srgb, var(--good) 10%, var(--surface));
 }
 
 .legend__sw--busy {
-  border-style: solid;
   border-color: var(--border-strong);
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--text) 8%, var(--surface-2));
 }
 
 .legend__sw--sel {
-  border-style: solid;
   border-color: var(--accent);
   background: var(--accent-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 .grid {
@@ -309,23 +314,24 @@ function clearSlot(): void {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 0.3rem;
+  gap: 0.25rem;
   aspect-ratio: 3 / 4;
-  min-height: 7.5rem;
+  min-height: 7rem;
   min-width: var(--tap);
-  padding: 0.5rem 0.4rem 0.55rem;
-  border-radius: var(--radius-md);
-  border: 2px dashed var(--border-strong);
+  padding: 0.45rem 0.4rem 0.5rem;
+  border-radius: var(--radius-lg);
+  border: 1.5px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
   cursor: pointer;
-  transition: transform 0.1s ease;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent);
 }
 
 .slot--free {
-  background: var(--surface);
-  border-color: var(--good-line);
+  background: color-mix(in srgb, var(--good) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--good) 45%, var(--border));
 }
 
 .slot--free:active {
@@ -333,10 +339,11 @@ function clearSlot(): void {
 }
 
 .slot--busy {
-  border-style: solid;
   border-color: var(--border);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 6%, var(--surface-2));
+  opacity: 0.9;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .slot--busy:disabled {
@@ -344,11 +351,9 @@ function clearSlot(): void {
 }
 
 .slot--sel {
-  border-style: solid;
   border-color: var(--accent);
   background: var(--accent-soft);
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 25%, transparent);
   cursor: pointer;
 }
 

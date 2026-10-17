@@ -267,10 +267,13 @@ function sizeLabel(bytes: number): string {
   <div v-if="showWebGate" class="toast" role="alert">
     <div class="toast__text">
       <strong>Actualización disponible · v{{ state?.release?.version }}</strong>
-      <span v-if="!autoReloadBlocked">Tienes la {{ state?.current }}. Se recargará sola en {{ countdown }} s.</span>
+      <span v-if="!autoReloadBlocked">Tienes la {{ state?.current }}. Se recargará sola.</span>
       <span v-else>Tienes la {{ state?.current }}. Toca Actualizar para continuar.</span>
     </div>
-    <button type="button" class="btn btn--tiny btn--primary" @click="reloadNow">Actualizar</button>
+    <button type="button" class="btn btn--tiny btn--primary" @click="reloadNow">
+      Actualizar
+      <span v-if="!autoReloadBlocked" class="toast__count">({{ countdown }}s)</span>
+    </button>
   </div>
 
   <div v-if="showInstall" class="gate" role="dialog" aria-modal="true">
@@ -320,7 +323,10 @@ function sizeLabel(bytes: number): string {
       <span>Descarga la última versión para Android {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}</span>
     </div>
     <div class="apk__actions">
-      <button type="button" class="btn btn--tiny btn--primary" @click="downloadApk">Descargar</button>
+      <button type="button" class="btn btn--tiny btn--primary" @click="downloadApk">
+        Descargar
+        <span v-if="!apkDownloading" class="apk__count">({{ countdown > 0 && showWebGate ? countdown : 5 }}s)</span>
+      </button>
       <button type="button" class="btn btn--tiny" @click="dismissed = true">Cerrar</button>
     </div>
   </div>
@@ -466,6 +472,13 @@ function sizeLabel(bytes: number): string {
   padding: 0 1rem;
 }
 
+.toast__count,
+.apk__count {
+  margin-left: 0.25rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
 @media (min-width: 700px) {
   .gate {
     place-items: center;
@@ -484,7 +497,14 @@ function sizeLabel(bytes: number): string {
     flex: 1;
   }
 }
-</style>
+.progress {
+  width: 100%;
+  height: 8px;
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  margin-top: 0.75rem;
+}
 
 .progress {
   width: 100%;
@@ -499,4 +519,5 @@ function sizeLabel(bytes: number): string {
   height: 100%;
   background: var(--accent);
   transition: width 200ms ease;
-}
+
+}</style>
