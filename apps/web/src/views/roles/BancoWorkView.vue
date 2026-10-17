@@ -12,7 +12,7 @@
  * documento, tipo de vehiculo, kilometraje ni nivel de combustible.
  */
 
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
@@ -177,77 +177,21 @@ function defaultReceivedStation(): string {
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
 const tab = useSection(['recibir', 'retiros', 'entregas'] as const, 'recibir');
 
-/** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
-const STEPS = [
-  { n: 1, title: 'Cliente', hint: 'Quién entrega el vehículo' },
-  { n: 2, title: 'Vehículo', hint: 'Placa, servicio y objetos de valor' },
-  { n: 3, title: 'Evidencia', hint: 'Video del estado de ingreso' },
-  { n: 4, title: 'Firma', hint: 'Conformidad del cliente' },
-] as const;
-const step = ref(1);
-const lastStep = STEPS.length;
-const currentStep = computed(() => STEPS[step.value - 1] ?? STEPS[0]);
-
-/** Paso al que pertenece cada campo validado, para saltar al primero invalido. */
-const STEP_OF_KEY: Record<string, number> = {
-  name: 1,
-  phone: 1,
-  plate: 2,
-  serviceId: 2,
-  receivedStationId: 2,
-  vehicleMedia: 3,
-  signature: 4,
-};
-
+/**
+ * Recepción en una sola pantalla: si la validación falla, lleva al operario al
+ * primer campo marcado como inválido (el formulario es un solo scroll).
+ */
 watch(
-  () => [...invalidKeys.value],
-  (keys) => {
-    const steps = keys.map((k) => STEP_OF_KEY[k]).filter((n): n is number => n !== undefined);
-    if (steps.length) step.value = Math.min(...steps);
+  () => invalidKeys.value.length,
+  (len) => {
+    if (!len) return;
+    void nextTick(() => {
+      document
+        .querySelector('.field--invalid')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   },
 );
-
-function goStep(n: number): void {
-  step.value = Math.min(Math.max(n, 1), lastStep);
-}
-
-function nextStep(): void {
-  // Solo se validan los obligatorios del paso actual; el envio final valida el resto.
-  if (step.value === 1) {
-    if (
-      !validate([
-        required('name', 'Nombre', form.name),
-        required('phone', 'Celular', form.phone),
-      ])
-    ) {
-      return;
-    }
-  } else if (step.value === 2) {
-    if (
-      !validate([
-        required('plate', 'Placa', form.plate),
-        required('serviceId', 'Servicio', form.serviceId),
-        ...(restaurants.value.length > 0
-          ? [required('receivedStationId', 'Restaurante de recogida', form.receivedStationId)]
-          : []),
-      ])
-    ) {
-      return;
-    }
-  } else if (step.value === 3) {
-    if (!vehicleMedia.value.some((v) => v.file && v.mediaType === 'VIDEO')) {
-      reject('El video del vehículo es obligatorio.', 'vehicleMedia');
-      return;
-    }
-  }
-  clear();
-  goStep(step.value + 1);
-}
-
-function prevStep(): void {
-  clear();
-  goStep(step.value - 1);
-}
 
 const selectedService = computed(() => services.value.find((s) => s.id === form.serviceId) ?? null);
 
@@ -764,7 +708,6 @@ async function receive(): Promise<void> {
   // vehiculo sin que el operador tenga que pulsar nada.
   if (ok) {
     resetForm();
-    step.value = 1;
   }
 }
 
@@ -1536,33 +1479,11 @@ function assigneeName(orderId: string): string {
 
     <section v-else class="wizard" aria-label="Recibir vehículo">
       <div class="wizard__head">
-        <ol class="progress" aria-label="Progreso de la recepción">
-          <li
-            v-for="st in STEPS"
-            :key="st.n"
-            class="progress__step"
-            :class="{ 'progress__step--on': step === st.n, 'progress__step--done': step > st.n }"
-            :aria-current="step === st.n ? 'step' : undefined"
-          >
-            <button
-              type="button"
-              class="progress__dot"
-              :disabled="st.n > step"
-              :aria-label="`Paso ${st.n}: ${st.title}`"
-              @click="goStep(st.n)"
-            >
-              <Icon v-if="step > st.n" name="check" :size="14" />
-              <template v-else>{{ st.n }}</template>
-            </button>
-            <span class="progress__label">{{ st.title }}</span>
-          </li>
-        </ol>
-        <p class="wizard__count">Paso {{ step }} de {{ lastStep }}</p>
-        <h2 class="wizard__title">{{ currentStep.title }}</h2>
-        <p class="wizard__hint">{{ currentStep.hint }}</p>
+        <h2 class="wizard__title">Recibir vehículo</h2>
+        <p class="wizard__hint">Datos del cliente, vehículo, evidencia y firma en una sola pantalla.</p>
       </div>
 
-      <div v-show="step === 1" class="block">
+      <div class="block">
         <h3 class="subhead"><Icon name="user" :size="14" /> Cliente</h3>
         <div class="form-grid">
           <label class="field" :class="{ 'field--invalid': invalidKeys.includes('name') }">
@@ -1652,7 +1573,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="step === 2" class="block">
+      <div class="block">
         <h3 class="subhead"><Icon name="car" :size="14" /> Vehículo y servicio</h3>
         <div class="form-grid">
           <div class="plate-control">
@@ -1702,7 +1623,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="step === 2" class="block">
+      <div class="block">
         <h3 class="subhead"><Icon name="package" :size="14" /> Objetos de valor</h3>
         <label class="field field--check">
           <input v-model="hasValuables" type="checkbox" />
@@ -1755,7 +1676,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="step === 3" class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
+      <div class="block" :class="{ 'field--invalid': invalidKeys.includes('vehicleMedia') }">
         <h3 class="subhead"><Icon name="camera" :size="14" /> Evidencia visual del vehículo</h3>
         <p class="capture-callout">
           <Icon name="camera" :size="18" />
@@ -1816,7 +1737,7 @@ function assigneeName(orderId: string): string {
         </div>
       </div>
 
-      <div v-show="step === 3" class="block">
+      <div class="block">
         <h3 class="subhead"><Icon name="file" :size="14" /> Estado del ingreso</h3>
         <div class="form-grid">
           <label class="field field--span">
@@ -1835,7 +1756,7 @@ function assigneeName(orderId: string): string {
         </label>
       </div>
 
-      <div v-if="step === 4" class="block">
+      <div class="block">
         <h3 class="subhead"><Icon name="signature" :size="14" /> Firma del cliente</h3>
         <p class="hint">
           {{ `${form.name} ${form.lastName}`.trim() || 'Cliente' }} · {{ form.plate.toUpperCase() || 'sin placa' }}
@@ -1849,29 +1770,6 @@ function assigneeName(orderId: string): string {
 
       <div class="wizard__bar">
         <UiButton
-          v-if="step > 1"
-          class="wizard__back"
-          variant="outline"
-          size="lg"
-          icon="chevron-left"
-          :disabled="busy"
-          @click="prevStep"
-        >
-          Atrás
-        </UiButton>
-        <UiButton
-          v-if="step < lastStep"
-          class="wizard__next"
-          variant="primary"
-          size="lg"
-          icon="chevron-right"
-          icon-position="right"
-          @click="nextStep"
-        >
-          Siguiente
-        </UiButton>
-        <UiButton
-          v-else
           class="wizard__next"
           variant="primary"
           size="lg"
@@ -2952,94 +2850,6 @@ function assigneeName(orderId: string): string {
   border-color: var(--border);
 }
 
-.progress {
-  list-style: none;
-  margin: 0 0 0.6rem;
-  padding: 0;
-  display: flex;
-  align-items: flex-start;
-}
-
-.progress__step {
-  position: relative;
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  min-width: 0;
-}
-
-.progress__step + .progress__step::before {
-  content: '';
-  position: absolute;
-  top: 17px;
-  right: 50%;
-  width: 100%;
-  height: 3px;
-  background: var(--surface-3);
-  z-index: 0;
-}
-
-.progress__step--done + .progress__step::before,
-.progress__step--on::before {
-  background: var(--accent);
-}
-
-.progress__dot {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 0.85rem;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.progress__dot:disabled {
-  cursor: default;
-}
-
-.progress__step--on .progress__dot {
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: 0 0 0 4px var(--accent-soft);
-}
-
-.progress__step--done .progress__dot {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.progress__label {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--muted);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.progress__step--on .progress__label {
-  color: var(--text);
-}
-
-.wizard__count {
-  font-size: 0.68rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
 .wizard__title {
   font-size: 1.6rem;
   font-weight: 800;
@@ -3052,7 +2862,7 @@ function assigneeName(orderId: string): string {
   color: var(--muted);
 }
 
-/* Barra de acciones del asistente: acompaña al formulario, sin flotar. */
+/* Acción de cierre del formulario: acompaña al contenido, sin flotar. */
 .wizard__bar {
   display: flex;
   gap: 0.6rem;
@@ -3061,11 +2871,6 @@ function assigneeName(orderId: string): string {
 
 .wizard__bar > :deep(.btn-base) {
   min-height: var(--control-h);
-}
-
-.wizard__back {
-  flex: 0 0 auto;
-  min-width: 7rem;
 }
 
 .wizard__next {
