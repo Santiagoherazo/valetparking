@@ -175,7 +175,7 @@ function defaultReceivedStation(): string {
 }
 
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
-const tab = useSection(['recibir', 'retiros', 'entregas', 'seguimiento'] as const, 'recibir');
+const tab = useSection(['recibir', 'retiros', 'entregas'] as const, 'recibir');
 
 /** Asistente de recepcion: 1 Cliente, 2 Vehiculo, 3 Evidencia, 4 Firma. */
 const STEPS = [
@@ -1326,10 +1326,9 @@ watchEffect(() => {
   sectionCounts.recibir = receivedList.value.length;
   sectionCounts.retiros = parkedOps.value.length;
   sectionCounts.entregas = deliverable.value.length;
-  sectionCounts.seguimiento = timeline.value.length;
 });
 onBeforeUnmount(() => {
-  for (const k of ['recibir', 'retiros', 'entregas', 'seguimiento']) delete sectionCounts[k];
+  for (const k of ['recibir', 'retiros', 'entregas']) delete sectionCounts[k];
 });
 const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackOpen.value) ?? null);
 
@@ -1375,7 +1374,7 @@ function assigneeName(orderId: string): string {
       <p class="hero__line">
         {{ assignedStation ? 'Tu estación asignada' : 'Sin estación asignada' }} · se recibe, se entrega y se cobra aquí
       </p>
-      <StatRail v-if="tab === 'recibir'">
+      <StatRail>
         <StatTile
           label="Estacionados"
           :value="parkedOps.length"
@@ -1417,6 +1416,52 @@ function assigneeName(orderId: string): string {
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
+    <div class="stack">
+    <header class="seg__head">
+      <h2 class="seg__title">Seguimiento</h2>
+      <p class="seg__sub">Por dónde va cada vehículo, del punto A hasta la entrega.</p>
+    </header>
+
+    <ul v-if="timeline.length" class="seg">
+      <li v-for="item in timeline" :key="item.orderId" class="seg__card">
+        <button type="button" class="seg__tap" @click="trackOpen = item.orderId">
+          <div class="seg__top">
+            <PlateTag :plate="item.plate" size="md" />
+            <span class="seg__meta">
+              <strong>{{ item.client }}</strong>
+              <small>{{ item.orderNumber }}</small>
+            </span>
+            <Icon name="chevron-right" :size="18" />
+          </div>
+          <TrackingProgress :steps="item.steps" />
+        </button>
+      </li>
+    </ul>
+    <EmptyState
+      v-else
+      compact
+      icon="pin"
+      tone="neutral"
+      title="Sin vehículos para seguir."
+      hint="Cuando recibas un vehículo aparece aquí su recorrido paso a paso."
+    />
+
+    <BottomSheet
+      :model-value="trackOpen !== null"
+      :title="trackItem ? trackItem.plate : 'Seguimiento'"
+      @update:model-value="(v: boolean) => { if (!v) trackOpen = null; }"
+    >
+      <template v-if="trackItem">
+        <div class="seg__sheethead">
+          <PlateTag :plate="trackItem.plate" size="lg" />
+          <p>{{ trackItem.client }} · {{ trackItem.orderNumber }}</p>
+          <p class="seg__now">{{ trackItem.currentLabel }}</p>
+        </div>
+        <TrackingStepper :steps="trackItem.steps" />
+      </template>
+    </BottomSheet>
+    </div>
+
     <nav class="tabs" role="tablist" aria-label="Fases del turno del banco">
       <button
         type="button"
@@ -1453,18 +1498,6 @@ function assigneeName(orderId: string): string {
         <Icon name="circle-dollar" :size="14" />
         Entregas
         <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'seguimiento' }"
-        :aria-selected="tab === 'seguimiento'"
-        @click="tab = 'seguimiento'"
-      >
-        <Icon name="pin" :size="14" />
-        Seguimiento
-        <span v-if="timeline.length" class="tabs__count">{{ timeline.length }}</span>
       </button>
     </nav>
 
@@ -2086,52 +2119,6 @@ function assigneeName(orderId: string): string {
         <button type="button" class="jump" @click="tab = 'retiros'">Ir a solicitar retiro</button>
       </EmptyState>
     </Card>
-    </div>
-
-    <div v-show="tab === 'seguimiento'" class="stack">
-    <header class="seg__head">
-      <h2 class="seg__title">Seguimiento</h2>
-      <p class="seg__sub">Por dónde va cada vehículo, del punto A hasta la entrega.</p>
-    </header>
-
-    <ul v-if="timeline.length" class="seg">
-      <li v-for="item in timeline" :key="item.orderId" class="seg__card">
-        <button type="button" class="seg__tap" @click="trackOpen = item.orderId">
-          <div class="seg__top">
-            <PlateTag :plate="item.plate" size="md" />
-            <span class="seg__meta">
-              <strong>{{ item.client }}</strong>
-              <small>{{ item.orderNumber }}</small>
-            </span>
-            <Icon name="chevron-right" :size="18" />
-          </div>
-          <TrackingProgress :steps="item.steps" />
-        </button>
-      </li>
-    </ul>
-    <EmptyState
-      v-else
-      compact
-      icon="pin"
-      tone="neutral"
-      title="Sin vehículos para seguir."
-      hint="Cuando recibas un vehículo aparece aquí su recorrido paso a paso."
-    />
-
-    <BottomSheet
-      :model-value="trackOpen !== null"
-      :title="trackItem ? trackItem.plate : 'Seguimiento'"
-      @update:model-value="(v: boolean) => { if (!v) trackOpen = null; }"
-    >
-      <template v-if="trackItem">
-        <div class="seg__sheethead">
-          <PlateTag :plate="trackItem.plate" size="lg" />
-          <p>{{ trackItem.client }} · {{ trackItem.orderNumber }}</p>
-          <p class="seg__now">{{ trackItem.currentLabel }}</p>
-        </div>
-        <TrackingStepper :steps="trackItem.steps" />
-      </template>
-    </BottomSheet>
     </div>
 
     <DeliveryModal
