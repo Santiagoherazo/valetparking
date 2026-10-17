@@ -121,6 +121,11 @@ const form = reactive({
 /** Primer campo del formulario de recepción. */
 const nameInput = ref<HTMLInputElement | null>(null);
 
+/** Campo de búsqueda de cada fase: al cambiar de pestaña se enfoca el suyo. */
+const searchOpInput = ref<HTMLInputElement | null>(null);
+const searchEntInput = ref<HTMLInputElement | null>(null);
+const searchHistInput = ref<HTMLInputElement | null>(null);
+
 /** Escáner de placa en vivo: lee la placa desde la cámara, sin tomar foto. */
 const showPlateScanner = ref(false);
 
@@ -187,6 +192,23 @@ function defaultReceivedStation(): string {
 
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
 const tab = useSection(['ingresos', 'operacion', 'entregas', 'historial'] as const, 'ingresos');
+
+/** Al cambiar de fase lleva el foco al primer campo útil de esa fase. */
+watch(tab, async (value) => {
+  await nextTick();
+  const target =
+    value === 'ingresos'
+      ? nameInput.value
+      : value === 'operacion'
+        ? searchOpInput.value
+        : value === 'entregas'
+          ? searchEntInput.value
+          : value === 'historial'
+            ? searchHistInput.value
+            : null;
+  target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target?.focus({ preventScroll: true });
+});
 
 /**
  * Firma en pantalla dedicada: en vez de un lienzo dentro del formulario, el
@@ -2357,6 +2379,7 @@ function assigneeName(orderId: string): string {
       <label class="field">
         <span class="field__label">Buscar</span>
         <input
+          ref="searchOpInput"
           v-model="search"
           class="input"
           type="search"
@@ -2552,6 +2575,7 @@ function assigneeName(orderId: string): string {
       <label class="field">
         <span class="field__label">Buscar</span>
         <input
+          ref="searchEntInput"
           v-model="search"
           class="input"
           type="search"
@@ -2646,6 +2670,7 @@ function assigneeName(orderId: string): string {
         <label class="field">
           <span class="field__label">Buscar</span>
           <input
+            ref="searchHistInput"
             v-model="search"
             class="input"
             type="search"
