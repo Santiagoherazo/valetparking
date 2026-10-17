@@ -543,15 +543,7 @@ function logout(): Promise<unknown> {
           </button>
 
           <div class="user">
-            <button
-              type="button"
-              class="user__button"
-              aria-label="Abrir menú"
-              :aria-expanded="mobileNavOpen"
-              @click="mobileNavOpen = !mobileNavOpen"
-            >
-              <span class="user__avatar">{{ initials }}</span>
-            </button>
+            <span class="user__avatar">{{ initials }}</span>
           </div>
           <div class="topbar__hello">
             <p class="topbar__greet">{{ greeting }}, {{ firstName }}</p>
