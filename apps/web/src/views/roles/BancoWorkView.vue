@@ -2317,48 +2317,68 @@ function assigneeName(orderId: string): string {
         </div>
         <div class="cardamage">
           <p class="cardamage__hint">Marca las zonas con daños en el esquema</p>
-          <svg class="cardamage__svg" viewBox="0 0 200 340" role="img" aria-label="Esquema del vehículo para marcar daños">
-            <!-- carrocería base -->
-            <rect x="40" y="20" width="120" height="300" rx="28" class="cd-body" />
-            <!-- PARACHOQUES DELANTERO -->
-            <rect x="48" y="8" width="104" height="18" rx="8" class="cd-zone"
+          <svg class="cardamage__svg" viewBox="-6 -172 438.1 378" role="img" aria-label="Esquema del vehículo para marcar daños">
+            <!-- PARED FRONTAL: parachoques delantero en vista 3D -->
+            <path
+              d="M 14.20 -0.00 L 14.73 3.44 L 16.27 6.77 L 18.80 9.90 L 22.23 12.73 L 24.25 14.00 L 114.32 66.00 L 118.89 68.22 L 124.07 69.94 L 129.69 71.12 L 135.58 71.72 L 141.55 71.72 L 147.44 71.12 L 153.06 69.94 L 158.23 68.22 L 162.81 66.00 L 162.81 186.00 L 158.23 188.22 L 153.06 189.94 L 147.44 191.12 L 141.55 191.72 L 135.58 191.72 L 129.69 191.12 L 124.07 189.94 L 118.89 188.22 L 114.32 186.00 L 24.25 134.00 L 22.23 132.73 L 18.80 129.90 L 16.27 126.77 L 14.73 123.44 L 14.20 120.00 Z"
+              class="cd-zone cd-zone--wall"
               :class="{ 'cd-zone--hit': damagedZones.includes('front') }"
               @click="toggleZone('front')"
             />
-            <!-- CAPÓ -->
+            <!-- PARED LATERAL DERECHA: costado del conductor -->
             <path
-              d="M48 48 Q48 32 62 28 L138 28 Q152 32 152 48 L152 96 L48 96 Z"
-              class="cd-zone"
-              :class="{ 'cd-zone--hit': damagedZones.includes('hood') }"
-              @click="toggleZone('hood')"
-            />
-            <!-- TECHO -->
-            <rect x="48" y="104" width="104" height="110" rx="8" class="cd-zone"
-              :class="{ 'cd-zone--hit': damagedZones.includes('roof') }"
-              @click="toggleZone('roof')"
-            />
-            <!-- MALETERO -->
-            <path
-              d="M48 222 L152 222 L152 288 Q152 304 138 308 L62 308 Q48 304 48 288 Z"
-              class="cd-zone"
-              :class="{ 'cd-zone--hit': damagedZones.includes('trunk') }"
-              @click="toggleZone('trunk')"
-            />
-            <!-- PARACHOQUES TRASERO -->
-            <rect x="48" y="314" width="104" height="18" rx="8" class="cd-zone"
-              :class="{ 'cd-zone--hit': damagedZones.includes('rear') }"
-              @click="toggleZone('rear')"
-            />
-            <!-- LADO IZQUIERDO -->
-            <rect x="28" y="96" width="16" height="150" rx="6" class="cd-zone"
-              :class="{ 'cd-zone--hit': damagedZones.includes('left') }"
-              @click="toggleZone('left')"
-            />
-            <!-- LADO DERECHO -->
-            <rect x="156" y="96" width="16" height="150" rx="6" class="cd-zone"
+              d="M 162.81 66.00 L 401.84 -72.00 L 405.68 -74.64 L 408.67 -77.63 L 410.71 -80.88 L 411.75 -84.27 L 411.88 -86.00 L 411.88 34.00 L 411.75 35.73 L 410.71 39.12 L 408.67 42.37 L 405.68 45.36 L 401.84 48.00 L 162.81 186.00 Z"
+              class="cd-zone cd-zone--wall"
               :class="{ 'cd-zone--hit': damagedZones.includes('right') }"
               @click="toggleZone('right')"
             />
+            <!-- carrocería vista desde arriba (proyección isométrica de la planta) -->
+            <g transform="matrix(0.8660254 0.5 0.8660254 -0.5 0 0)">
+              <rect x="0" y="0" width="160" height="332" rx="28" class="cd-body" />
+              <!-- PARACHOQUES DELANTERO (cara superior) -->
+              <rect x="24" y="8" width="112" height="24" rx="6" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('front') }"
+                @click="toggleZone('front')"
+              />
+              <!-- CAPÓ -->
+              <rect x="30" y="44" width="100" height="86" rx="10" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('hood') }"
+                @click="toggleZone('hood')"
+              />
+              <!-- TECHO -->
+              <rect x="30" y="138" width="100" height="90" rx="10" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('roof') }"
+                @click="toggleZone('roof')"
+              />
+              <!-- MALETERO -->
+              <rect x="30" y="236" width="100" height="64" rx="10" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('trunk') }"
+                @click="toggleZone('trunk')"
+              />
+              <!-- PARACHOQUES TRASERO -->
+              <rect x="24" y="306" width="112" height="20" rx="6" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('rear') }"
+                @click="toggleZone('rear')"
+              />
+              <!-- LADO IZQUIERDO (costado izquierdo visto desde arriba) -->
+              <rect x="6" y="56" width="16" height="220" rx="8" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('left') }"
+                @click="toggleZone('left')"
+              />
+              <!-- LADO DERECHO (cara superior del costado) -->
+              <rect x="138" y="56" width="16" height="220" rx="8" class="cd-zone"
+                :class="{ 'cd-zone--hit': damagedZones.includes('right') }"
+                @click="toggleZone('right')"
+              />
+            </g>
+            <!-- decoración: rejilla, puertas y ruedas -->
+            <g class="cd-deco" aria-hidden="true">
+              <path class="cd-line" d="M25.98 75 L112.58 125" />
+              <path class="cd-line" d="M242.49 20 L242.49 140" />
+              <path class="cd-line" d="M337.75 -35 L337.75 85" />
+              <circle class="cd-wheel" cx="199.19" cy="119.4" r="16" />
+              <circle class="cd-wheel" cx="365.46" cy="23.4" r="16" />
+            </g>
           </svg>
           <ul v-if="damagedZones.length" class="cardamage__list">
             <li v-for="z in CAR_ZONES.filter((c) => damagedZones.includes(c.id))" :key="z.id">
@@ -4083,7 +4103,7 @@ function assigneeName(orderId: string): string {
 }
 
 .cardamage__svg {
-  width: 140px;
+  width: min(100%, 320px);
   height: auto;
 }
 
@@ -4101,13 +4121,37 @@ function assigneeName(orderId: string): string {
   transition: fill 0.15s ease;
 }
 
+/* Las paredes 3D van un tono más oscuro que la cara superior (claro y oscuro). */
+.cd-zone.cd-zone--wall {
+  fill: var(--surface-2);
+  filter: brightness(0.9);
+}
+
 .cd-zone:hover {
   fill: var(--accent-soft);
 }
 
 .cd-zone--hit {
-  fill: var(--danger, #e5484d);
-  stroke: var(--danger, #e5484d);
+  fill: var(--bad, #c42030);
+  stroke: var(--bad, #c42030);
+}
+
+.cd-deco {
+  pointer-events: none;
+}
+
+.cd-line {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.cd-wheel {
+  fill: var(--border-strong);
+  stroke: var(--surface);
+  stroke-width: 2;
+  opacity: 0.75;
 }
 
 .cardamage__list {
@@ -4123,8 +4167,8 @@ function assigneeName(orderId: string): string {
 .cardamage__list li {
   padding: 0.15rem 0.55rem;
   border-radius: var(--radius-pill);
-  background: var(--danger-soft, #fdecec);
-  color: var(--danger, #e5484d);
+  background: var(--bad-soft, #fdecec);
+  color: var(--bad, #c42030);
   font-size: 0.72rem;
   font-weight: 700;
 }
