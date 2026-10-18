@@ -42,6 +42,7 @@ import {
   listParkingLots,
   listStations,
   setParkingOperationStatus,
+  parkParkingOperation,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
@@ -197,8 +198,6 @@ const moving = computed<MovingRow[]>(() => {
 });
 
 const spaceFor = reactive<Record<string, string>>({});
-const spaceCode = (id: string | null | undefined) =>
-  id ? dataset.value.spaces.find((s) => s.id === id)?.code ?? '' : '';
 
 /** Valet vivo de un item (para no duplicar la asignacion al parquear). */
 function liveValetOf(orderItemId: string): string | null {
@@ -670,6 +669,12 @@ const pendingTotal = computed(
           <StatusBadge :status="op.status" />
         </li>
       </ul>
+      <EmptyState
+        v-if="!historyPaged.length"
+        :title="historyEmpty.title"
+        :hint="historyEmpty.hint"
+        icon="clipboard"
+      />
     </template>
 
     <div v-if="viewing" class="overlay" @click.self="viewing = null">
