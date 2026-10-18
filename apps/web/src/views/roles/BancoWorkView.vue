@@ -1593,11 +1593,11 @@ function pickupAt(orderId: string): string | null {
   return assignment?.acceptedAt ?? assignment?.startedAt ?? assignment?.assignedAt ?? null;
 }
 
-/** Descripcion del espacio (punto B) cuando el vehiculo ya esta parqueado. */
+/** Descripcion del parqueadero (punto B) cuando el vehiculo ya esta parqueado. */
 function spaceLabel(spaceId: string | null): string {
   if (!spaceId) return 'En el parqueadero';
   const space = dataset.value.spaces.find((s) => s.id === spaceId);
-  return space ? `Espacio ${space.code} · ${space.zone}` : 'En el parqueadero';
+  return space ? `En el parqueadero · ${space.code} · zona ${space.zone}` : 'En el parqueadero';
 }
 
 /** Nombre del punto de referencia (estacion) al que corresponde un evento GPS. */

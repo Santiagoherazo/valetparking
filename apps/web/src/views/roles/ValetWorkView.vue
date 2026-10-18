@@ -5,15 +5,15 @@
  * Funciones:
  *   1. Recibir las llaves en la estacion y llevar el vehiculo al
  *      parqueadero (crea la operacion de parqueo en RECEIVED).
- *   2. Confirmar el parqueo: elegir la plaza al llegar y cerrar el traslado
- *      (RECEIVED -> PARKED). El traslado no se cierra solo.
+ *   2. Confirmar el parqueo: al llegar al parqueadero se cierra el traslado
+ *      (RECEIVED -> PARKED). Solo se indica el parqueadero, no hay plaza.
  *   3. Traer el vehiculo desde el parqueadero cuando el KEY le asigna un
  *      retiro (llaves/exits).
  *   4. Entregar el vehiculo al cliente (y cobrar si el BANCO delego el cobro).
  *   5. Ver el historial de entregas del turno.
  */
 
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import { sectionCounts, useSection } from '@/lib/role-nav';
 import { storeToRefs } from 'pinia';
 import Icon from '@/components/Icon.vue';
@@ -27,7 +27,6 @@ import CarTop from '@/components/CarTop.vue';
 import DeliveryModal from '@/components/DeliveryModal.vue';
 import CaptureMediaModal from '@/components/CaptureMediaModal.vue';
 import EvidenceSections from '@/components/EvidenceSections.vue';
-import SlotPicker from '@/components/SlotPicker.vue';
 import Pager from '@/components/ui/Pager.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
@@ -42,7 +41,6 @@ import {
   listParkingLots,
   listStations,
   setParkingOperationStatus,
-  parkParkingOperation,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
@@ -173,9 +171,9 @@ interface MovingRow {
 }
 
 /**
- * Vehiculos con las llaves ya tomadas que aun no tienen plaza: el valet los
- * lleva al parqueadero y el traslado sigue abierto hasta que elija la plaza y
- * confirme. Sin esto el carro queda en RECEIVED para siempre.
+ * Vehiculos con las llaves ya tomadas que aun no estan confirmados en el
+ * parqueadero: el valet los lleva y cierra el traslado al confirmar. Sin esto
+ * el carro queda en RECEIVED para siempre.
  */
 const moving = computed<MovingRow[]>(() => {
   const rows: MovingRow[] = [];
@@ -197,8 +195,6 @@ const moving = computed<MovingRow[]>(() => {
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
 });
 
-const spaceFor = reactive<Record<string, string>>({});
-
 /** Valet vivo de un item (para no duplicar la asignacion al parquear). */
 function liveValetOf(orderItemId: string): string | null {
   const hit = dataset.value.assignments.find(
@@ -211,7 +207,6 @@ function liveValetOf(orderItemId: string): string | null {
   return hit?.staffId ?? null;
 }
 
-const pickerOp = ref<MovingRow | null>(null);
 const confirming = ref<MovingRow | null>(null);
 
 async function confirmPark(payload: {
@@ -221,11 +216,6 @@ async function confirmPark(payload: {
 }): Promise<void> {
   const row = confirming.value;
   if (!row) return;
-  const spaceId = spaceFor[row.opId] ?? null;
-  if (false) {
-    error.value = 'Elige la plaza donde quedó el vehículo antes de confirmar.';
-    return;
-  }
   const ok = await run(async () => {
     if (payload.file) {
       const badFile = mediaProblem(payload.file);
@@ -238,12 +228,8 @@ async function confirmPark(payload: {
         description: payload.note || 'Foto de la placa',
       });
     }
-    // Solo indicamos parqueadero: confirmar parqueo pasa a PARKED.
-    if (spaceId) {
-      await parkParkingOperation(row.opId, spaceId);
-    } else {
-      await setParkingOperationStatus(row.opId, 'PARKED');
-    }
+    // Solo se indica el parqueadero: no se asigna plaza, pasa a PARKED.
+    await setParkingOperationStatus(row.opId, 'PARKED');
     // Deja registro de quien estaciono, sin pisar una asignacion existente.
     if (!liveValetOf(row.orderItemId) && auth.profile?.id) {
       await createAssignment({
@@ -258,14 +244,11 @@ async function confirmPark(payload: {
     module: 'parking',
     entityType: 'parking_operation',
     entityId: row.opId,
-    detail: { plate: row.plate, orderId: row.orderId, spaceId },
+    detail: { plate: row.plate, orderId: row.orderId },
     kind: 'user_action',
     status: 'success',
   });
-  if (ok) {
-    confirming.value = null;
-    delete spaceFor[row.opId];
-  }
+  if (ok) confirming.value = null;
 }
 
 /* ------------------- Ver el estado con el que llega el vehiculo ------------- */
@@ -350,11 +333,6 @@ const currentOrderId = computed(
     null,
 );
 
-const hasActiveJob = computed(
-  () =>
-    pickups.value.length + moving.value.length + retiros.value.length + delegated.value.length > 0,
-);
-
 const geo = useGeoTracking({
   orderId: () => currentOrderId.value,
   branchId: () => branchId.value,
@@ -365,14 +343,38 @@ const geo = useGeoTracking({
 const {
   active: geoActive,
   error: geoError,
-  insideLotId: geoInsideLotId,
-  lastDistanceM: geoDistanceM,
+  places: geoPlaces,
 } = geo;
 
-/** Solo se rastrea cuando hay trabajo en curso y hay geocercas que vigilar. */
-const trackingReady = computed(
-  () => hasActiveJob.value && lots.value.length + stations.value.length > 0,
+/** Nombre de un punto de referencia (parqueadero o estacion) para mostrarlo. */
+function geoPlaceName(place: { id: string; kind: 'lot' | 'station' }): string {
+  if (place.kind === 'lot') {
+    return lots.value.find((l) => l.id === place.id)?.name ?? 'Parqueadero';
+  }
+  return stations.value.find((s) => s.id === place.id)?.name ?? 'Punto de referencia';
+}
+
+/** Parqueadero de la sede: es lo unico que se indica al confirmar. */
+const parkingLotName = computed(
+  () => lots.value.find((l) => l.isActive)?.name ?? lots.value[0]?.name ?? 'Parqueadero',
 );
+
+/** Texto corto de "donde estas": dentro de un punto o a cuantos metros. */
+const geoWhere = computed(() => {
+  const inside = geoPlaces.value.filter((p) => p.inside);
+  if (inside.length > 0) {
+    return `dentro de ${inside.map(geoPlaceName).join(' y ')}`;
+  }
+  const nearest = geoPlaces.value[0];
+  return nearest ? `a ${nearest.distanceM} m de ${geoPlaceName(nearest)}` : 'ubicándote…';
+});
+
+/**
+ * El GPS se enciende siempre que haya geocercas cargadas: la interfaz debe
+ * decir en que punto de referencia esta el valet, con o sin trabajo en curso.
+ * Los eventos de bitacora siguen atados a la orden (se registran al cruzar).
+ */
+const trackingReady = computed(() => lots.value.length + stations.value.length > 0);
 watch(
   trackingReady,
   (on) => {
@@ -492,17 +494,28 @@ const pendingTotal = computed(
     <p v-if="!store.live" class="banner banner--info">
       Las acciones operativas requieren el modo live (Supabase configurado).
     </p>
-    <p v-if="store.live && geoActive" class="geo">
-      <Icon name="pin" :size="13" />
-      <span>Seguimiento GPS activo</span>
-      <span v-if="geoInsideLotId" class="geo__state">· dentro del parqueadero</span>
-      <span v-else-if="geoDistanceM != null" class="geo__state">
-        · a {{ geoDistanceM }} m del parqueadero
-      </span>
-    </p>
+    <div v-if="store.live && geoActive" class="geo">
+      <p class="geo__head">
+        <Icon name="pin" :size="13" />
+        <span>Seguimiento GPS activo</span>
+        <span class="geo__state">· {{ geoWhere }}</span>
+      </p>
+      <ul v-if="geoPlaces.length" class="geo__points">
+        <li
+          v-for="place in geoPlaces"
+          :key="place.id"
+          class="geo__point"
+          :class="{ 'geo__point--in': place.inside }"
+        >
+          <span class="geo__dot" aria-hidden="true" />
+          <span class="geo__name">{{ geoPlaceName(place) }}</span>
+          <span class="geo__dist">{{ place.inside ? 'Estás aquí' : `${place.distanceM} m` }}</span>
+        </li>
+      </ul>
+    </div>
     <p v-else-if="store.live && geoError" class="geo geo--warn">
       <Icon name="pin" :size="13" />
-      <span>{{ geoError }} La bitácora del parqueadero no se registrará.</span>
+      <span>{{ geoError }} No podremos mostrarte dentro de los puntos de referencia.</span>
     </p>
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
@@ -563,7 +576,6 @@ const pendingTotal = computed(
           <StatusBadge status="RECEIVED" label="En traslado" />
         </div>
         <p class="job__client">{{ row.client }}</p>
-        <!-- Solo indicar parqueadero: ya no se exige elegir plaza -->
         <UiButton class="job__primary" variant="primary" size="lg" full-width icon="parking"
           :disabled="busy || !store.live" @click="confirming = row">
           Confirmar parqueo
@@ -577,7 +589,7 @@ const pendingTotal = computed(
       </li>
     </ul>
     <EmptyState v-else-if="tab === 'moving'" title="No hay vehículos en traslado."
-      hint="Al recibir las llaves de un vehículo queda aquí hasta que le asignes plaza y confirmes el parqueo."
+      hint="Al recibir las llaves de un vehículo queda aquí hasta que confirmes el parqueo en el parqueadero."
       icon="car" />
 
     <!-- Entregas delegadas -->
@@ -712,20 +724,11 @@ const pendingTotal = computed(
       @cancel="takingKeys = null"
     />
 
-    <SlotPicker
-      :open="pickerOp !== null"
-      :model-value="pickerOp ? spaceFor[pickerOp.opId] ?? '' : ''"
-      :plate="pickerOp?.plate ?? ''"
-      :branch-id="branchId"
-      @update:open="(v: boolean) => { if (!v) pickerOp = null; }"
-      @update:model-value="(v: string) => { if (pickerOp) spaceFor[pickerOp.opId] = v; }"
-    />
-
     <CaptureMediaModal
       v-if="confirming"
       title="Confirmar parqueo"
-      subtitle="Solo indica que el vehículo está en el parqueadero."
-      hint="Confirma el parqueo para que pase a PARKED."
+      :subtitle="`Parqueadero: ${parkingLotName}`"
+      hint="Sin plazas: confirma para dejar el vehículo en el parqueadero y pase a PARKED."
       confirm-label="Confirmar parqueo"
       :required="false"
       :server-error="error"
@@ -1117,19 +1120,63 @@ const pendingTotal = computed(
 /* Aviso de seguimiento GPS (geocercas). */
 .geo {
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  flex-direction: column;
+  gap: 0.45rem;
   font-size: 0.74rem;
   color: var(--text-2);
-  padding: 0.35rem 0.6rem;
+  padding: 0.45rem 0.6rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
+.geo__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
 .geo__state {
   color: var(--muted);
 }
+.geo__points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.geo__point {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-2);
+}
+.geo__point--in {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.geo__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.geo__dist {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.geo__point--in .geo__dist {
+  color: var(--accent);
+}
 .geo--warn {
+  flex-direction: row;
+  align-items: center;
   color: var(--warn);
   border-color: var(--warn);
 }

@@ -36,6 +36,18 @@ interface Fence extends GeoPoint {
   radiusM: number;
 }
 
+/**
+ * Un punto de referencia (parqueadero o estacion) con la distancia real del
+ * valet y si esta dentro de su geocerca. Es lo que la interfaz usa para decir
+ * "donde estas" dentro de los puntos de la aplicacion.
+ */
+export interface GeoPlace {
+  id: string;
+  kind: 'lot' | 'station';
+  distanceM: number;
+  inside: boolean;
+}
+
 export function useGeoTracking(context: GeoTrackingContext) {
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
   const active = ref(false);
@@ -43,6 +55,11 @@ export function useGeoTracking(context: GeoTrackingContext) {
   /** Parqueadero en el que esta el valet ahora (null si esta fuera). */
   const insideLotId = ref<string | null>(null);
   const lastDistanceM = ref<number | null>(null);
+  /**
+   * Todos los puntos de referencia con la distancia del valet y si esta
+   * dentro. Se recalcula con cada lectura de GPS (cada 10 s como maximo).
+   */
+  const places = ref<GeoPlace[]>([]);
 
   let watchId: number | null = null;
   let lastEvalAt = 0;
@@ -87,6 +104,9 @@ export function useGeoTracking(context: GeoTrackingContext) {
     point: GeoPoint,
     accuracyM: number | null,
   ): Promise<void> {
+    // La bitacora cuelga de la orden: sin trabajo en curso solo se muestra la
+    // posicion en pantalla, no se escribe el evento.
+    if (!context.orderId()) return;
     const distanceM = Math.round(haversineMeters(point, fence));
     try {
       await recordTrackingEvent({
@@ -119,15 +139,22 @@ export function useGeoTracking(context: GeoTrackingContext) {
       ? position.coords.accuracy
       : null;
 
+    // Geocercas activas ahora (parqueaderos + puntos de referencia), con la
+    // distancia de cada una para poder decir "donde estas" en la interfaz.
+    const nextInside = new Map<string, Fence>();
+    const nextPlaces: GeoPlace[] = [];
+    for (const fence of [...lotFences(), ...stationFences()]) {
+      const { inside, distanceM } = withinGeofence(point, fence);
+      const distance = Math.round(distanceM);
+      nextPlaces.push({ id: fence.id, kind: fence.kind, distanceM: distance, inside });
+      if (inside) nextInside.set(fence.id, fence);
+    }
+    nextPlaces.sort((a, b) => a.distanceM - b.distanceM);
+    places.value = nextPlaces;
+
     // Distancia al parqueadero mas cercano (solo para la pista de UI).
     const nearestLot = nearestGeofence(point, lotFences());
     lastDistanceM.value = nearestLot ? Math.round(nearestLot.distanceM) : null;
-
-    // Geocercas activas ahora (parqueaderos + puntos de referencia).
-    const nextInside = new Map<string, Fence>();
-    for (const fence of [...lotFences(), ...stationFences()]) {
-      if (withinGeofence(point, fence).inside) nextInside.set(fence.id, fence);
-    }
 
     // Salidas: estaba dentro y ya no.
     for (const [id, fence] of insideFences) {
@@ -157,6 +184,7 @@ export function useGeoTracking(context: GeoTrackingContext) {
     error.value = null;
     lastEvalAt = 0;
     insideFences = new Map();
+    places.value = [];
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
       maximumAge: 15_000,
@@ -172,9 +200,10 @@ export function useGeoTracking(context: GeoTrackingContext) {
     active.value = false;
     insideFences = new Map();
     insideLotId.value = null;
+    places.value = [];
   }
 
   onBeforeUnmount(stop);
 
-  return { supported, active, error, insideLotId, lastDistanceM, start, stop };
+  return { supported, active, error, insideLotId, lastDistanceM, places, start, stop };
 }

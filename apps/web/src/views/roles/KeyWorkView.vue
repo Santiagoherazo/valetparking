@@ -2,10 +2,11 @@
 /**
  * Estacion de trabajo del KEY: parqueadero.
  *
- * Administra los tickets del patio: marca listo un retiro (asignando quien lo
- * lleva) cuando el banco lo solicita. El valet es quien recibe el vehiculo,
- * elige la plaza y confirma el parqueo; aqui ya no se asignan plazas. La salida
- * la pide el banco, no el parqueadero: aqui no se pide firma.
+ * Administra los tickets del patio: aqui se da salida a los vehiculos (pase a
+ * EXIT_REQUESTED) y se marcan listos para entrega (asignando quien lo lleva).
+ * El valet recibe el vehiculo y confirma el parqueo en el parqueadero; no hay
+ * plazas que asignar. El banco puede pedir el retiro por el cliente, pero la
+ * salida fisica la da el parqueadero. Aqui no se pide firma.
  */
 
 import { computed, onMounted, ref } from 'vue';
@@ -25,9 +26,11 @@ import { useOpsAction } from '@/composables/useOpsAction';
 import { useNow } from '@/composables/useNow';
 import {
   listAssignableValets,
+  listParkingLots,
   setOrderDeliveryAssignment,
   setParkingOperationStatus,
   type AssignableValet,
+  type ParkingLotOption,
 } from '@/core/operations';
 import { notifyPush } from '@/lib/notifications';
 import { duration, time } from '@/lib/format';
@@ -56,13 +59,21 @@ function inBranch(orderBranchId: string): boolean {
 }
 
 const NEXT: Partial<Record<ParkingOperationStatus, ParkingOperationStatus>> = {
+  PARKED: 'EXIT_REQUESTED',
   EXIT_REQUESTED: 'READY_FOR_DELIVERY',
 };
 const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
+  PARKED: 'Dar salida',
   EXIT_REQUESTED: 'Marcar listo',
 };
 
 const valets = ref<AssignableValet[]>([]);
+const lots = ref<ParkingLotOption[]>([]);
+
+/** Parqueadero de la sede: aqui ya no se asignan plazas, solo el parqueadero. */
+const parkingLotName = computed(
+  () => lots.value.find((l) => l.isActive)?.name ?? lots.value[0]?.name ?? branchName.value,
+);
 
 /**
  * Valets a los que el key puede dejar el vehiculo.
@@ -78,6 +89,11 @@ onMounted(async () => {
   } catch (cause) {
     error.value = String(cause);
   }
+  try {
+    lots.value = await listParkingLots(branchId.value);
+  } catch {
+    lots.value = [];
+  }
 });
 
 const valetName = (id: string | null | undefined): string => {
@@ -89,10 +105,6 @@ const valetName = (id: string | null | undefined): string => {
 const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
 const orderOf = (id: string) => dataset.value.orders.find((o) => o.id === id);
 const spaceOf = (id: string | null) => (id ? dataset.value.spaces.find((s) => s.id === id) : undefined);
-
-const availableSpaces = computed(() =>
-  dataset.value.spaces.filter((s) => s.status === 'AVAILABLE'),
-);
 
 const ordersById = computed(() => new Map(dataset.value.orders.map((o) => [o.id, o] as const)));
 
@@ -108,7 +120,7 @@ const activeOperations = computed(() =>
     .sort((a, b) => (a.entryAt ?? '').localeCompare(b.entryAt ?? '')),
 );
 
-/** Busca por placa sin importar guiones, espacios ni mayusculas. */
+/** Busca por placa sin importar guiones ni mayusculas. */
 const search = ref('');
 const needle = computed(() => search.value.trim().toUpperCase().replace(/[\s.-]/g, ''));
 
@@ -138,7 +150,9 @@ async function advance(op: { id: string; status: ParkingOperationStatus; orderIt
 /* --------------------------- Marcar listo (retiro) ------------------------- */
 
 /**
- * El retiro lo pide el BANCO, pero el conductor que trae el vehiculo de vuelta
+ * Dar salida es avanzar PARKED -> EXIT_REQUESTED (lo hace el parqueadero);
+ * marcar listo es EXIT_REQUESTED -> READY_FOR_DELIVERY. El conductor que lleva
+ * el vehiculo de vuelta
  * al punto de entrega se asigna aqui, al marcarlo listo. Elegirlo avisa al
  * BANCO quien va en camino.
  */
@@ -246,6 +260,7 @@ function elapsed(entryAt: string | null): string {
       <div class="hero__top">
         <div>
           <span class="hero__tag">Key · {{ branchName }}</span>
+        <span class="dbg">DBG {{ parkingLotName }} | {{ lots.length }}</span>
           <p class="hero__num">{{ activeOperations.length }}</p>
           <p class="hero__label">vehículos a tu cargo</p>
         </div>
@@ -256,7 +271,7 @@ function elapsed(entryAt: string | null): string {
           icon="timer" tone="warn" hint="Marcarlas listas" />
         <StatTile label="Listos para entrega" :value="activeOperations.filter((op) => op.status === 'READY_FOR_DELIVERY').length"
           icon="circle-check" tone="good" hint="Esperando al valet" />
-        <StatTile label="Espacios libres" :value="availableSpaces.length" icon="warehouse" tone="neutral" hint="Disponibles ahora" />
+        <StatTile label="En traslado" :value="activeOperations.filter((op) => op.status === 'RECEIVED').length" icon="car" tone="ink" hint="Llaves tomadas, van al parqueadero" />
       </StatRail>
     </header>
 
@@ -289,8 +304,8 @@ function elapsed(entryAt: string | null): string {
             <dd class="facts__value">{{ valetName(orderOf(op.orderId)?.deliveryAssignedTo) }}</dd>
           </div>
           <div class="facts__item">
-            <dt class="facts__label"><Icon name="pin" :size="13" /> Espacio</dt>
-            <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? '—' }}</dd>
+            <dt class="facts__label"><Icon name="pin" :size="13" /> Parqueadero</dt>
+            <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? parkingLotName }}</dd>
           </div>
           <div class="facts__item">
             <dt class="facts__label"><Icon name="clock" :size="13" /> Ingreso</dt>
@@ -302,7 +317,7 @@ function elapsed(entryAt: string | null): string {
           </div>
         </dl>
         <UiButton v-if="NEXT[op.status]" class="job__primary" variant="primary" size="lg" full-width
-          :icon="op.status === 'EXIT_REQUESTED' ? 'check' : op.status === 'DELIVERED' ? 'circle-check' : 'send'"
+          :icon="op.status === 'PARKED' ? 'logout' : op.status === 'EXIT_REQUESTED' ? 'check' : op.status === 'DELIVERED' ? 'circle-check' : 'send'"
           :disabled="busy || !store.live" @click="primaryAction(op)">
           {{ ACTION[op.status] }}
         </UiButton>
