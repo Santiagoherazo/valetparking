@@ -41,7 +41,7 @@ import {
   listOrderMedia,
   listParkingLots,
   listStations,
-  parkParkingOperation,
+  setParkingOperationStatus,
   uploadOrderMedia,
   type OrderMediaItem,
   type ParkingLotOption,
@@ -222,8 +222,8 @@ async function confirmPark(payload: {
 }): Promise<void> {
   const row = confirming.value;
   if (!row) return;
-  const spaceId = spaceFor[row.opId];
-  if (!spaceId) {
+  const spaceId = spaceFor[row.opId] ?? null;
+  if (false) {
     error.value = 'Elige la plaza donde quedó el vehículo antes de confirmar.';
     return;
   }
@@ -239,9 +239,12 @@ async function confirmPark(payload: {
         description: payload.note || 'Foto de la placa',
       });
     }
-    // Plaza + PARKED en una sola escritura: el trigger de espacios no marca la
-    // plaza ocupada si el cambio de estado falla (o al reves).
-    await parkParkingOperation(row.opId, spaceId);
+    // Solo indicamos parqueadero: confirmar parqueo pasa a PARKED.
+    if (spaceId) {
+      await parkParkingOperation(row.opId, spaceId);
+    } else {
+      await setParkingOperationStatus(row.opId, 'PARKED');
+    }
     // Deja registro de quien estaciono, sin pisar una asignacion existente.
     if (!liveValetOf(row.orderItemId) && auth.profile?.id) {
       await createAssignment({
@@ -561,16 +564,9 @@ const pendingTotal = computed(
           <StatusBadge status="RECEIVED" label="En traslado" />
         </div>
         <p class="job__client">{{ row.client }}</p>
-        <button type="button" class="slotbtn" @click="pickerOp = row">
-          <Icon name="pin" :size="16" />
-          <span class="slotbtn__txt">
-            <span class="slotbtn__label">Plaza</span>
-            <span class="slotbtn__val">{{ spaceCode(spaceFor[row.opId]) || 'Sin asignar' }}</span>
-          </span>
-          <span class="slotbtn__go">Elegir plaza <Icon name="chevron-right" :size="16" /></span>
-        </button>
+        <!-- Solo indicar parqueadero: ya no se exige elegir plaza -->
         <UiButton class="job__primary" variant="primary" size="lg" full-width icon="parking"
-          :disabled="busy || !store.live || !spaceFor[row.opId]" @click="confirming = row">
+          :disabled="busy || !store.live" @click="confirming = row">
           Confirmar parqueo
         </UiButton>
         <div class="job__row">
@@ -729,8 +725,8 @@ const pendingTotal = computed(
     <CaptureMediaModal
       v-if="confirming"
       title="Confirmar parqueo"
-      :subtitle="`${confirming.plate} · Plaza ${spaceCode(spaceFor[confirming.opId]) || 'sin asignar'}`"
-      hint="Foto de la placa (opcional) para dejar constancia de dónde quedó estacionado."
+      subtitle="Solo indica que el vehículo está en el parqueadero."
+      hint="Confirma el parqueo para que pase a PARKED."
       confirm-label="Confirmar parqueo"
       :required="false"
       :server-error="error"
