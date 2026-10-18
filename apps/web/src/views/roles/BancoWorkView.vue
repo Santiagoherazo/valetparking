@@ -193,23 +193,6 @@ function defaultReceivedStation(): string {
 /** Cambio de fase visible: recibe, pide retiro o entrega. */
 const tab = useSection(['ingresos', 'operacion', 'entregas', 'historial'] as const, 'ingresos');
 
-/** Al cambiar de fase lleva el foco al primer campo útil de esa fase. */
-watch(tab, async (value) => {
-  await nextTick();
-  const target =
-    value === 'ingresos'
-      ? nameInput.value
-      : value === 'operacion'
-        ? searchOpInput.value
-        : value === 'entregas'
-          ? searchEntInput.value
-          : value === 'historial'
-            ? searchHistInput.value
-            : null;
-  target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  target?.focus({ preventScroll: true });
-});
-
 /**
  * Firma en pantalla dedicada: en vez de un lienzo dentro del formulario, el
  * operario pasa el celular al cliente y firma a pantalla completa.
