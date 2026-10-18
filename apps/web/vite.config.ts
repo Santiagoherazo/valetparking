@@ -39,7 +39,11 @@ export default defineConfig({
         ],
       },
       injectManifest: {
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico}'],
+        // `html` va fuera del precache: el shell siempre se trae de red para
+        // que un deploy nuevo se vea de inmediato. Precachear `index.html`
+        // dejaba un shell viejo (con hashes de JS antiguos) servido desde
+        // cache, y la interfaz del VALET "no cargaba" hasta un hard-refresh.
+        globPatterns: ['**/*.{js,css,woff2,png,svg,ico}'],
         // Los nucleos de Tesseract (tres variantes de ~3.9 MB que se eligen en
         // runtime segun SIMD) no van al precache: sumaban ~11.7 MB inutiles.
         // El `worker.min.js` (111 KB) si se precachea.

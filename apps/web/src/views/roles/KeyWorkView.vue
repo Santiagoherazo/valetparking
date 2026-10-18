@@ -260,7 +260,6 @@ function elapsed(entryAt: string | null): string {
       <div class="hero__top">
         <div>
           <span class="hero__tag">Key · {{ branchName }}</span>
-        <span class="dbg">DBG {{ parkingLotName }} | {{ lots.length }}</span>
           <p class="hero__num">{{ activeOperations.length }}</p>
           <p class="hero__label">vehículos a tu cargo</p>
         </div>
