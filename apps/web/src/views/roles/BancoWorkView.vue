@@ -59,6 +59,7 @@ import {
   setOrderDeliveryAssignment,
   setOrderDeliveryLocation,
   setOrderDestination,
+  setOrderPaymentOwner,
   setOrderReceivedBy,
   setOrderStatus,
   revertOrder,
@@ -158,6 +159,8 @@ const retiro = reactive({
   sectorId: '',
   /** Lugar de entrega en texto libre cuando el destino es "Otro". */
   deliveryLocation: '',
+  /** Quien cobra al entregar: BANK (banco) o DELIVERER (el valet que entregue). */
+  paymentOwner: 'BANK' as 'BANK' | 'DELIVERER',
 });
 
 /**
@@ -170,12 +173,14 @@ function defaultRetiro(): {
   destinationStationId: string;
   sectorId: string;
   deliveryLocation: string;
+  paymentOwner: 'BANK' | 'DELIVERER';
 } {
   const single = restaurants.value.length === 1 ? restaurants.value[0] : undefined;
   return {
     destinationStationId: single?.id ?? '',
     sectorId: assignedStation.value?.defaultSectorId ?? '',
     deliveryLocation: '',
+    paymentOwner: 'BANK',
   };
 }
 
@@ -891,6 +896,11 @@ function opStatusOf(orderId: string): ParkingOperationStatus | null {
   return opOf(orderId)?.status ?? null;
 }
 
+/** Quien cobra al entregar segun la decision tomada al solicitar el retiro. */
+function paymentOwnerOf(orderId: string): 'BANK' | 'DELIVERER' {
+  return opOf(orderId) ? (orderOfId(orderId)?.paymentOwner ?? 'BANK') : 'BANK';
+}
+
 /**
  * Estado del vehiculo recibido segun su operacion de parqueo:
  *   sin operacion -> en espera de que el valet recoja las llaves;
@@ -1257,6 +1267,9 @@ async function requestExit(row: ExitRow): Promise<boolean> {
       row.orderId,
       isOther ? retiro.deliveryLocation.trim() || null : null,
     );
+    // Quien cobra al entregar: DELIVERER queda como intencion y se resuelve
+    // sola cuando el KEY asigna el conductor (assign_delivery_driver).
+    await setOrderPaymentOwner(row.orderId, retiro.paymentOwner);
     await setParkingOperationStatus(row.opId, 'EXIT_REQUESTED');
     return true;
   }, `Retiro solicitado · ${row.plate}`);
@@ -2475,6 +2488,17 @@ function assigneeName(orderId: string): string {
                 <dt class="facts__label">Solicitado</dt>
                 <dd class="facts__value">{{ dateTime(exitOf(row).requestedAt) }}</dd>
               </div>
+              <div class="facts__item">
+                <dt class="facts__label">Cobra</dt>
+                <dd class="facts__value">
+                  <span
+                    class="pay-pill"
+                    :class="`pay-pill--${paymentOwnerOf(row.orderId)}`"
+                  >
+                    {{ paymentOwnerOf(row.orderId) === 'DELIVERER' ? 'Valet' : 'Banco' }}
+                  </span>
+                </dd>
+              </div>
             </dl>
             <div class="wa-block">
               <div class="wa-block__head">
@@ -2870,6 +2894,33 @@ function assigneeName(orderId: string): string {
             <option v-for="s in sectors" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
         </label>
+        <div class="field field--span retiro-pay">
+          <span class="field__label">¿Quién cobra al entregar?</span>
+          <div class="retiro-pay__opts" role="radiogroup" aria-label="Quien cobra al entregar">
+            <button
+              type="button"
+              class="retiro-pay__opt"
+              :class="{ 'retiro-pay__opt--on': retiro.paymentOwner === 'BANK' }"
+              :aria-checked="retiro.paymentOwner === 'BANK'"
+              role="radio"
+              @click="retiro.paymentOwner = 'BANK'"
+            >
+              <Icon name="building" :size="16" />
+              <span class="retiro-pay__name">El banco (yo)</span>
+            </button>
+            <button
+              type="button"
+              class="retiro-pay__opt"
+              :class="{ 'retiro-pay__opt--on': retiro.paymentOwner === 'DELIVERER' }"
+              :aria-checked="retiro.paymentOwner === 'DELIVERER'"
+              role="radio"
+              @click="retiro.paymentOwner = 'DELIVERER'"
+            >
+              <Icon name="car" :size="16" />
+              <span class="retiro-pay__name">El valet que entregue</span>
+            </button>
+          </div>
+        </div>
       </div>
       <p class="hint">El valet que lo trae de vuelta se asigna desde el key.</p>
       <template #footer>
@@ -3574,6 +3625,59 @@ function assigneeName(orderId: string): string {
 
 .delegate__controls select {
   max-width: 12rem;
+}
+
+/* Pregunta de cobro en la hoja de retiro: dos opciones tipo radio. */
+.retiro-pay__opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.retiro-pay__opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.75rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.retiro-pay__opt--on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.retiro-pay__name {
+  line-height: 1.2;
+}
+
+/* Pill "Cobra: Banco / Valet" en la tarjeta del retiro. */
+.pay-pill {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.pay-pill--BANK {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.pay-pill--DELIVERER {
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .facts {

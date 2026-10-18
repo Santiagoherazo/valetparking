@@ -150,6 +150,8 @@ export interface DemoOrder {
   destinationStationId?: string | null;
   deliveryLocation?: string | null;
   paymentDelegatedTo?: string | null;
+  /** Quien cobra al entregar: BANK (banco) o DELIVERER (valet que entregue). */
+  paymentOwner?: 'BANK' | 'DELIVERER';
   sectorId?: string | null;
   receivedBy?: string | null;
   deliveredBy?: string | null;

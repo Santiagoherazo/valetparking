@@ -1455,6 +1455,29 @@ export async function setOrderDeliveryLocation(
   }
 }
 
+/**
+ * Quien cobra al entregar: se decide al solicitar el retiro. `DELIVERER`
+ * significa "el valet que entregue" y la delegacion se resuelve sola cuando
+ * el KEY asigna el conductor (assign_delivery_driver); `BANK` es el banco.
+ */
+export async function setOrderPaymentOwner(
+  orderId: string,
+  owner: 'BANK' | 'DELIVERER',
+): Promise<void> {
+  const patch = { payment_owner: owner };
+  try {
+    const { error } = await requireSupabase()
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId);
+    if (error) throw new Error(describeError(error));
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    markOffline();
+    await queueUpdate('orders', orderId, patch);
+  }
+}
+
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   try {
     const { error } = await requireSupabase()

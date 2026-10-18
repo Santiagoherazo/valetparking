@@ -210,6 +210,7 @@ interface RawOrder {
   delivered_by: string | null;
   delivery_assigned_to: string | null;
   payment_delegated_to: string | null;
+  payment_owner: string | null;
   coupon_id: string | null;
   status: OrderStatus;
   source: OrderSource;
@@ -566,6 +567,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     deliveredBy: o.delivered_by,
     deliveryAssignedTo: o.delivery_assigned_to,
     paymentDelegatedTo: o.payment_delegated_to,
+    paymentOwner: o.payment_owner === 'DELIVERER' ? 'DELIVERER' : 'BANK',
     couponId: o.coupon_id,
     status: o.status,
     source: o.source,

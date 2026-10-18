@@ -48,6 +48,7 @@ export const {
   parkParkingOperation,
   setOrderDestination,
   setOrderDeliveryLocation,
+  setOrderPaymentOwner,
   setOrderItemStatus,
   createInspection,
   addInspectionPhoto,
