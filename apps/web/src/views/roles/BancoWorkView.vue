@@ -203,19 +203,51 @@ const signOpen = ref(false);
 const DAMAGE_CHIPS = ['Rayón', 'Golpe', 'Vidrio roto', 'Espejo', 'Llanta', 'Óxido'] as const;
 const chipsOn = ref<string[]>([]);
 
+/** Zonas del esquema del carro: un toque marca la zona como dañada. */
+const CAR_ZONES = [
+  { id: 'front', label: 'Frontal' },
+  { id: 'hood', label: 'Capó' },
+  { id: 'roof', label: 'Techo' },
+  { id: 'trunk', label: 'Maletero' },
+  { id: 'rear', label: 'Trasero' },
+  { id: 'left', label: 'Lado izquierdo' },
+  { id: 'right', label: 'Lado derecho' },
+] as const;
+type CarZoneId = (typeof CAR_ZONES)[number]['id'];
+const damagedZones = ref<CarZoneId[]>([]);
+
+function toggleZone(id: CarZoneId): void {
+  const i = damagedZones.value.indexOf(id);
+  if (i >= 0) damagedZones.value.splice(i, 1);
+  else damagedZones.value.push(id);
+  form.hasDamage = damagedZones.value.length > 0 || chipsOn.value.length > 0;
+  syncZoneNotes();
+}
+
+/** Las zonas dañadas se escriben en observaciones junto a los chips. */
+function syncZoneNotes(): void {
+  const zoneLabels = CAR_ZONES.filter((z) => damagedZones.value.includes(z.id)).map((z) => z.label);
+  const free = form.observations
+    .split(' · ')
+    .map((s) => s.trim())
+    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s) && !CAR_ZONES.some((z) => z.label === s));
+  form.observations = [...zoneLabels, ...chipsOn.value, ...free].join(' · ');
+}
+
 function syncChips(): void {
   const free = form.observations
     .split(' · ')
     .map((s) => s.trim())
-    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s));
-  form.observations = [...chipsOn.value, ...free].join(' · ');
+    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s) && !CAR_ZONES.some((z) => z.label === s));
+  form.observations = [...CAR_ZONES.filter((z) => damagedZones.value.includes(z.id)).map((z) => z.label), ...chipsOn.value, ...free].join(' · ');
+  form.hasDamage = damagedZones.value.length > 0 || chipsOn.value.length > 0;
 }
 
 function toggleDamageChip(label: string): void {
   const i = chipsOn.value.indexOf(label);
   if (i >= 0) chipsOn.value.splice(i, 1);
   else chipsOn.value.push(label);
-  if (chipsOn.value.length) form.hasDamage = true;
+  form.hasDamage = damagedZones.value.length > 0 || chipsOn.value.length > 0;
   syncChips();
 }
 /**
@@ -408,6 +440,7 @@ function resetForm(): void {
   firmaDone.value = false;
   signOpen.value = false;
   chipsOn.value = [];
+  damagedZones.value = [];
 }
 
 const lookupState = ref<'idle' | 'found' | 'new'>('idle');
@@ -1921,7 +1954,6 @@ function assigneeName(orderId: string): string {
         Conserve este recibo. El vehículo sera trasladado al parqueadero y entregado contra
         presentacion del mismo.
       </p>
-      <p class="receipt__auto">Se cerrará solo en unos segundos para el siguiente registro.</p>
       <template #footer>
         <div class="receipt__actions">
           <UiButton variant="primary" size="lg" icon="file" @click="printReceipt">Imprimir</UiButton>
@@ -2270,10 +2302,57 @@ function assigneeName(orderId: string): string {
             ></textarea>
           </label>
         </div>
-        <label class="field field--check">
-          <input v-model="form.hasDamage" type="checkbox" />
-          <span>Presenta daños visibles</span>
-        </label>
+        <div class="cardamage">
+          <p class="cardamage__hint">Marca las zonas con daños en el esquema</p>
+          <svg class="cardamage__svg" viewBox="0 0 200 340" role="img" aria-label="Esquema del vehículo para marcar daños">
+            <!-- carrocería base -->
+            <rect x="40" y="20" width="120" height="300" rx="28" class="cd-body" />
+            <!-- PARACHOQUES DELANTERO -->
+            <rect x="48" y="8" width="104" height="18" rx="8" class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('front') }"
+              @click="toggleZone('front')"
+            />
+            <!-- CAPÓ -->
+            <path
+              d="M48 48 Q48 32 62 28 L138 28 Q152 32 152 48 L152 96 L48 96 Z"
+              class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('hood') }"
+              @click="toggleZone('hood')"
+            />
+            <!-- TECHO -->
+            <rect x="48" y="104" width="104" height="110" rx="8" class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('roof') }"
+              @click="toggleZone('roof')"
+            />
+            <!-- MALETERO -->
+            <path
+              d="M48 222 L152 222 L152 288 Q152 304 138 308 L62 308 Q48 304 48 288 Z"
+              class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('trunk') }"
+              @click="toggleZone('trunk')"
+            />
+            <!-- PARACHOQUES TRASERO -->
+            <rect x="48" y="314" width="104" height="18" rx="8" class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('rear') }"
+              @click="toggleZone('rear')"
+            />
+            <!-- LADO IZQUIERDO -->
+            <rect x="28" y="96" width="16" height="150" rx="6" class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('left') }"
+              @click="toggleZone('left')"
+            />
+            <!-- LADO DERECHO -->
+            <rect x="156" y="96" width="16" height="150" rx="6" class="cd-zone"
+              :class="{ 'cd-zone--hit': damagedZones.includes('right') }"
+              @click="toggleZone('right')"
+            />
+          </svg>
+          <ul v-if="damagedZones.length" class="cardamage__list">
+            <li v-for="z in CAR_ZONES.filter((c) => damagedZones.includes(c.id))" :key="z.id">
+              {{ z.label }}
+            </li>
+          </ul>
+        </div>
         </div>
       </div>
 
@@ -2522,7 +2601,7 @@ function assigneeName(orderId: string): string {
         :title="search ? 'Sin resultados.' : 'No hay vehículos en la sede.'"
         :hint="
           search
-            ? 'Prueba con otra placa, cliente u orden.'
+            ? 'No se encontraron resultados.'
             : 'Registra un vehículo en Ingresos: aparece aquí con su placa y hora.'
         "
       >
@@ -2713,7 +2792,7 @@ function assigneeName(orderId: string): string {
           :title="search ? 'Sin resultados.' : 'Aún no hay vehículos en el historial.'"
           :hint="
             search
-              ? 'Prueba con otra placa, cliente u orden.'
+              ? 'No se encontraron resultados.'
               : 'Aquí quedan los vehículos entregados y las órdenes completadas.'
           "
         >
@@ -3598,12 +3677,6 @@ function assigneeName(orderId: string): string {
   color: var(--bad);
 }
 
-.receipt__auto {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--accent-text);
-}
-
 .receipt__actions {
   display: flex;
   gap: 0.6rem;
@@ -3887,6 +3960,69 @@ function assigneeName(orderId: string): string {
   border-color: var(--accent-line);
   background: var(--accent-soft);
   color: var(--accent-text);
+}
+
+/* Esquema de carro: zonas clickeables para marcar daños. */
+.cardamage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.cardamage__hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.cardamage__svg {
+  width: 140px;
+  height: auto;
+}
+
+.cd-body {
+  fill: var(--surface-2);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.cd-zone {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+  cursor: pointer;
+  transition: fill 0.15s ease;
+}
+
+.cd-zone:hover {
+  fill: var(--accent-soft);
+}
+
+.cd-zone--hit {
+  fill: var(--danger, #e5484d);
+  stroke: var(--danger, #e5484d);
+}
+
+.cardamage__list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cardamage__list li {
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft, #fdecec);
+  color: var(--danger, #e5484d);
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
 /* Tarjeta de firma: abre la pantalla dedicada para firmar. */
