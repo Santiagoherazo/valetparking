@@ -54,8 +54,46 @@ window.addEventListener('unhandledrejection', (event) => {
 
 // Service worker (PWA + Web Push) solo en el navegador. Dentro de la app nativa
 // el push va por Capacitor y no queremos que el SW cachee la pagina remota.
+//
+// Auto-sanar un shell viejo: el precache anterior incluia `index.html`, asi que
+// un deploy nuevo dejaba la interfaz (VALET) desactualizada en el telefono hasta
+// un hard-refresh. Ahora el shell viene de red, pero el telefono necesita
+// detectar el SW nuevo y recargar una vez. Forzamos la busqueda de actualizacion
+// periodicamente y al volver a la pestaña, y recargamos cuando un SW toma control.
 if (!isNativePlatform() && 'serviceWorker' in navigator) {
   registerSW({ immediate: true });
+
+  let reloadedForNewSw = false;
+  const reloadOnceForNewSw = () => {
+    if (reloadedForNewSw) return;
+    reloadedForNewSw = true;
+    window.location.reload();
+  };
+  // Solo recargar si ya habia un SW controlando (actualizacion). En la primera
+  // visita no hay controller previo y recargar seria un loop infinito.
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    reloadOnceForNewSw();
+  });
+  // El SW nuevo avisa a las pestanas abiertas al activarse (backup del evento
+  // controllerchange, que no siempre llega en PWA instalada).
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type === 'SW_ACTIVATED' && hadController) reloadOnceForNewSw();
+  });
+
+  const checkForSwUpdate = () => {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg?.update())
+      .catch(() => undefined);
+  };
+  // El navegador solo consulta sw.js al navegar; con el PWA abierto no lo hace.
+  // Lo forzamos cada 15 min y al volver a la pestaña.
+  setInterval(checkForSwUpdate, 15 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForSwUpdate();
+  });
 }
 
 // El estado offline arranca con lo que reporta el navegador; los fallos reales

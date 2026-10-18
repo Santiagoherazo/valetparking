@@ -26,7 +26,16 @@ self.addEventListener('install', () => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    self.clients.claim().then(() => {
+      // Avisar a las pestanas abiertas que recarguen: asi un deploy nuevo
+      // se ve de inmediato sin esperar a que el usuario cierre y reabra.
+      // main.ts escucha este mensaje y recarga una sola vez.
+      return self.clients
+        .matchAll({ type: 'window' })
+        .then((list) => list.forEach((c) => c.postMessage({ type: 'SW_ACTIVATED' })));
+    }),
+  );
 });
 
 const firebaseConfig = {
