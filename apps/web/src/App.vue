@@ -692,6 +692,30 @@ function logout(): Promise<unknown> {
         </RouterLink>
       </div>
     </section>
+    <!-- Acciones de cuenta: en movil el admin no tiene barra lateral, asi que
+         el cierre de sesion vive aqui, al final del menu. -->
+    <section class="menugrp">
+      <h3 class="menugrp__title">Cuenta</h3>
+      <div class="menugrp__grid">
+        <button
+          type="button"
+          class="menutile"
+          @click="((diagOpen = true), (menuSheet = false))"
+        >
+          <span class="menutile__icon"><Icon name="bell" :size="20" /></span>
+          <span class="menutile__label">Diagnóstico</span>
+        </button>
+        <button
+          type="button"
+          class="menutile"
+          :disabled="loggingOut"
+          @click="((menuSheet = false), logout())"
+        >
+          <span class="menutile__icon"><Icon name="logout" :size="20" /></span>
+          <span class="menutile__label">{{ loggingOut ? 'Cerrando…' : 'Cerrar sesión' }}</span>
+        </button>
+      </div>
+    </section>
   </BottomSheet>
 
   <AppUpdateGate />
@@ -1577,11 +1601,19 @@ function logout(): Promise<unknown> {
   justify-items: center;
   gap: 0.4rem;
   padding: 0.8rem 0.3rem;
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--surface-2);
   color: var(--text);
+  font-family: inherit;
   text-decoration: none;
   text-align: center;
+  cursor: pointer;
+}
+
+.menutile:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .menutile__icon {
