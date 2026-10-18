@@ -88,7 +88,7 @@ import { notifyPush } from '@/lib/notifications';
 const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
-const { busy, error, notice, invalidKeys, validate, reject, run, clear } = useOpsAction();
+const { busy, error, notice, invalidKeys, fieldError, validate, reject, run, clear } = useOpsAction();
 
 const services = ref<ServiceOption[]>([]);
 const staff = ref<StaffOption[]>([]);
@@ -2001,6 +2001,10 @@ function assigneeName(orderId: string): string {
 
       <div id="recibir-form" class="wizard__body">
 
+      <p v-if="fieldError" class="wizard__missing wizard__missing--head" role="alert">
+        <Icon name="circle-alert" :size="16" /> {{ fieldError }}
+      </p>
+
       <div class="block acc">
         <div class="subhead">
           <Icon name="user" :size="14" /> Cliente
@@ -2366,6 +2370,9 @@ function assigneeName(orderId: string): string {
       <div class="wizard__bar">
         <p v-if="!store.live" class="wizard__offline" role="alert">
           <Icon name="circle-alert" :size="14" /> Sin conexión: no puedes registrar el ingreso ahora.
+        </p>
+        <p v-else-if="fieldError" class="wizard__missing" role="alert">
+          <Icon name="circle-alert" :size="16" /> {{ fieldError }}
         </p>
         <div class="wizard__submit">
           <UiButton
@@ -3995,6 +4002,39 @@ function assigneeName(orderId: string): string {
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--accent-text);
+}
+
+/* Que falta para poder recibir: se queda junto al boton, visible aunque el
+   principio del formulario quede fuera de pantalla. */
+.wizard__missing {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--bad-line);
+  border-radius: var(--radius-md);
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.wizard__missing :deep(svg) {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+}
+
+/* La misma alerta arriba del formulario: el salto al primer campo invalido
+   deja la pantalla aqui, asi que el mensaje acompana al campo marcado. Se
+   queda pegada arriba: el campo culpable puede estar mucho mas abajo. */
+.wizard__missing--head {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin-bottom: 0.85rem;
+  box-shadow: var(--shadow-soft);
 }
 
 .wizard__bar > :deep(.btn-base) {

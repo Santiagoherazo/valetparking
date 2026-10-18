@@ -26,6 +26,16 @@ export function useOpsAction() {
    * del banner.
    */
   const invalidKeys = ref<string[]>([]);
+  /**
+   * Texto de la ultima validacion que fallo, sin temporizador.
+   *
+   * El banner de arriba y el toast se borran solos a los pocos segundos, pero
+   * el formulario es largo: cuando el operario pulsa "Recibir vehiculo" sin
+   * haber bajado al principio de la pagina, el mensaje ya no esta en pantalla.
+   * Este texto se pinta junto al boton y solo se limpia con la siguiente
+   * validacion (o con `clear`), asi siempre se lee que falta.
+   */
+  const fieldError = ref<string | null>(null);
 
   /**
    * Ejecuta una escritura y recarga el dataset si sale bien.
@@ -40,6 +50,7 @@ export function useOpsAction() {
     error.value = null;
     notice.value = null;
     invalidKeys.value = [];
+    fieldError.value = null;
     try {
       const result = await fn();
       // Tras guardar hay que encadenar una carga que salga despues del cambio:
@@ -77,9 +88,11 @@ export function useOpsAction() {
     const result: ValidationResult = runChecks(checks);
     if (result.ok) {
       invalidKeys.value = [];
+      fieldError.value = null;
       return true;
     }
     invalidKeys.value = result.keys;
+    fieldError.value = result.message;
     error.value = result.message;
     pushToast('error', result.message ?? 'Revisa los datos del formulario.');
     notice.value = null;
@@ -95,6 +108,7 @@ export function useOpsAction() {
    */
   function reject(message: string, ...keys: string[]): void {
     invalidKeys.value = keys;
+    fieldError.value = message;
     error.value = message;
     pushToast('error', message);
     notice.value = null;
@@ -104,6 +118,7 @@ export function useOpsAction() {
     error.value = null;
     notice.value = null;
     invalidKeys.value = [];
+    fieldError.value = null;
   }
 
   /**
@@ -113,12 +128,14 @@ export function useOpsAction() {
   let errorTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // El banner superior se borra solo, pero las marcas de los campos y el texto
+  // junto al boton se quedan: si desaparecen a los 8s el operario cree que el
+  // formulario ya esta bien. Se limpian en la siguiente validacion o en `run`.
   watch(error, (value) => {
     if (errorTimer) clearTimeout(errorTimer);
     if (value) {
       errorTimer = setTimeout(() => {
         error.value = null;
-        invalidKeys.value = [];
       }, DISMISS_ERROR_MS);
     }
   });
@@ -137,5 +154,5 @@ export function useOpsAction() {
     if (noticeTimer) clearTimeout(noticeTimer);
   });
 
-  return { busy, error, notice, invalidKeys, validate, reject, run, clear };
+  return { busy, error, notice, invalidKeys, fieldError, validate, reject, run, clear };
 }
