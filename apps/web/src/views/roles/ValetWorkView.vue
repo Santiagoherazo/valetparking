@@ -656,13 +656,6 @@ const pendingTotal = computed(
         </button>
       </nav>
 
-      <ul v-if="historyPaged.length" class="history__list">
-        <li v-for="op in historyPaged" :key="op.id" class="history__item">
-          <PlateTag :plate="vehiclePlate(op.vehicleId)" size="sm" />
-          <span class="history__order">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
-          <StatusBadge :status="op.status" />
-        </li>
-      </ul>
       <Pager
         v-if="historyPaged.length"
         :page="historyPage"
@@ -670,12 +663,13 @@ const pendingTotal = computed(
         @prev="historyPrev"
         @next="historyNext"
       />
-      <EmptyState
-        v-else
-        :title="historyEmpty.title"
-        :hint="historyEmpty.hint"
-        icon="clipboard"
-      />
+      <ul v-if="historyPaged.length" class="history__list">
+        <li v-for="op in historyPaged" :key="op.id" class="history__item">
+          <PlateTag :plate="vehiclePlate(op.vehicleId)" size="sm" />
+          <span class="history__order">{{ orderOf(op.orderId)?.orderNumber ?? '—' }}</span>
+          <StatusBadge :status="op.status" />
+        </li>
+      </ul>
     </template>
 
     <div v-if="viewing" class="overlay" @click.self="viewing = null">
