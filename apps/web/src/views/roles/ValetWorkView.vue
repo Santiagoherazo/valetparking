@@ -638,7 +638,7 @@ const pendingTotal = computed(
         <p class="job__client">{{ row.client }}</p>
         <p class="job__line">
           <Icon name="key" :size="14" />
-          <span>Recoge las llaves en el parqueadero. Cuando lo marquen listo podrás entregarlo y cobrar.</span>
+          <span>Recoge las llaves en el parqueadero. Cuando el KEY dé la salida podrás entregarlo y cobrar.</span>
         </p>
         <UiButton class="job__primary" variant="primary" size="lg" full-width icon="eye"
           :disabled="analyzing" @click="viewStatus(row)">

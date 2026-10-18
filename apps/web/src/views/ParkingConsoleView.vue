@@ -39,8 +39,8 @@ const NEXT_STATUS: Partial<Record<ParkingOperationStatus, ParkingOperationStatus
 
 const NEXT_LABEL: Partial<Record<ParkingOperationStatus, string>> = {
   RECEIVED: 'Estacionar',
-  PARKED: 'Solicitar salida',
-  EXIT_REQUESTED: 'Listo',
+  PARKED: 'Solicitar retiro',
+  EXIT_REQUESTED: 'Dar salida',
   READY_FOR_DELIVERY: 'Entregar',
   DELIVERED: 'Completar',
 };
@@ -57,7 +57,7 @@ const statusFilter = ref<'ALL' | 'PARKED' | 'EXIT_REQUESTED' | 'READY_FOR_DELIVE
 const statusPills = [
   { value: 'ALL', label: 'Todos' },
   { value: 'PARKED', label: 'En patio' },
-  { value: 'EXIT_REQUESTED', label: 'Salida pedida' },
+  { value: 'EXIT_REQUESTED', label: 'Retiro pedido' },
   { value: 'READY_FOR_DELIVERY', label: 'Para entregar' },
 ] as const;
 

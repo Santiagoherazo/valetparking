@@ -2453,7 +2453,7 @@ function assigneeName(orderId: string): string {
             </div>
             <dl class="facts">
               <div class="facts__item">
-                <dt class="facts__label">En camino</dt>
+                <dt class="facts__label">Pedido hace</dt>
                 <dd class="facts__value">{{ waitedLabel(exitOf(row).requestedAt) }}</dd>
               </div>
               <div class="facts__item">
@@ -2894,7 +2894,7 @@ function assigneeName(orderId: string): string {
           </div>
         </div>
       </div>
-      <p class="hint">El valet que lo trae de vuelta se asigna desde el key.</p>
+      <p class="hint">Se avisa al parqueadero para que saque el vehículo; el KEY da la salida y asigna quién lo lleva.</p>
       <template #footer>
         <UiButton
           variant="primary"

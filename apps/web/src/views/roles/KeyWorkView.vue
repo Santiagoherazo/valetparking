@@ -2,11 +2,12 @@
 /**
  * Estacion de trabajo del KEY: parqueadero.
  *
- * Administra los tickets del patio: aqui se da salida a los vehiculos (pase a
- * EXIT_REQUESTED) y se marcan listos para entrega (asignando quien lo lleva).
- * El valet recibe el vehiculo y confirma el parqueo en el parqueadero; no hay
- * plazas que asignar. El banco puede pedir el retiro por el cliente, pero la
- * salida fisica la da el parqueadero. Aqui no se pide firma.
+ * Aqui se da salida al vehiculo del parqueadero (EXIT_REQUESTED ->
+ * READY_FOR_DELIVERY), asignando quien lo lleva al punto de entrega. El retiro
+ * NO se pide aqui: lo solicita el BANCO cuando el cliente pide su carro (esa es
+ * otra funcion, PARKED -> EXIT_REQUESTED), y mientras no haya solicitud el
+ * ticket solo espera. El valet recibe el vehiculo y confirma el parqueo en el
+ * parqueadero; no hay plazas que asignar. Aqui no se pide firma.
  */
 
 import { computed, onMounted, ref } from 'vue';
@@ -58,14 +59,12 @@ function inBranch(orderBranchId: string): boolean {
   return !store.live;
 }
 
-const NEXT: Partial<Record<ParkingOperationStatus, ParkingOperationStatus>> = {
-  PARKED: 'EXIT_REQUESTED',
-  EXIT_REQUESTED: 'READY_FOR_DELIVERY',
-};
-const ACTION: Partial<Record<ParkingOperationStatus, string>> = {
-  PARKED: 'Dar salida',
-  EXIT_REQUESTED: 'Marcar listo',
-};
+/**
+ * Solo una transicion es del parqueadero: dar salida al vehiculo cuya retirada
+ * ya pidio el BANCO (EXIT_REQUESTED -> READY_FOR_DELIVERY). El paso
+ * PARKED -> EXIT_REQUESTED es "Solicitar retiro" y lo hace el BANCO cuando el
+ * cliente pide su carro: no se repite aqui.
+ */
 
 const valets = ref<AssignableValet[]>([]);
 const lots = ref<ParkingLotOption[]>([]);
@@ -133,28 +132,13 @@ const activeOperationsFiltered = computed(() =>
   ),
 );
 
-async function advance(op: { id: string; status: ParkingOperationStatus; orderItemId: string }): Promise<void> {
-  const next = NEXT[op.status];
-  if (!next) return;
-  await run(() => setParkingOperationStatus(op.id, next), `Parqueo: ${next}`, {
-    action: 'parking.status_change',
-    module: 'parking',
-    entityType: 'parking_operation',
-    entityId: op.id,
-    detail: { to: next, from: op.status },
-    kind: 'user_action',
-    status: 'success',
-  });
-}
-
-/* --------------------------- Marcar listo (retiro) ------------------------- */
+/* -------------------------- Dar salida (retiro pedido) --------------------- */
 
 /**
- * Dar salida es avanzar PARKED -> EXIT_REQUESTED (lo hace el parqueadero);
- * marcar listo es EXIT_REQUESTED -> READY_FOR_DELIVERY. El conductor que lleva
- * el vehiculo de vuelta
- * al punto de entrega se asigna aqui, al marcarlo listo. Elegirlo avisa al
- * BANCO quien va en camino.
+ * Dar salida es EXIT_REQUESTED -> READY_FOR_DELIVERY: el vehiculo sale del
+ * parqueadero hacia el punto de entrega. El conductor que lo lleva se asigna
+ * aqui, al dar la salida, y elegirlo avisa al BANCO quien va en camino. El
+ * PARKED -> EXIT_REQUESTED (solicitar el retiro) lo hace el BANCO, no el key.
  */
 interface ReadyRow {
   opId: string;
@@ -167,19 +151,20 @@ const readying = ref<ReadyRow | null>(null);
 const driverId = ref('');
 const readyError = ref<string | null>(null);
 
-/** Boton de la tarjeta: el retiro pide conductor antes de avanzar. */
-function primaryAction(op: {
-  id: string;
-  orderId: string;
-  vehicleId: string;
-  status: ParkingOperationStatus;
-  orderItemId: string;
-}): void {
-  if (op.status === 'EXIT_REQUESTED') {
-    openReady(op);
-    return;
-  }
-  void advance(op);
+/**
+ * Sin boton: se explica por que. Un parqueado sin retiro pedido no se toca
+ * desde aqui (eso es "Solicitar retiro", del BANCO); asi no se confunden las
+ * dos acciones.
+ */
+function idleNote(status: ParkingOperationStatus): string {
+  if (status === 'PARKED') return 'Sin retiro pedido: el BANCO lo solicita cuando el cliente pide su carro.';
+  if (status === 'RECEIVED') return 'En traslado al parqueadero.';
+  return 'Sin acción pendiente';
+}
+
+/** Boton de la tarjeta: dar salida pide el conductor que lo lleva. */
+function primaryAction(op: { id: string; orderId: string; vehicleId: string }): void {
+  openReady(op);
 }
 
 function openReady(op: { id: string; orderId: string; vehicleId: string }): void {
@@ -211,8 +196,8 @@ function notifyBancoOfDriver(row: ReadyRow, driverName: string): void {
   if (userIds.length === 0) return;
   void notifyPush({
     userIds,
-    title: 'Conductor asignado al retiro',
-    body: `${driverName} lleva el vehículo ${row.plate} (orden ${row.orderNumber}) al punto de entrega.`,
+    title: `Salida dada · ${row.plate}`,
+    body: `${driverName} saca el vehículo ${row.plate} (orden ${row.orderNumber}) del parqueadero y lo lleva al punto de entrega.`,
     url: '/',
   });
 }
@@ -230,7 +215,7 @@ async function confirmReady(): Promise<void> {
     await setOrderDeliveryAssignment(row.orderId, driverId.value);
     await setParkingOperationStatus(row.opId, 'READY_FOR_DELIVERY');
     return true;
-  }, `Listo para entrega · ${row.plate}`, {
+  }, `Salida dada · ${row.plate}`, {
     action: 'parking.ready_for_delivery',
     module: 'parking',
     entityType: 'parking_operation',
@@ -266,8 +251,8 @@ function elapsed(entryAt: string | null): string {
       </div>
       <StatRail>
         <StatTile label="En patio" :value="activeOperations.length" icon="parking" tone="accent" hint="Tickets activos" />
-        <StatTile label="Salidas solicitadas" :value="activeOperations.filter((op) => op.status === 'EXIT_REQUESTED').length"
-          icon="timer" tone="warn" hint="Marcarlas listas" />
+        <StatTile label="Retiros pedidos" :value="activeOperations.filter((op) => op.status === 'EXIT_REQUESTED').length"
+          icon="timer" tone="warn" hint="Dales salida" />
         <StatTile label="Listos para entrega" :value="activeOperations.filter((op) => op.status === 'READY_FOR_DELIVERY').length"
           icon="circle-check" tone="good" hint="Esperando al valet" />
         <StatTile label="En traslado" :value="activeOperations.filter((op) => op.status === 'RECEIVED').length" icon="car" tone="ink" hint="Llaves tomadas, van al parqueadero" />
@@ -315,24 +300,24 @@ function elapsed(entryAt: string | null): string {
             <dd class="facts__value">{{ elapsed(op.entryAt) }}</dd>
           </div>
         </dl>
-        <UiButton v-if="NEXT[op.status]" class="job__primary" variant="primary" size="lg" full-width
-          :icon="op.status === 'PARKED' ? 'logout' : op.status === 'EXIT_REQUESTED' ? 'check' : op.status === 'DELIVERED' ? 'circle-check' : 'send'"
+        <UiButton v-if="op.status === 'EXIT_REQUESTED'" class="job__primary" variant="primary" size="lg" full-width
+          icon="logout"
           :disabled="busy || !store.live" @click="primaryAction(op)">
-          {{ ACTION[op.status] }}
+          Dar salida
         </UiButton>
-        <p v-else class="job__idle">Sin acción pendiente</p>
+        <p v-else class="job__idle">{{ idleNote(op.status) }}</p>
       </li>
     </ul>
     <EmptyState v-else
       :title="needle ? 'Ningún ticket coincide con la búsqueda.' : 'Sin vehículos en el parqueadero.'"
-      :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Cuando el valet confirme el parqueo de un vehículo aparece aquí su ticket de salida.'"
+      :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Cuando el valet confirme el parqueo aparece su ticket. El BANCO pide el retiro y aquí das la salida.'"
       icon="parking" />
 
     <div v-if="readying" class="modal" @click.self="closeReady">
       <div class="modal__box">
         <header class="modal__head">
           <div>
-            <h3>Marcar listo para entrega</h3>
+            <h3>Dar salida del parqueadero</h3>
             <p class="modal__sub">{{ readying.plate }} · quién lo lleva al punto de entrega</p>
           </div>
           <button type="button" class="modal__x" @click="closeReady">×</button>
@@ -355,8 +340,8 @@ function elapsed(entryAt: string | null): string {
 
         <footer class="modal__foot">
           <UiButton variant="secondary" @click="closeReady">Cancelar</UiButton>
-          <UiButton variant="primary" icon="check" :loading="busy" @click="confirmReady">
-            Marcar listo
+          <UiButton variant="primary" icon="logout" :loading="busy" @click="confirmReady">
+            Dar salida
           </UiButton>
         </footer>
       </div>
