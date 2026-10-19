@@ -138,14 +138,35 @@ router.beforeEach(async (to) => {
   // existente (restaurada de una version anterior, o perfil deshabilitado
   // despues del login) no accede al panel. `profile === null` durante un
   // fallo transitorio de red no cierra sesion para no perder el trabajo.
+  //
+  // Solo la fila de `users` puede condenar la cuenta: `status !== 'ACTIVE'` es
+  // una afirmacion del servidor, igual que unos roles cargados y ninguno
+  // operativo. Una lista de roles vacia, en cambio, es una carga parcial (fallo
+  // de `my_roles` o del empotrado `roles`) y antes se traducia en
+  // `signOut({ scope: 'global' })`: un fallo de lectura apagaba la sesion de
+  // todos los equipos del usuario. Ahora se reintenta una vez y, si sigue sin
+  // salir, se queda dentro con la pantalla de reintento.
   const profile = auth.profile;
-  if (
-    profile &&
-    (!profile.roles.some((code) => STAFF_ROLES.includes(code)) || profile.status !== 'ACTIVE')
-  ) {
-    await auth.signOut();
-    auth.error = 'Tu cuenta está deshabilitada o no tiene funciones asignadas.';
-    return { path: '/login' };
+  if (profile) {
+    if (profile.roles.length === 0) {
+      try {
+        await auth.loadProfile();
+      } catch {
+        /* el reintento manual lo ofrece la pantalla de carga */
+      }
+    }
+    const loaded = auth.profile;
+    if (loaded && loaded.status !== 'ACTIVE') {
+      await auth.signOut();
+      auth.error = 'Tu cuenta está deshabilitada. Contacta al administrador.';
+      return { path: '/login' };
+    }
+    const hasStaffRole = loaded?.roles.some((code) => STAFF_ROLES.includes(code)) ?? false;
+    if (loaded && loaded.roles.length > 0 && !hasStaffRole) {
+      await auth.signOut();
+      auth.error = 'Tu cuenta no tiene funciones asignadas en la plataforma.';
+      return { path: '/login' };
+    }
   }
 
   // Las rutas del panel administrativo son solo para ADMIN (y el superusuario

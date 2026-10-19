@@ -175,11 +175,43 @@ export const useAuthStore = defineStore('auth', () => {
       }
       error.value = describeError(fetchError);
       profile.value = null;
+      // Sin rastro en la bitacora no se pudo explicar por que las sesiones
+      // "desaparecian": el fallo de carga no es un cierre de sesion y hay que
+      // poder distinguirlo de uno real.
+      void logAuditEvent({
+        action: 'auth.profile_error',
+        kind: 'process',
+        status: 'error',
+        module: 'auth',
+        message: error.value,
+        detail: { source: 'users', code: fetchError.code ?? null, uid },
+      });
       return;
+    }
+    if (rolesRes.error) {
+      // `my_roles` es la fuente de los roles: si falla, el perfil puede quedar
+      // sin ninguno aunque la cuenta este bien, y eso antes se leia como una
+      // cuenta sin funciones asignadas.
+      void logAuditEvent({
+        action: 'auth.profile_roles_error',
+        kind: 'process',
+        status: 'error',
+        module: 'auth',
+        message: describeError(rolesRes.error),
+        detail: { source: 'my_roles', code: rolesRes.error.code ?? null, uid },
+      });
     }
     const row = data as UsersRow | null;
     if (!row) {
       profile.value = null;
+      void logAuditEvent({
+        action: 'auth.profile_missing',
+        kind: 'process',
+        status: 'error',
+        module: 'auth',
+        message: 'La sesion activa no tiene fila en users',
+        detail: { uid },
+      });
       return;
     }
     const primary = row.roles?.code ?? null;

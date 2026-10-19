@@ -6,6 +6,7 @@ import { router } from './router';
 import { useAuthStore } from './stores/auth';
 import { useDataStore } from './stores/data';
 import { startAutoRefresh } from './lib/live-refresh';
+import { isLiveMode, supabase } from './lib/supabase';
 import { isNativePlatform } from './lib/updates';
 import { ensureCork, flushQueue } from './lib/offline';
 import { markOffline, markOnline } from './lib/offline/connectivity';
@@ -60,27 +61,93 @@ window.addEventListener('unhandledrejection', (event) => {
 // un hard-refresh. Ahora el shell viene de red, pero el telefono necesita
 // detectar el SW nuevo y recargar una vez. Forzamos la busqueda de actualizacion
 // periodicamente y al volver a la pestaña, y recargamos cuando un SW toma control.
+//
+// Esa recarga va siempre por `requestSwReload`, nunca en seco: una recarga
+// inmediata (a la del plugin le sumabamos la nuestra) llegaba justo cuando
+// supabase-js renovaba el token al volver a la pestaña y la abortaba a mitad de
+// la rotacion. El servidor ya habia revocado el refresh token viejo, la respuesta
+// no llegaba y, al recargar, Supabase limpiaba la sesion: el operador aterriza en
+// `/login` sin aviso y sin rastro en la auditoria. Ademas cortaba formularios y
+// capturas a medio hacer, que es justo lo que un deploy no debe romper.
 if (!isNativePlatform() && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
-
-  let reloadedForNewSw = false;
-  const reloadOnceForNewSw = () => {
-    if (reloadedForNewSw) return;
-    reloadedForNewSw = true;
-    window.location.reload();
-  };
   // Solo recargar si ya habia un SW controlando (actualizacion). En la primera
   // visita no hay controller previo y recargar seria un loop infinito.
   const hadController = !!navigator.serviceWorker.controller;
+  let reloadScheduled = false;
+
+  /**
+   * Termina la rotacion de refresh token pendiente antes de navegar.
+   *
+   * `getSession()` espera el lock de Supabase, asi que si hay un refresco en
+   * vuelo lo termina y persiste el token nuevo en el storage. Se acota en el
+   * tiempo: si la red no responde se recarga igual (no hay sesion que salvar).
+   */
+  async function settleSessionBeforeReload(): Promise<void> {
+    if (!isLiveMode || !supabase) return;
+    await Promise.race([
+      supabase.auth.getSession().then(() => undefined).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+    ]);
+  }
+
+  /** Espera a que la pestana este en segundo plano o el usuario lleve un rato sin tocar nada. */
+  function waitUntilSafeToReload(): Promise<void> {
+    const IDLE_MS = 15_000;
+    const CHECK_MS = 2_000;
+    const ACTIVITY = ['pointerdown', 'keydown', 'touchstart'] as const;
+    return new Promise((resolve) => {
+      let lastActivity = Date.now();
+      const touch = () => {
+        lastActivity = Date.now();
+      };
+      const release = () => {
+        for (const type of ACTIVITY) window.removeEventListener(type, touch, { capture: true });
+        resolve();
+      };
+      const timer = setInterval(() => {
+        if (document.visibilityState !== 'hidden' && Date.now() - lastActivity < IDLE_MS) return;
+        clearInterval(timer);
+        release();
+      }, CHECK_MS);
+      for (const type of ACTIVITY) {
+        window.addEventListener(type, touch, { passive: true, capture: true });
+      }
+      if (document.visibilityState === 'hidden') {
+        clearInterval(timer);
+        release();
+      }
+    });
+  }
+
+  function requestSwReload(): void {
+    if (reloadScheduled) return;
+    reloadScheduled = true;
+    void (async () => {
+      await settleSessionBeforeReload();
+      await waitUntilSafeToReload();
+      window.location.reload();
+    })();
+  }
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
-    reloadOnceForNewSw();
+    requestSwReload();
   });
   // El SW nuevo avisa a las pestanas abiertas al activarse (backup del evento
   // controllerchange, que no siempre llega en PWA instalada).
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data?.type === 'SW_ACTIVATED' && hadController) reloadOnceForNewSw();
+    if (e.data?.type === 'SW_ACTIVATED' && hadController) requestSwReload();
   });
+
+  // Un chunk que el precache ya no tiene (bundle viejo contra deploy nuevo)
+  // deja la vista en blanco: se recarga para volver a un estado consistente.
+  window.addEventListener('vite:preloadError', () => {
+    if (navigator.onLine) requestSwReload();
+  });
+
+  // `onNeedReload` es obligatorio: sin el, `registerType: 'autoUpdate'` del
+  // plugin recarga en seco al activarse y se salta las dos garantias de arriba.
+  registerSW({ immediate: true, onNeedReload: requestSwReload });
 
   const checkForSwUpdate = () => {
     navigator.serviceWorker
