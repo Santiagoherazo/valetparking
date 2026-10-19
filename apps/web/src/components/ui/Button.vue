@@ -92,7 +92,7 @@ const iconSize = computed(() => ({ xs: 13, sm: 14, md: 16, lg: 18 })[props.size]
 }
 
 .btn-base:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 

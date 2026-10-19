@@ -46,8 +46,8 @@ import { dismissToast, toasts } from '@/lib/toast';
   padding: 0.6rem 1.1rem;
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 0.9rem;
   font-weight: 600;
@@ -57,7 +57,7 @@ import { dismissToast, toasts } from '@/lib/toast';
 }
 
 .toast--ok :deep(svg) {
-  color: #4fdca6;
+  color: var(--good);
 }
 
 .toast--error {

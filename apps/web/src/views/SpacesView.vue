@@ -406,13 +406,13 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .tab--on {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   color: var(--on-accent);
 }
 
@@ -469,7 +469,7 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 .detail__pair dt {
   font-size: 0.64rem;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
@@ -521,14 +521,14 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 
 .cell:focus-visible,
 .cell--selected {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .cell--selected {
   background: var(--accent-soft);
   border-style: solid;
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 .cell__code {
@@ -571,7 +571,7 @@ const selectedOccupant = computed(() => (selected.value ? occupantOf(selected.va
 .cell__type {
   font-size: 0.62rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }

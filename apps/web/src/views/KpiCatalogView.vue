@@ -260,7 +260,7 @@ function formatted(value: number | null, unit: string): string {
 }
 
 .search__input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -285,7 +285,7 @@ function formatted(value: number | null, unit: string): string {
 .own-chip--active {
   background: var(--accent);
   color: var(--on-accent);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   font-weight: 700;
 }
 

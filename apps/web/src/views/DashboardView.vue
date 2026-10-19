@@ -353,18 +353,18 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
   align-self: flex-start;
   padding: 0.3rem 0.75rem;
   border-radius: var(--radius-pill);
-  background: var(--ink-2);
-  color: var(--on-ink-muted);
+  background: #fff;
+  color: #55607a;
   font-size: 0.76rem;
   font-weight: 700;
 }
 
 .hero__delta--up {
-  color: var(--good);
+  color: #0b7a54;
 }
 
 .hero__delta--down {
-  color: var(--bad);
+  color: #c42030;
 }
 
 .block {
@@ -407,7 +407,7 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
 }
 
 .tile:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -463,7 +463,7 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
 }
 
 .more:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -502,7 +502,7 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
 }
 
 .seg__btn:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

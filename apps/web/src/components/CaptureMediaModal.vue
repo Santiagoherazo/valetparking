@@ -221,7 +221,7 @@ onBeforeUnmount(revoke);
   max-height: 260px;
   object-fit: contain;
   border-radius: var(--radius-md);
-  background: var(--ink);
+  background: #232a38;
 }
 
 .actions {

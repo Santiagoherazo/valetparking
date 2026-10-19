@@ -112,32 +112,16 @@ const props = withDefaults(
 }
 
 .card--ink {
-  background: var(--ink);
-  border-color: transparent;
-  color: var(--on-ink);
+  position: relative;
+  overflow: hidden;
 }
 
-.card--ink .card__title {
-  color: var(--on-ink);
-}
-
-.card--ink .card__hint {
-  color: var(--on-ink-muted);
-}
-
-.card--ink :deep(.btn-base--outline),
-.card--ink :deep(.btn-base--ghost),
-.card--ink :deep(.btn-base--secondary) {
-  color: var(--on-ink);
-  border-color: color-mix(in srgb, var(--on-ink) 28%, transparent);
-  background: transparent;
-}
-
-.card--ink :deep(.btn-base--outline:hover:not(:disabled)),
-.card--ink :deep(.btn-base--ghost:hover:not(:disabled)),
-.card--ink :deep(.btn-base--secondary:hover:not(:disabled)) {
-  background: color-mix(in srgb, var(--on-ink) 12%, transparent);
-  color: var(--on-ink);
+.card--ink::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--ink), var(--ink-2));
 }
 
 .card--ink .card__icon {

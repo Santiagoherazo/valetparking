@@ -492,7 +492,7 @@ function requestCancel(): void {
 
 .summary dt {
   font-size: 0.68rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
@@ -605,7 +605,7 @@ function requestCancel(): void {
 .media-row__tag {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--accent-text);
   background: var(--accent-soft);
@@ -616,7 +616,7 @@ function requestCancel(): void {
 .media-row__type {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }

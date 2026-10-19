@@ -20,10 +20,10 @@ withDefaults(defineProps<{ plate: string; size?: 'sm' | 'md' | 'lg' }>(), { size
   font-weight: 800;
   letter-spacing: 0.08em;
   line-height: 1;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 2px solid var(--plate-ink);
   white-space: nowrap;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .plate--sm {
@@ -39,9 +39,9 @@ withDefaults(defineProps<{ plate: string; size?: 'sm' | 'md' | 'lg' }>(), { size
 }
 
 .plate--lg {
-  font-size: clamp(1.2rem, 6vw, 1.7rem);
-  padding: 0.4rem clamp(0.55rem, 2.8vw, 1rem);
+  font-size: clamp(1.15rem, 5.4vw, 1.5rem);
+  padding: 0.38rem clamp(0.55rem, 2.6vw, 0.9rem);
   border-radius: 12px;
-  border-width: 3px;
+  border-width: 2.5px;
 }
 </style>

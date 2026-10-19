@@ -171,7 +171,7 @@ const actions = computed<ActionCard[]>(() => {
 
 .home__eyebrow {
   font-size: 0.72rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.12em;
   color: var(--on-ink-muted);
 }
@@ -234,7 +234,7 @@ const actions = computed<ActionCard[]>(() => {
 }
 
 .home__card:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 

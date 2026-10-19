@@ -480,7 +480,7 @@ onBeforeUnmount(() => {
 .psm__result-label {
   font-size: 0.7rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }

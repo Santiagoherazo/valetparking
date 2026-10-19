@@ -396,14 +396,14 @@ function exportCsv(): void {
 }
 
 .segmented__btn:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
 /* Activo = relleno + peso + check, no solo un cambio de tono. */
 .segmented__btn--on {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   color: var(--on-accent);
   font-weight: 700;
 }
@@ -463,7 +463,7 @@ function exportCsv(): void {
 
 .cell-source {
   font-size: 0.7rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--text-2);
 }

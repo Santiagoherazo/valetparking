@@ -1232,27 +1232,19 @@ watch(tab, (value) => {
 
 <template>
   <section class="stack">
-    <Card
-      :level="1"
-      title="Administración"
-      icon="user-cog"
-      hint="Cuentas de acceso, catalogo de servicios, estaciones y turnos"
-    >
-      <StatRail>
-        <StatTile
-          v-for="stat in statTiles"
-          :key="stat.label"
-          :label="stat.label"
-          :value="stat.value"
-          :icon="stat.icon"
-          :tone="stat.tone"
-        />
-      </StatRail>
-    </Card>
+    <StatRail>
+      <StatTile
+        v-for="stat in statTiles"
+        :key="stat.label"
+        :label="stat.label"
+        :value="stat.value"
+        :icon="stat.icon"
+        :tone="stat.tone"
+      />
+    </StatRail>
     <div class="admin">
       <div class="admin__panel">
         <header v-if="activeSection" class="admin__head">
-          <h2 class="admin__title">{{ activeSection.label }}</h2>
           <p class="admin__hint">{{ activeSection.hint }}</p>
         </header>
 
@@ -2841,7 +2833,7 @@ watch(tab, (value) => {
   padding-left: 0.7rem;
   font-size: 0.64rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
   color: var(--muted);
 }
@@ -2876,7 +2868,7 @@ watch(tab, (value) => {
 }
 
 .admin__link:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -2999,7 +2991,7 @@ watch(tab, (value) => {
 }
 
 .jump:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3145,7 +3137,7 @@ watch(tab, (value) => {
 }
 
 .check input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -3365,7 +3357,7 @@ watch(tab, (value) => {
 
 .claim__facts dt {
   font-size: 0.68rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.04em;
   color: var(--muted);
 }

@@ -29,12 +29,13 @@ import { isOffline } from '@/lib/offline/connectivity';
 import { DEMO_SEEDS } from '@/data/dataset';
 import { listUserStations, listStations, removePushToken } from '@/core/operations';
 import { releasePushToken } from '@/lib/notifications';
-import { useTheme, type ThemePreference } from '@/lib/theme';
+import { currentTheme, useTheme, type ThemePreference } from '@/lib/theme';
 import { isDeveloper, isModuleVisible } from '@/lib/modules';
 import { startStackTables } from '@/lib/stack-tables';
-import { time, dateLong } from '@/lib/format';
 import type { RoleCode } from '@valetparking/shared';
 import logo from '@/assets/logo.png';
+import { ROLE_SECTIONS, sectionCounts } from '@/lib/role-nav';
+import { pendingCount } from '@/lib/offline/connectivity';
 
 const store = useDataStore();
 const auth = useAuthStore();
@@ -58,34 +59,29 @@ interface NavGroup {
 
 const ADMIN_NAV: NavGroup[] = [
   {
-    section: 'Inicio',
+    section: 'Panorama',
     items: [
       { to: '/', label: 'Resumen', icon: 'dashboard', module: 'dashboard' },
       { to: '/operacion', label: 'En vivo', icon: 'activity', module: 'live' },
+      { to: '/espacios', label: 'Espacios', icon: 'parking', module: 'spaces' },
+      { to: '/kpis', label: 'KPIs', icon: 'gauge', module: 'kpis' },
+      { to: '/ordenes', label: 'Historial', icon: 'clipboard', module: 'history' },
     ],
   },
   {
-    section: 'Operación',
+    section: 'Operación diaria',
     items: [
       { to: '/operar/recepcion', label: 'Recepción', icon: 'landmark', primary: true, module: 'orders' },
       { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check', primary: true, module: 'orders' },
-      { to: '/operar/parqueo', label: 'Parqueo', icon: 'warehouse', primary: true, module: 'parking' },
+      { to: '/operar/parqueo', label: 'Parqueo', icon: 'car', primary: true, module: 'parking' },
       { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card', primary: true, module: 'payments' },
       { to: '/operar/inspecciones', label: 'Inspecciones', icon: 'shield', primary: true, module: 'inspections' },
       { to: '/operar/asignaciones', label: 'Asignaciones', icon: 'user-cog', primary: true, module: 'assignments' },
+      { to: '/admin?tab=novedades', label: 'Novedades', icon: 'warning', module: 'admin.incidents' },
     ],
   },
   {
-    section: 'Configuración',
-    items: [
-      { to: '/admin?tab=sedes', label: 'Sedes', icon: 'building', module: 'admin.branches' },
-      { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse', module: 'admin.stations' },
-      { to: '/admin?tab=parking', label: 'Parqueaderos', icon: 'parking', module: 'admin.parking' },
-      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes', module: 'admin.services' },
-    ],
-  },
-  {
-    section: 'Personal',
+    section: 'Equipo',
     items: [
       { to: '/admin?tab=users', label: 'Cuentas', icon: 'users', module: 'admin.users' },
       { to: '/admin?tab=shifts', label: 'Turnos', icon: 'clock', module: 'admin.shifts' },
@@ -93,12 +89,12 @@ const ADMIN_NAV: NavGroup[] = [
     ],
   },
   {
-    section: 'Consultas',
+    section: 'Configuración',
     items: [
-      { to: '/ordenes', label: 'Historial', icon: 'clipboard', module: 'history' },
-      { to: '/espacios', label: 'Espacios', icon: 'parking', module: 'spaces' },
-      { to: '/kpis', label: 'KPIs', icon: 'gauge', module: 'kpis' },
-      { to: '/admin?tab=novedades', label: 'Novedades', icon: 'warning', module: 'admin.incidents' },
+      { to: '/admin?tab=sedes', label: 'Sedes', icon: 'building', module: 'admin.branches' },
+      { to: '/admin?tab=stations', label: 'Estaciones', icon: 'warehouse', module: 'admin.stations' },
+      { to: '/admin?tab=parking', label: 'Parqueaderos', icon: 'circle-parking', module: 'admin.parking' },
+      { to: '/admin?tab=services', label: 'Servicios', icon: 'boxes', module: 'admin.services' },
     ],
   },
 ];
@@ -145,29 +141,26 @@ const ROLE_ICON: Record<string, IconName> = {
 const isAdmin = computed(() => auth.role === 'ADMIN' || auth.role === 'DEVELOPER');
 
 const { preference: themePref, setThemePreference } = useTheme();
+const currentThemeIsDark = computed(() => currentTheme() === 'dark');
 const THEME_OPTIONS: { id: ThemePreference; label: string; icon: IconName }[] = [
   { id: 'light', label: 'Claro', icon: 'sun' },
   { id: 'dark', label: 'Oscuro', icon: 'moon' },
   { id: 'system', label: 'Sistema', icon: 'monitor' },
 ];
 
-/** Barra inferior flotante (solo ADMIN en movil): los 4 destinos de uso diario. */
+/** Barra inferior (ADMIN en movil): los destinos de uso diario + "Mas". */
 const BOTTOM_NAV: NavItem[] = [
   { to: '/', label: 'Resumen', icon: 'dashboard' },
   { to: '/operacion', label: 'En vivo', icon: 'activity' },
   { to: '/operar/ordenes', label: 'Órdenes', icon: 'clipboard-check' },
-  { to: '/admin?tab=users', label: 'Admin', icon: 'users' },
+  { to: '/operar/pagos', label: 'Pagos', icon: 'credit-card' },
 ];
 
 function isActive(to: string): boolean {
   const [path, query] = to.split('?');
   if (path === '/') {
     if (route.path !== '/') return false;
-    // El BANCO enruta sus secciones por `?v=`: "Mi estación" cubre las 3
-    // pestañas y "Historial" es un destino aparte.
-    return query
-      ? route.query.v === new URLSearchParams(query).get('v')
-      : route.query.v !== 'historial';
+    return query ? route.query.v === new URLSearchParams(query).get('v') : true;
   }
   if (!route.path.startsWith(path ?? '')) return false;
   if (query) {
@@ -178,17 +171,6 @@ function isActive(to: string): boolean {
 }
 const myStation = ref('');
 const nav = computed<NavGroup[]>(() => {
-  if (auth.role === 'BANCO') {
-    return [
-      {
-        section: 'Banco',
-        items: [
-          { to: '/', label: myStation.value || 'Mi estación', icon: 'landmark', primary: true },
-          { to: '/?v=historial', label: 'Historial', icon: 'clock' },
-        ],
-      },
-    ];
-  }
   // Un rol sin espacio de trabajo (o perfil todavia sin rol) no debe ver el
   // menu administrativo: antes caia aqui y el guard bloqueaba cada clic.
   const groups = (ROLE_NAV[auth.role ?? ''] ?? [])
@@ -201,21 +183,31 @@ const nav = computed<NavGroup[]>(() => {
   // El DEVELOPER suma su panel; el resto de modulos ya los ve.
   return isDeveloper() ? [DEV_NAV, ...groups] : groups;
 });
-const firstName = computed(() => (auth.displayName.trim().split(/\s+/)[0] || 'equipo'));
-const greeting = computed(() => {
-  const h = now.value.getHours();
-  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+
+/** Secciones del rol de campo: destinos de la barra inferior. */
+const roleSections = computed(() => (isAdmin.value ? [] : ROLE_SECTIONS[auth.role ?? ''] ?? []));
+const sectionFallback = computed(() => roleSections.value[0]?.id ?? '');
+const activeSection = computed(() => {
+  const v = route.query.v;
+  const ids = roleSections.value.map((x) => x.id);
+  return typeof v === 'string' && ids.includes(v) ? v : sectionFallback.value;
 });
+const hasDock = computed(() => isAdmin.value || roleSections.value.length > 1);
+const firstName = computed(() => (auth.displayName.trim().split(/\s+/)[0] || 'equipo'));
 const pageTitle = computed(() => {
   if (route.path === '/') return 'Resumen del negocio';
   if (route.path === '/admin') {
     const tabs: Record<string, string> = {
-      users: 'Cuentas',
-      services: 'Servicios',
+      sedes: 'Sedes',
       stations: 'Estaciones',
+      parking: 'Parqueaderos',
+      users: 'Cuentas',
       shifts: 'Turnos',
+      cronograma: 'Cronograma',
+      services: 'Servicios',
+      novedades: 'Novedades',
     };
-    return tabs[String(route.query.tab ?? 'users')] ?? 'Administración';
+    return tabs[String(route.query.tab ?? 'sedes')] ?? 'Administración';
   }
   return (route.meta.title as string | undefined) ?? '';
 });
@@ -238,7 +230,7 @@ const showShell = computed(() => !route.meta.public && auth.isAuthenticated);
 const now = ref(new Date());
 let timer: ReturnType<typeof setInterval> | undefined;
 
-const menuOpen = ref(false);
+const profileOpen = ref(false);
 const diagOpen = ref(false);
 const menuSheet = ref(false);
 const menuQuery = ref('');
@@ -252,8 +244,6 @@ const menuGroups = computed(() => {
     }))
     .filter((g) => g.items.length > 0);
 });
-const collapsed = ref(false);
-const mobileNavOpen = ref(false);
 const roleMenuOpen = ref(false);
 
 /**
@@ -263,7 +253,7 @@ const roleMenuOpen = ref(false);
 function pickRole(code: RoleCode): void {
   auth.switchRole(code);
   roleMenuOpen.value = false;
-  menuOpen.value = false;
+  profileOpen.value = false;
   if (route.path !== '/') void router.push('/');
 }
 
@@ -280,14 +270,12 @@ const initials = computed(() => {
 function onDocumentClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null;
   if (roleMenuOpen.value && !target?.closest('.roleswitch')) roleMenuOpen.value = false;
-  if (mobileNavOpen.value && !target?.closest('.shell') && !target?.closest('.nav-toggle') && !target?.closest('.user__button')) {
-    mobileNavOpen.value = false;
-  }
 }
 
 // En movil el menu lateral se cierra al navegar: si no, tapa la vista.
 watch(() => route.fullPath, () => {
-  mobileNavOpen.value = false;
+  profileOpen.value = false;
+  menuSheet.value = false;
 });
 
 let stopStackTables: (() => void) | undefined;
@@ -306,9 +294,6 @@ onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
   document.removeEventListener('click', onDocumentClick);
 });
-
-const clockTime = computed(() => time(now.value.toISOString()));
-const clockDate = computed(() => dateLong(now.value.toISOString()));
 
 const seed = ref(DEMO_SEEDS[0] as number);
 
@@ -336,15 +321,27 @@ const loggingOut = ref(false);
  */
 function logout(): Promise<unknown> {
   if (loggingOut.value) return Promise.resolve();
+  // Cambios hechos sin conexion que aun no subieron se perderian al cerrar sesion.
+  if (pendingCount.value > 0) {
+    const n = pendingCount.value;
+    const ok = window.confirm(
+      `Hay ${n} ${n === 1 ? 'cambio' : 'cambios'} sin subir (hechos sin conexión). ` +
+        'Si cierras sesión ahora se perderán. ¿Cerrar sesión de todos modos?',
+    );
+    if (!ok) return Promise.resolve();
+  }
   loggingOut.value = true;
-  mobileNavOpen.value = false;
+  profileOpen.value = false;
 
-  void releasePushToken()
+  // El token se borra ANTES de cerrar la sesion (con RLS ya no habria permiso) y
+  // sin esperar de mas si no hay red: tope de 2,5 s.
+  const releasePush = releasePushToken()
     .then((token) => (token ? removePushToken(token) : undefined))
     .catch(() => undefined);
+  const pushTimeout = new Promise<void>((resolve) => setTimeout(resolve, 2500));
 
-  return auth
-    .signOut()
+  return Promise.race([releasePush, pushTimeout])
+    .then(() => auth.signOut())
     .then(async () => {
       store.reset();
       await router.replace('/login');
@@ -353,238 +350,93 @@ function logout(): Promise<unknown> {
       loggingOut.value = false;
     });
 }
+
+function toggleTheme(): void {
+  setThemePreference(currentThemeIsDark.value ? 'light' : 'dark');
+}
 </script>
 
 <template>
   <RouterView v-if="!showShell" />
 
-  <div v-else class="shell" :class="{ 'shell--collapsed': collapsed, 'shell--bottomnav': isAdmin }">
-    <div v-if="mobileNavOpen" class="scrim" aria-hidden="true" @click="mobileNavOpen = false" />
-
-    <aside class="side" :class="{ 'side--open': mobileNavOpen }">
+  <div v-else class="shell" :class="{ 'shell--dock': hasDock }">
+    <!-- Escritorio: barra lateral. En movil se oculta y manda la barra inferior. -->
+    <aside class="side">
       <div class="side__brand">
-        <img class="side__mark" :src="logo" alt="ValetParking" />
-        <div v-if="!collapsed" class="side__brandtext">
+        <img class="side__mark" :src="logo" alt="" />
+        <div class="side__brandtext">
           <p class="side__name">ValetParking</p>
-          <p class="side__sub">Panel de operación</p>
+          <p class="side__sub">{{ roleLabel }}</p>
         </div>
-        <button
-          type="button"
-          class="side__collapse"
-          :aria-label="collapsed ? 'Expandir menu' : 'Colapsar menu'"
-          @click="collapsed = !collapsed"
-        >
-          <Icon :name="collapsed ? 'panel-open' : 'panel-close'" :size="16" />
-        </button>
       </div>
 
-      <nav class="nav" aria-label="Navegacion principal" @click="mobileNavOpen = false">
-        <template v-for="group in nav" :key="group.section">
-          <p v-if="!collapsed" class="nav__section">{{ group.section }}</p>
-          <hr v-else class="nav__rule" />
+      <nav class="nav" aria-label="Navegación principal">
+        <template v-if="roleSections.length > 1">
           <RouterLink
-            v-for="item in group.items"
-            :key="item.to"
-            :to="item.to"
+            v-for="sec in roleSections"
+            :key="sec.id"
+            :to="{ path: '/', query: { v: sec.id } }"
             class="nav__link"
-            :class="{ 'nav__link--primary': item.primary && !isAdmin, 'nav__link--on': isActive(item.to) }"
-            :title="collapsed ? item.label : undefined"
+            :class="{ 'nav__link--on': activeSection === sec.id }"
           >
-            <Icon :name="item.icon" :size="18" />
-            <span v-if="!collapsed" class="nav__label">{{ item.label }}</span>
+            <Icon :name="sec.icon" :size="18" />
+            <span class="nav__label">{{ sec.label }}</span>
+            <span v-if="(sectionCounts[sec.id] ?? 0) > 0" class="nav__count">{{ sectionCounts[sec.id] }}</span>
           </RouterLink>
+        </template>
+        <template v-else>
+          <template v-for="group in nav" :key="group.section">
+            <p class="nav__section">{{ group.section }}</p>
+            <RouterLink
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="nav__link"
+              :class="{ 'nav__link--on': isActive(item.to) }"
+            >
+              <Icon :name="item.icon" :size="18" />
+              <span class="nav__label">{{ item.label }}</span>
+            </RouterLink>
+          </template>
         </template>
       </nav>
 
-      <div class="side__foot">
-        <div v-if="!store.live && !collapsed" class="seed">
-          <label class="seed__label" for="seed">Semilla</label>
-          <select id="seed" v-model.number="seed" class="seed__select">
-            <option v-for="s in DEMO_SEEDS" :key="s" :value="s">{{ s }}</option>
-          </select>
-          <UiButton size="sm" variant="outline" icon="refresh" full-width @click="regenerate">
-            Regenerar
-          </UiButton>
-          <p class="seed__note">Modo demo · datos simulados</p>
-        </div>
-
-        <div class="sidemenu__user" :class="{ 'sidemenu__user--collapsed': collapsed }">
-          <div class="sidemenu__userhead">
-            <span class="sidemenu__avatar">{{ initials }}</span>
-            <div v-if="!collapsed" class="sidemenu__userblock">
-              <div class="sidemenu__userdata">
-                <p class="sidemenu__username">{{ auth.displayName || 'Sesión' }}</p>
-                <p class="sidemenu__roleline">
-                  <Icon :name="roleIcon" :size="12" />
-                  <span>{{ roleLabel }}</span>
-                </p>
-              </div>
-              <template v-if="auth.roles.length > 1">
-                <div class="roleswitch sidemenu__roleswitch">
-                  <button
-                    type="button"
-                    class="tool tool--role"
-                    :aria-label="`Cambiar de rol (actual: ${roleLabel})`"
-                    :aria-expanded="roleMenuOpen"
-                    @click.stop="roleMenuOpen = !roleMenuOpen"
-                  >
-                    <Icon :name="roleIcon" :size="16" />
-                    <Icon name="chevron-down" :size="11" />
-                  </button>
-                  <div v-if="roleMenuOpen" class="roleswitch__menu">
-                    <p class="roleswitch__label">Cambiar de rol</p>
-                    <button
-                      v-for="r in auth.roles"
-                      :key="r"
-                      type="button"
-                      class="roleswitch__opt"
-                      :class="{ 'roleswitch__opt--on': r === auth.role }"
-                      @click="pickRole(r)"
-                    >
-                      <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
-                      <span>{{ ROLE_LABEL[r] ?? r }}</span>
-                      <Icon v-if="r === auth.role" name="check" :size="14" class="roleswitch__check" />
-                    </button>
-                  </div>
-                </div>
-              </template>
-            </div>
-            <template v-else-if="auth.roles.length > 1 && collapsed">
-              <div class="roleswitch sidemenu__roleswitch">
-                <button
-                  type="button"
-                  class="tool tool--role"
-                  :aria-label="`Cambiar de rol (actual: ${roleLabel})`"
-                  :aria-expanded="roleMenuOpen"
-                  @click.stop="roleMenuOpen = !roleMenuOpen"
-                >
-                  <Icon :name="roleIcon" :size="16" />
-                  <Icon name="chevron-down" :size="11" />
-                </button>
-                <div v-if="roleMenuOpen" class="roleswitch__menu roleswitch__menu--collapsed">
-                  <p class="roleswitch__label">Cambiar de rol</p>
-                  <button
-                    v-for="r in auth.roles"
-                    :key="r"
-                    type="button"
-                    class="roleswitch__opt"
-                    :class="{ 'roleswitch__opt--on': r === auth.role }"
-                    @click="pickRole(r)"
-                  >
-                    <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
-                    <span>{{ ROLE_LABEL[r] ?? r }}</span>
-                    <Icon v-if="r === auth.role" name="check" :size="14" class="roleswitch__check" />
-                  </button>
-                </div>
-              </div>
-            </template>
-          </div>
-
-          <div v-if="!collapsed" class="sidemenu__prefs">
-            <p class="sidemenu__label">Preferencias del usuario</p>
-            <div class="themepick themepick--stack" role="radiogroup" aria-label="Tema">
-              <button
-                v-for="opt in THEME_OPTIONS"
-                :key="opt.id"
-                type="button"
-                role="radio"
-                class="themepick__opt"
-                :class="{ 'themepick__opt--on': themePref === opt.id }"
-                :aria-checked="themePref === opt.id"
-                @click="setThemePreference(opt.id)"
-              >
-                <Icon :name="opt.icon" :size="16" />
-                <span>{{ opt.label }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div v-if="!collapsed && auth.requiresAuth" class="sidemenu__actions">
-            <UiButton
-              variant="ghost"
-              size="sm"
-              icon="bell"
-              full-width
-              @click="((diagOpen = true), (mobileNavOpen = false))"
-            >
-              Diagnóstico de notificaciones
-            </UiButton>
-            <UiButton
-              variant="outline"
-              size="sm"
-              icon="logout"
-              full-width
-              :loading="loggingOut"
-              @click="logout"
-            >
-              {{ loggingOut ? 'Cerrando...' : 'Cerrar sesión' }}
-            </UiButton>
-          </div>
-        </div>
-
-        <ToastHost />
-      </div>
+      <button type="button" class="side__me" @click="profileOpen = true">
+        <span class="avatar">{{ initials }}</span>
+        <span class="side__meText">
+          <span class="side__meName">{{ auth.displayName || 'Sesión' }}</span>
+          <span class="side__meRole">{{ roleLabel }}</span>
+        </span>
+        <Icon name="chevron-right" :size="16" />
+      </button>
     </aside>
 
     <div class="main">
-      <header class="topbar">
-        <div class="topbar__lead">
-          <!-- En movil los roles de campo no tienen barra inferior: este boton
-               abre el menu lateral (la seccion activa y el historial). -->
-          <button
-            v-if="!isAdmin"
-            type="button"
-            class="nav-toggle"
-            aria-label="Abrir menú"
-            :aria-expanded="mobileNavOpen"
-            @click="mobileNavOpen = !mobileNavOpen"
-          >
-            <Icon name="menu" :size="18" />
-          </button>
-
-          <div class="user">
-            <span class="user__avatar">{{ initials }}</span>
-          </div>
-          <div class="topbar__hello">
-            <p class="topbar__greet">{{ greeting }}, {{ firstName }}</p>
-            <p class="topbar__sub">{{ roleLabel }} · {{ clockDate }}</p>
-          </div>
+      <header class="top">
+        <button type="button" class="top__me" aria-label="Cuenta y preferencias" @click="profileOpen = true">
+          <span class="avatar">{{ initials }}</span>
+        </button>
+        <div class="top__hello">
+          <p class="top__greet">Hola, {{ firstName }}</p>
+          <p class="top__sub">
+            <Icon :name="roleIcon" :size="12" />
+            {{ roleLabel }}<template v-if="myStation"> · {{ myStation }}</template>
+          </p>
         </div>
-
-        <div class="topbar__clock">
-          <Icon name="clock" :size="14" />
-          <span class="topbar__time">{{ clockTime }}</span>
-          <span class="topbar__date">{{ clockDate }}</span>
-        </div>
-
-        <p v-if="isAdmin" class="topbar__scope">
-          <span class="topbar__pill">{{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
-          <span class="topbar__meta">{{ store.rangeLabel }}</span>
-          <span class="topbar__dot" />
-          <span class="topbar__meta">{{ store.totals.orders }} órdenes</span>
-          <span class="topbar__dot" />
-          <span class="topbar__meta">
-            {{ store.totals.occupied }}/{{ store.totals.spaces }} espacios
-          </span>
-        </p>
-        <p v-else class="topbar__scope">
-          <span class="topbar__pill topbar__pill--role">
-            <Icon :name="roleIcon" :size="13" />
-            {{ roleLabel }}
-          </span>
-        </p>
-
-        <div class="topbar__tools">
+        <div class="top__tools">
+          <p v-if="isAdmin" class="top__scope">
+            <span class="chip">{{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
+            <span class="top__meta">{{ store.totals.orders }} órdenes · {{ store.totals.occupied }}/{{ store.totals.spaces }} espacios</span>
+          </p>
           <div v-if="auth.roles.length > 1" class="roleswitch">
             <button
               type="button"
-              class="tool tool--role"
+              class="roundbtn"
               :aria-label="`Cambiar de rol (actual: ${roleLabel})`"
               :aria-expanded="roleMenuOpen"
               @click.stop="roleMenuOpen = !roleMenuOpen"
             >
               <Icon :name="roleIcon" :size="18" />
-              <Icon name="chevron-down" :size="12" />
             </button>
             <div v-if="roleMenuOpen" class="roleswitch__menu">
               <p class="roleswitch__label">Cambiar de rol</p>
@@ -602,40 +454,36 @@ function logout(): Promise<unknown> {
               </button>
             </div>
           </div>
-
-          <!-- Tema se gestiona desde el menú lateral unificado -->
-
+          <button
+            type="button"
+            class="roundbtn"
+            :aria-label="currentThemeIsDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+            @click="toggleTheme"
+          >
+            <Icon :name="currentThemeIsDark ? 'sun' : 'moon'" :size="18" />
+          </button>
         </div>
       </header>
 
       <h1 v-if="isAdmin" class="pagehead">{{ pageTitle }}</h1>
+      <h1 v-else-if="activeSection !== sectionFallback" class="pagehead">
+        {{ roleSections.find((x) => x.id === activeSection)?.label }}
+      </h1>
 
       <div v-if="isAdmin" class="main__filters">
         <FilterBar />
       </div>
 
       <main class="main__content">
-        <!-- Sin red la app sigue operando con datos locales: aviso, no pantalla. -->
         <OfflineBanner v-if="store.live && isOffline" class="main__offline" />
 
-        <!-- Esqueleto: solo mientras no hay nada que pintar. -->
         <LoadingSkeleton v-if="store.isLoading" />
         <template v-else>
-          <!-- Un refresco en segundo plano no oculta la vista: se marca arriba. -->
-          <p v-if="store.isRefreshing" class="main__refreshing" role="status">
-            Actualizando datos...
-          </p>
-          <!--
-            Si la carga fallo, la pantalla se queda sin datos: sin este boton el
-            unico remedio era recargar la pagina a mano.
-          -->
+          <p v-if="store.isRefreshing" class="main__refreshing" role="status">Actualizando datos…</p>
           <p v-if="store.loadError" class="banner banner--error main__error" role="alert">
             <span>No se pudieron actualizar los datos: {{ store.loadError }}</span>
-            <UiButton size="xs" variant="outline" icon="refresh" @click="retryLoad">
-              Reintentar
-            </UiButton>
+            <UiButton size="xs" variant="outline" icon="refresh" @click="retryLoad">Reintentar</UiButton>
           </p>
-          <!-- El estado vacio lo pone cada vista, no el shell. -->
           <RouterView v-slot="{ Component }">
             <component :is="Component" />
           </RouterView>
@@ -643,31 +491,45 @@ function logout(): Promise<unknown> {
       </main>
     </div>
 
-    <!-- Barra inferior flotante (movil, ADMIN): pildora oscura, el activo se expande. -->
-    <nav v-if="isAdmin" class="dock" aria-label="Navegacion rapida">
-      <RouterLink
-        v-for="item in BOTTOM_NAV"
-        :key="item.to"
-        :to="item.to"
-        class="dock__item"
-        :class="{ 'dock__item--on': isActive(item.to) }"
-        :aria-label="item.label"
-      >
-        <Icon :name="item.icon" :size="20" />
-        <span class="dock__label">{{ item.label }}</span>
-      </RouterLink>
-      <button
-        type="button"
-        class="dock__item dock__item--more"
-        aria-label="Menú"
-        @click.stop="menuSheet = true"
-      >
-        <Icon name="menu" :size="20" />
-      </button>
+    <!-- Barra inferior flotante (movil): blanca; el destino activo se rellena en lima. -->
+    <nav v-if="hasDock" class="dock" aria-label="Navegación rápida">
+      <template v-if="isAdmin">
+        <RouterLink
+          v-for="item in BOTTOM_NAV"
+          :key="item.to"
+          :to="item.to"
+          class="dock__item"
+          :class="{ 'dock__item--on': isActive(item.to) }"
+          :aria-label="item.label"
+        >
+          <Icon :name="item.icon" :size="20" />
+          <span class="dock__label">{{ item.label }}</span>
+        </RouterLink>
+        <button type="button" class="dock__item" aria-label="Más opciones" @click.stop="menuSheet = true">
+          <Icon name="menu" :size="20" />
+          <span class="dock__label">Más</span>
+        </button>
+      </template>
+      <template v-else>
+        <RouterLink
+          v-for="sec in roleSections"
+          :key="sec.id"
+          :to="{ path: '/', query: { v: sec.id } }"
+          replace
+          class="dock__item"
+          :class="{ 'dock__item--on': activeSection === sec.id }"
+          :aria-label="sec.label"
+        >
+          <Icon :name="sec.icon" :size="20" />
+          <span class="dock__label">{{ sec.label }}</span>
+          <span v-if="(sectionCounts[sec.id] ?? 0) > 0" class="dock__badge">{{ sectionCounts[sec.id] }}</span>
+        </RouterLink>
+      </template>
     </nav>
   </div>
 
-  <BottomSheet v-if="isAdmin" v-model="menuSheet" title="Menú">
+  <!-- Menu completo del administrador: lanzador con buscador. -->
+  <BottomSheet v-if="isAdmin" v-model="menuSheet" title="Todas las secciones">
     <input
       v-model="menuQuery"
       class="input menusearch"
@@ -692,32 +554,73 @@ function logout(): Promise<unknown> {
         </RouterLink>
       </div>
     </section>
-    <!-- Acciones de cuenta: en movil el admin no tiene barra lateral, asi que
-         el cierre de sesion vive aqui, al final del menu. -->
-    <section class="menugrp">
-      <h3 class="menugrp__title">Cuenta</h3>
-      <div class="menugrp__grid">
-        <button
-          type="button"
-          class="menutile"
-          @click="((diagOpen = true), (menuSheet = false))"
-        >
-          <span class="menutile__icon"><Icon name="bell" :size="20" /></span>
-          <span class="menutile__label">Diagnóstico</span>
-        </button>
-        <button
-          type="button"
-          class="menutile"
-          :disabled="loggingOut"
-          @click="((menuSheet = false), logout())"
-        >
-          <span class="menutile__icon"><Icon name="logout" :size="20" /></span>
-          <span class="menutile__label">{{ loggingOut ? 'Cerrando…' : 'Cerrar sesión' }}</span>
-        </button>
-      </div>
-    </section>
   </BottomSheet>
 
+  <!-- Cuenta y preferencias -->
+  <BottomSheet v-model="profileOpen" title="Mi cuenta">
+    <div class="me">
+      <span class="avatar avatar--lg">{{ initials }}</span>
+      <div class="me__text">
+        <p class="me__name">{{ auth.displayName || 'Sesión' }}</p>
+        <p class="me__role"><Icon :name="roleIcon" :size="13" /> {{ roleLabel }}</p>
+      </div>
+    </div>
+
+    <template v-if="auth.roles.length > 1">
+      <p class="prefs__label">Trabajar como</p>
+      <div class="roles">
+        <button
+          v-for="r in auth.roles"
+          :key="r"
+          type="button"
+          class="roles__opt"
+          :class="{ 'roles__opt--on': r === auth.role }"
+          @click="pickRole(r)"
+        >
+          <Icon :name="ROLE_ICON[r] ?? 'user'" :size="16" />
+          {{ ROLE_LABEL[r] ?? r }}
+        </button>
+      </div>
+    </template>
+
+    <p class="prefs__label">Apariencia</p>
+    <div class="seg3" role="radiogroup" aria-label="Tema">
+      <button
+        v-for="opt in THEME_OPTIONS"
+        :key="opt.id"
+        type="button"
+        role="radio"
+        class="seg3__opt"
+        :class="{ 'seg3__opt--on': themePref === opt.id }"
+        :aria-checked="themePref === opt.id"
+        @click="setThemePreference(opt.id)"
+      >
+        <Icon :name="opt.icon" :size="15" />
+        {{ opt.label }}
+      </button>
+    </div>
+
+    <div v-if="!store.live" class="seed">
+      <label class="prefs__label" for="seed">Datos de demostración</label>
+      <div class="seed__row">
+        <select id="seed" v-model.number="seed" class="input">
+          <option v-for="s in DEMO_SEEDS" :key="s" :value="s">Semilla {{ s }}</option>
+        </select>
+        <UiButton size="sm" variant="outline" icon="refresh" @click="regenerate">Regenerar</UiButton>
+      </div>
+    </div>
+
+    <div class="me__actions">
+      <UiButton v-if="auth.requiresAuth" variant="ghost" icon="bell" full-width @click="((diagOpen = true), (profileOpen = false))">
+        Diagnóstico de notificaciones
+      </UiButton>
+      <UiButton v-if="auth.requiresAuth" variant="outline" icon="logout" full-width :loading="loggingOut" @click="logout">
+        {{ loggingOut ? 'Cerrando…' : 'Cerrar sesión' }}
+      </UiButton>
+    </div>
+  </BottomSheet>
+
+  <ToastHost />
   <AppUpdateGate />
   <NotificationPrompt />
   <WelcomeSlides v-if="showShell" />
@@ -727,89 +630,74 @@ function logout(): Promise<unknown> {
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: 256px 1fr;
+  grid-template-columns: 264px 1fr;
   min-height: 100vh;
-  transition: grid-template-columns 0.18s ease;
 }
 
-.shell--collapsed {
-  grid-template-columns: 72px 1fr;
+/* ------------------------------ Avatar ------------------------------ */
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: 0.02em;
 }
 
-.scrim {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  z-index: 35;
+.avatar--lg {
+  width: 64px;
+  height: 64px;
+  font-size: 1.25rem;
 }
 
 /* ------------------------------ Sidebar ------------------------------ */
 
 .side {
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  padding: 1rem 0.8rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.1rem;
   position: sticky;
   top: 0;
   height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 1.1rem 0.9rem;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
   overflow-y: auto;
 }
 
 .side__brand {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.15rem 0.2rem;
+  gap: 0.7rem;
+  padding: 0.2rem 0.4rem;
 }
 
 .side__mark {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   flex: none;
   border-radius: var(--radius-md);
-  background: var(--surface-2);
-  padding: 3px;
+  background: var(--accent);
+  padding: 4px;
   object-fit: contain;
-}
-
-.side__brandtext {
-  min-width: 0;
-  flex: 1;
 }
 
 .side__name {
   font-weight: 800;
-  font-size: 0.95rem;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+  font-size: 1.05rem;
+  line-height: 1.15;
 }
 
 .side__sub {
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   color: var(--muted);
 }
-
-.side__collapse {
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-pill);
-  color: var(--muted);
-  cursor: pointer;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-}
-
-.side__collapse:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-/* ---------------------------- Navegacion ---------------------------- */
 
 .nav {
   display: flex;
@@ -819,678 +707,488 @@ function logout(): Promise<unknown> {
 }
 
 .nav__section {
-  font-size: 0.64rem;
+  margin: 1rem 0 0.3rem;
+  padding-left: 0.8rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--muted);
-  margin: 0.9rem 0 0.3rem;
-  padding-left: 0.7rem;
 }
 
 .nav__section:first-child {
   margin-top: 0;
 }
 
-.nav__rule {
-  border: 0;
-  border-top: 1px solid var(--border);
-  margin: 0.5rem 0.4rem;
-}
-
 .nav__link {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  min-height: var(--tap);
-  padding: 0.5rem 0.8rem;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
   border-radius: var(--radius-pill);
   color: var(--text-2);
-  font-size: 0.88rem;
   font-weight: 600;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+  font-size: 0.9rem;
 }
 
 .nav__link:hover {
   background: var(--surface-2);
-  color: var(--text);
   text-decoration: none;
 }
 
-.nav__link.nav__link--on {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-
-.nav__link--primary {
-  color: var(--text);
-  background: var(--surface-2);
-}
-
-.shell--collapsed .nav__link {
-  justify-content: center;
-  padding: 0.55rem 0;
+.nav__link--on,
+.nav__link--on:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 800;
 }
 
 .nav__label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 1;
 }
 
-/* ------------------------------- Pie ------------------------------- */
-
-.side__foot {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.who {
-  display: flex;
-  flex-direction: column;
-}
-
-.who__name {
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.who__role {
-  font-size: 0.68rem;
-  color: var(--muted);
-}
-
-.seed {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.seed__label {
-  font-size: 0.64rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-
-.seed__note {
-  font-size: 0.64rem;
-  color: var(--muted);
-  text-align: center;
-}
-
-.seed__select {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+.nav__count {
+  min-width: 22px;
+  padding: 0 0.4rem;
   border-radius: var(--radius-pill);
-  color: var(--text);
-  font-size: 0.8rem;
-  padding: 0.4rem 0.7rem;
-  font-family: inherit;
-}
-
-/* ------------------------------- Usuario ------------------------------- */
-
-.user {
-  position: relative;
-}
-
-.user__button {
-  display: grid;
-  place-items: center;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  border-radius: 50%;
-  width: var(--tap);
-  height: var(--tap);
-}
-
-.user__avatar {
-  width: 44px;
-  height: 44px;
-  box-shadow: 0 0 0 3px var(--surface);
-  flex: none;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--on-ink);
-  display: grid;
-  place-items: center;
-  font-size: 0.82rem;
+  background: var(--accent-text);
+  color: #fff;
+  font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  text-align: center;
+  line-height: 22px;
 }
 
-.user__avatar--lg {
-  width: 44px;
-  height: 44px;
-  font-size: 0.9rem;
+.side__me {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.user__meta {
+.side__me:hover {
+  border-color: var(--border-strong);
+}
+
+.side__meText {
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1;
 }
 
-.user__name {
-  font-size: 0.9rem;
+.side__meName {
   font-weight: 700;
-  white-space: nowrap;
+  font-size: 0.88rem;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.user__role {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+.side__meRole {
   font-size: 0.72rem;
   color: var(--muted);
 }
 
-.sidemenu__user {
+/* ------------------------------ Contenido ------------------------------ */
+
+.main {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
-  padding: 0.7rem 0.7rem 0.65rem;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
 }
 
-.sidemenu__user--collapsed {
+.top {
+  display: flex;
   align-items: center;
-  padding: 0.55rem 0.4rem;
+  gap: 0.75rem;
+  padding: 0.9rem 1.5rem 0.4rem;
+}
+
+.top__me {
+  display: none;
+  padding: 0;
+  border: 3px solid var(--surface);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+}
+
+.top__hello {
+  min-width: 0;
+  flex: 1;
+}
+
+.top__greet {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top__sub {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.top__tools {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 
-.sidemenu__userhead {
+.top__scope {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.6rem;
+  margin-right: 0.4rem;
 }
 
-.sidemenu__avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--on-ink);
+.top__meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.chip {
+  padding: 0.3rem 0.8rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.roundbtn {
   display: grid;
   place-items: center;
-  font-size: 0.82rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  flex: none;
-  box-shadow: 0 0 0 2px var(--surface);
-}
-
-.sidemenu__userblock {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.55rem;
-  flex: 1;
-  min-width: 0;
-}
-
-.sidemenu__userdata {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  text-align: right;
-  gap: 0.15rem;
-  flex: 1;
-  min-width: 0;
-}
-
-.sidemenu__username {
-  font-size: 0.9rem;
-  font-weight: 700;
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.sidemenu__roleline {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.25rem;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.sidemenu__roleswitch {
-  flex: none;
-}
-
-.sidemenu__prefs {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border);
-}
-
-.sidemenu__label {
-  font-size: 0.66rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--muted);
-}
-
-.sidemenu__actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.themepick {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  padding: 3px;
-  background: var(--surface-3);
-  border-radius: var(--radius-pill);
-}
-
-.themepick--stack {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.themepick__opt {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.15rem;
-  min-height: var(--tap);
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 0.68rem;
-  font-weight: 600;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
   cursor: pointer;
 }
 
-.themepick__opt--on {
-  background: var(--ink);
-  color: var(--on-ink);
+.roundbtn:hover {
+  background: var(--surface-2);
 }
 
-/* Selector de rol activo (modal de cuenta). */
-.rolepick {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.rolepick__opt {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  width: 100%;
-  min-height: var(--tap);
-  padding: 0 0.7rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-}
-
-.rolepick__opt--on {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-
-.rolepick__opt span {
-  flex: 1;
-}
-
-.rolepick__check {
-  opacity: 0.9;
-}
-
-/* Selector de rol activo (barra superior). */
 .roleswitch {
   position: relative;
 }
 
-.tool--role {
-  width: auto;
-  gap: 0.15rem;
-  padding: 0 0.5rem;
-}
-
 .roleswitch__menu {
   position: absolute;
-  top: calc(100% + 0.4rem);
   right: 0;
-  min-width: 220px;
+  top: calc(100% + 0.5rem);
+  z-index: 50;
+  min-width: 210px;
+  padding: 0.5rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 0.6rem;
   box-shadow: var(--shadow-pop);
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.roleswitch__menu--collapsed {
-  right: auto;
-  left: calc(100% + 0.4rem);
-  top: 0;
 }
 
 .roleswitch__label {
-  font-size: 0.66rem;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
   color: var(--muted);
-  padding: 0 0.4rem 0.25rem;
 }
 
 .roleswitch__opt {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.6rem;
   width: 100%;
-  min-height: var(--tap);
-  padding: 0 0.6rem;
+  padding: 0.6rem 0.7rem;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-2);
+  color: var(--text);
   font-family: inherit;
-  font-size: 0.82rem;
+  font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
 }
 
 .roleswitch__opt:hover {
-  background: var(--surface-3);
+  background: var(--surface-2);
 }
 
 .roleswitch__opt--on {
-  color: var(--text);
-}
-
-.roleswitch__opt span {
-  flex: 1;
-}
-
-.roleswitch__check {
-  color: var(--ok, var(--text));
-}
-
-/* ------------------------------- Main ------------------------------- */
-
-.main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.7rem 1.25rem;
-  padding-top: calc(0.7rem + var(--safe-top));
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  position: sticky;
-  top: 0;
-  z-index: 20;
-}
-
-.topbar__lead {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-width: 0;
-}
-
-.topbar__mark,
-.topbar__hello {
-  display: none;
-}
-
-.topbar__greet {
-  font-size: 1.05rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.topbar__sub {
-  font-size: 0.74rem;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.nav-toggle,
-.tool {
-  display: grid;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  color: var(--text);
-  cursor: pointer;
-  box-shadow: var(--shadow-soft);
-}
-
-.nav-toggle {
-  display: none;
-}
-
-.pagehead {
-  display: none;
-}
-
-.topbar__tools {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: none;
-}
-
-.topbar__clock {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.topbar__date {
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.topbar__scope {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.76rem;
-  color: var(--muted);
-  flex-wrap: wrap;
-  flex: 1;
-  justify-content: flex-end;
-}
-
-.topbar__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  background: var(--ink);
-  border-radius: 999px;
-  padding: 0.28rem 0.8rem;
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: var(--on-ink);
-}
-
-.topbar__pill--role {
-  color: var(--accent-text);
   background: var(--accent-soft);
 }
 
-.topbar__meta {
-  font-size: 0.74rem;
+.roleswitch__check {
+  margin-left: auto;
+  color: var(--accent-text);
 }
 
-.topbar__dot {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--muted);
+.pagehead {
+  padding: 0.5rem 1.5rem 0;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 .main__filters {
-  padding: 0.35rem 1.25rem 0;
+  padding: 0.6rem 1.5rem 0;
 }
 
 .main__content {
-  padding: 0.9rem 1.25rem 2rem;
-  flex: 1;
+  width: 100%;
+  max-width: 1240px;
+  padding: 0.9rem 1.5rem 2rem;
 }
 
-.main__offline {
-  margin-bottom: 0.75rem;
+.main__offline,
+.main__refreshing,
+.main__error {
+  margin-bottom: 0.7rem;
 }
 
 .main__refreshing {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--muted);
-  text-align: right;
-  margin-bottom: 0.35rem;
 }
 
 .main__error {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.6rem;
 }
 
-/* ------------------------ Barra inferior flotante ------------------------ */
+/* ------------------------------ Barra inferior ------------------------------ */
 
 .dock {
   display: none;
 }
 
+/* ------------------------------ Hojas ------------------------------ */
+
+.menusearch {
+  margin-bottom: 0.9rem;
+}
+
+.menugrp__empty {
+  padding: 1rem 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.menugrp {
+  margin-bottom: 1.1rem;
+}
+
+.menugrp__title {
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.menugrp__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.menutile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.85rem 0.4rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.menutile:hover {
+  text-decoration: none;
+  background: var(--surface-3);
+}
+
+.menutile__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--accent-text);
+}
+
+.menutile--on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.menutile--on .menutile__icon {
+  background: var(--surface);
+  color: var(--accent-text);
+}
+
+.me {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.2rem 0 0.4rem;
+}
+
+.me__name {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.me__role {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.prefs__label {
+  display: block;
+  margin: 1rem 0 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.roles__opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.roles__opt--on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.seg3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.3rem;
+  padding: 0.3rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.seg3__opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.6rem 0.4rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.seg3__opt--on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
+}
+
+.seed__row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.me__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1.4rem;
+}
+
+/* ------------------------------ Movil ------------------------------ */
+
 @media (max-width: 900px) {
-  .shell,
-  .shell--collapsed {
+  .shell {
     grid-template-columns: 1fr;
   }
 
-  .nav-toggle {
-    display: grid;
+  .side {
+    display: none;
   }
 
-  .topbar {
-    padding: 0.6rem 1rem;
-    padding-top: calc(0.6rem + var(--safe-top));
-    gap: 0.6rem;
+  .top {
+    padding: calc(0.7rem + var(--safe-top)) 1rem 0.3rem;
   }
 
-  .topbar__hello {
+  .top__me {
     display: block;
-    min-width: 0;
+  }
+
+  .top__scope {
+    display: none;
   }
 
   .pagehead {
-    display: block;
-    padding: 0.4rem 1rem 0.2rem;
-    font-size: 1.9rem;
-    font-weight: 800;
-    line-height: 1.12;
-    letter-spacing: -0.03em;
-    max-width: 14ch;
-  }
-
-  .topbar__clock,
-  .topbar__scope {
-    display: none;
-  }
-
-  .topbar__lead {
-    flex: 1;
+    padding: 0.35rem 1rem 0;
+    font-size: 1.85rem;
   }
 
   .main__filters {
-    padding: 0.2rem 1rem 0;
+    padding: 0.55rem 1rem 0;
   }
 
   .main__content {
-    padding: 0.7rem 1rem calc(1.5rem + var(--safe-bottom));
+    padding: 0.8rem 1rem calc(1.5rem + var(--safe-bottom));
   }
 
-  .shell--bottomnav .main__content {
+  .shell--dock .main__content {
     padding-bottom: calc(
-      var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 1rem
+      var(--bottom-nav-h) + var(--bottom-nav-gap) * 2 + var(--safe-bottom) + 1.2rem
     );
-  }
-
-  .side {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: min(300px, 86vw);
-    z-index: 40;
-    transform: translateX(-100%);
-    transition: transform 0.22s ease;
-    box-shadow: var(--shadow-pop);
-    padding-top: calc(1rem + var(--safe-top));
-    padding-bottom: calc(1rem + var(--safe-bottom));
-  }
-
-  .side--open {
-    transform: translateX(0);
-  }
-
-  .side__collapse {
-    display: none;
   }
 
   .dock {
@@ -1501,30 +1199,32 @@ function logout(): Promise<unknown> {
     z-index: 30;
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.15rem;
     height: var(--bottom-nav-h);
-    padding: 0 0.5rem;
-    max-width: calc(100vw - 1.5rem);
-    background: var(--ink);
+    padding: 0 0.45rem;
+    max-width: calc(100vw - 1.25rem);
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     box-shadow: var(--shadow-nav);
   }
 
   .dock__item {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    height: 48px;
+    gap: 0.45rem;
+    height: 50px;
     min-width: 48px;
-    padding: 0 0.8rem;
+    padding: 0 0.75rem;
     border: 0;
     border-radius: var(--radius-pill);
     background: transparent;
-    color: var(--on-ink-muted);
+    color: var(--muted);
     font-family: inherit;
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: 0.82rem;
+    font-weight: 800;
     cursor: pointer;
     transition:
       background-color 0.2s ease,
@@ -1549,96 +1249,33 @@ function logout(): Promise<unknown> {
     display: inline;
   }
 
-  .dock__item--more {
-    color: var(--on-ink);
+  .dock__badge {
+    position: absolute;
+    top: 3px;
+    right: 1px;
+    min-width: 18px;
+    padding: 0 0.3rem;
+    border-radius: var(--radius-pill);
+    background: var(--accent-text);
+    color: #fff;
+    font-size: 0.66rem;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 0 0 2px var(--surface);
   }
-}
 
-@media (min-width: 901px) {
-  .topbar__tools {
-    margin-left: 0.25rem;
+  .dock__item--on .dock__badge {
+    position: static;
+    box-shadow: none;
+    background: var(--on-accent);
+    color: var(--accent);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .side,
   .dock__item {
     transition: none;
   }
-}
-
-.menusearch {
-  width: 100%;
-  margin-bottom: 1rem;
-}
-
-.menugrp__empty {
-  color: var(--muted);
-  text-align: center;
-  padding: 1.5rem 0;
-}
-
-.menugrp {
-  margin-bottom: 1.1rem;
-}
-
-.menugrp__title {
-  margin: 0 0 0.5rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.menugrp__grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.menutile {
-  display: grid;
-  justify-items: center;
-  gap: 0.4rem;
-  padding: 0.8rem 0.3rem;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  color: var(--text);
-  font-family: inherit;
-  text-decoration: none;
-  text-align: center;
-  cursor: pointer;
-}
-
-.menutile:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.menutile__icon {
-  width: 2.6rem;
-  height: 2.6rem;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--surface);
-  color: var(--accent-text);
-}
-
-.menutile__label {
-  font-size: 0.78rem;
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.menutile--on {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-
-.menutile--on .menutile__icon {
-  background: var(--accent);
-  color: var(--on-accent);
 }
 </style>

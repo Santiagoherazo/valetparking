@@ -1909,44 +1909,6 @@ function assigneeName(orderId: string): string {
       </template>
     </BottomSheet>
 
-    <nav class="tabs" role="tablist" aria-label="Fases del turno del banco">
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'ingresos' }"
-        :aria-selected="tab === 'ingresos'"
-        @click="tab = 'ingresos'"
-      >
-        <Icon name="inbox" :size="14" />
-        Ingresos
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'operacion' }"
-        :aria-selected="tab === 'operacion'"
-        @click="tab = 'operacion'"
-      >
-        <Icon name="warehouse" :size="14" />
-        Operación
-        <span v-if="operationAll.length" class="tabs__count">{{ operationAll.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="tabs__btn"
-        :class="{ 'tabs__btn--on': tab === 'entregas' }"
-        :aria-selected="tab === 'entregas'"
-        @click="tab = 'entregas'"
-      >
-        <Icon name="circle-dollar" :size="14" />
-        Entregas
-        <span v-if="deliverable.length" class="tabs__count">{{ deliverable.length }}</span>
-      </button>
-    </nav>
-
     <div v-show="tab === 'ingresos'" class="stack receipt-scope">
     <Card v-if="receipt" class="receipt" icon="receipt" title="Recibo de entrega" :hint="receipt.orderNumber">
       <dl class="receipt__grid">
@@ -3114,7 +3076,7 @@ function assigneeName(orderId: string): string {
   padding: 0.2rem 0.65rem;
   font-size: 0.66rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.1em;
   color: var(--accent-text);
   background: var(--accent-soft);
@@ -3151,7 +3113,7 @@ function assigneeName(orderId: string): string {
   gap: 0.4rem;
   font-size: 0.74rem;
   font-weight: 800;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--text-2);
 }
@@ -3250,7 +3212,7 @@ function assigneeName(orderId: string): string {
   font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 /* Leer placa: el input de placa crece y el boton de OCR cierra la fila. */
@@ -3371,7 +3333,7 @@ function assigneeName(orderId: string): string {
 .media-row__tag {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--accent-text);
   background: var(--accent-soft);
@@ -3679,7 +3641,7 @@ function assigneeName(orderId: string): string {
 .facts__label {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
@@ -3733,7 +3695,7 @@ function assigneeName(orderId: string): string {
 .receipt__grid dt {
   font-size: 0.72rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
@@ -3845,7 +3807,7 @@ function assigneeName(orderId: string): string {
 }
 
 .tabs__btn:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3902,7 +3864,7 @@ function assigneeName(orderId: string): string {
 .hero__eyebrow {
   font-size: 0.68rem;
   font-weight: 800;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.1em;
   color: var(--on-ink-muted);
   min-width: 0;
@@ -3930,7 +3892,7 @@ function assigneeName(orderId: string): string {
   line-height: 1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .hero__line {
@@ -4298,7 +4260,7 @@ function assigneeName(orderId: string): string {
 }
 
 .task__plate:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-radius: 12px;
 }
@@ -4337,7 +4299,7 @@ function assigneeName(orderId: string): string {
   gap: 0.35rem;
   font-size: 0.72rem;
   font-weight: 800;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--text-2);
 }
@@ -4420,9 +4382,9 @@ function assigneeName(orderId: string): string {
 }
 
 .revert-chips .pill--on {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 15%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .job.task {
@@ -4493,7 +4455,7 @@ function assigneeName(orderId: string): string {
   flex: none;
   font-size: 0.68rem;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.04em;
   color: var(--accent-text);
   background: var(--accent-soft);
@@ -4553,7 +4515,7 @@ function assigneeName(orderId: string): string {
 }
 
 .tlstep--now .tlstep__dot {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 

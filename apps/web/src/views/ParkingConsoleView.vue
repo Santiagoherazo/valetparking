@@ -370,7 +370,7 @@ async function advance(id: string, current: ParkingOperationStatus): Promise<voi
 .task__label {
   font-size: 0.66rem;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }

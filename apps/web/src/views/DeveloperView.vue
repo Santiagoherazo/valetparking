@@ -385,7 +385,7 @@ void loadAudit(tab.value === 'audit');
 
 .dev__eyebrow {
   font-size: 0.72rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.12em;
   color: var(--muted);
 }
@@ -423,7 +423,7 @@ void loadAudit(tab.value === 'audit');
 
 .dev__tab--on {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   color: var(--on-accent);
 }
 
@@ -520,7 +520,7 @@ void loadAudit(tab.value === 'audit');
 
 .chip--on {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   color: var(--accent-text);
 }
 
@@ -566,7 +566,7 @@ void loadAudit(tab.value === 'audit');
 
 .audit th {
   font-size: 0.72rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--muted);
 }

@@ -328,7 +328,7 @@ import CarTop from '@/components/CarTop.vue';
 }
 
 .field__action:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -357,9 +357,9 @@ import CarTop from '@/components/CarTop.vue';
 }
 
 .field__input:focus {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   background: var(--surface);
 }
 

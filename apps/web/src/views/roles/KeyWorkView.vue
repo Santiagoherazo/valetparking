@@ -437,7 +437,7 @@ function elapsed(entryAt: string | null): string {
 .hero__tag {
   font-size: 0.66rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.1em;
   color: var(--on-ink-muted);
 }
@@ -525,7 +525,7 @@ function elapsed(entryAt: string | null): string {
 .job__role {
   font-size: 0.7rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
 }
 
@@ -539,7 +539,7 @@ function elapsed(entryAt: string | null): string {
 .job__money-label {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
@@ -602,7 +602,7 @@ function elapsed(entryAt: string | null): string {
   gap: 0.3rem;
   font-size: 0.7rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }

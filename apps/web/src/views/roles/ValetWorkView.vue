@@ -527,22 +527,6 @@ const pendingTotal = computed(
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <nav class="tabs" role="tablist" aria-label="Secciones de trabajo">
-      <button
-        v-for="t in tabs"
-        :key="t.id"
-        type="button"
-        role="tab"
-        class="tab"
-        :class="{ 'tab--on': tab === t.id }"
-        :aria-selected="tab === t.id"
-        @click="tab = t.id"
-      >
-        <span>{{ t.label }}</span>
-        <span class="tab__count">{{ t.count }}</span>
-      </button>
-    </nav>
-
     <!-- Llaves por recibir -->
     <ul v-if="tab === 'keys' && pickups.length" class="job-list">
       <li v-for="row in pickups" :key="row.itemId" class="job">
@@ -795,7 +779,7 @@ const pendingTotal = computed(
 .hero__tag {
   font-size: 0.66rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.1em;
   color: var(--on-ink-muted);
 }
@@ -938,7 +922,7 @@ const pendingTotal = computed(
 .job__role {
   font-size: 0.7rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
 }
 
@@ -952,7 +936,7 @@ const pendingTotal = computed(
 .job__money-label {
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
@@ -1031,7 +1015,7 @@ const pendingTotal = computed(
 }
 
 .histseg__btn--on .histseg__count {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .history__list {
@@ -1165,8 +1149,8 @@ const pendingTotal = computed(
   color: var(--text-2);
 }
 .geo__point--in {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
 }
 .geo__dot {
   width: 6px;
@@ -1180,7 +1164,7 @@ const pendingTotal = computed(
   font-variant-numeric: tabular-nums;
 }
 .geo__point--in .geo__dist {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .geo--warn {
   flex-direction: row;

@@ -306,7 +306,7 @@ function sizeLabel(bytes: number): string {
   display: inline-block;
   font-size: 0.68rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
   color: var(--accent-text);
   background: var(--accent-soft);

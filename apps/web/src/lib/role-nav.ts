@@ -17,20 +17,17 @@ export interface RoleSection {
 
 export const ROLE_SECTIONS: Record<string, RoleSection[]> = {
   BANCO: [
-    { id: 'recibir', label: 'Recibir', icon: 'inbox' },
-    { id: 'retiros', label: 'Retiros', icon: 'warehouse' },
+    { id: 'ingresos', label: 'Ingresos', icon: 'inbox' },
+    { id: 'operacion', label: 'Operación', icon: 'warehouse' },
     { id: 'entregas', label: 'Entregas', icon: 'circle-dollar' },
-    { id: 'seguimiento', label: 'Seguimiento', icon: 'pin' },
+    { id: 'historial', label: 'Historial', icon: 'clock' },
   ],
   VALET: [
     { id: 'keys', label: 'Llaves', icon: 'key' },
+    { id: 'moving', label: 'En camino', icon: 'car' },
     { id: 'deliveries', label: 'Entregas', icon: 'circle-dollar' },
-    { id: 'pickups', label: 'Retiros', icon: 'car' },
+    { id: 'pickups', label: 'Retiros', icon: 'send' },
     { id: 'history', label: 'Historial', icon: 'clock' },
-  ],
-  KEY: [
-    { id: 'park', label: 'Por estacionar', icon: 'circle-parking' },
-    { id: 'yard', label: 'Patio', icon: 'warehouse' },
   ],
 };
 

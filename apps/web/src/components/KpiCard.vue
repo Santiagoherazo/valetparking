@@ -116,7 +116,7 @@ const tooltip = computed(() => props.definition.formula);
 
 .kpi__freq {
   font-size: 0.62rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
 }

@@ -13,7 +13,7 @@ import { hydrateSnapshot } from './lib/offline/cache';
 import { listPending } from './lib/offline/queue';
 import { initTheme } from './lib/theme';
 import { logAuditEvent } from './core/operations';
-import '@fontsource-variable/plus-jakarta-sans/wght.css';
+import '@fontsource-variable/urbanist/wght.css';
 import './styles/main.css';
 
 // Tema antes de montar: las vistas y graficas ya nacen con los colores correctos.

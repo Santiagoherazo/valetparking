@@ -107,7 +107,7 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 .tile:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -200,7 +200,7 @@ const KIND_LABEL: Record<string, string> = {
   max-height: 70dvh;
   object-fit: contain;
   border-radius: var(--radius-md);
-  background: var(--ink);
+  background: #232a38;
 }
 
 .lightbox__note {

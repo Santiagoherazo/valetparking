@@ -85,7 +85,7 @@ const hasAny = computed(
   margin: 0;
   font-size: 0.74rem;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.04em;
   color: var(--text-2);
 }

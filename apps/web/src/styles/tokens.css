@@ -14,7 +14,7 @@
  *
  * `--accent` es el rojo de marca para FONDOS (botones, estado activo).
  * `--accent-text` es su version legible para TEXTO e iconos sobre superficies.
- * `--ink*` es la tarjeta oscura de enfasis (en ambos temas es oscura).
+ * `--ink*` es la tarjeta de enfasis: rojo de marca en degradado, texto blanco.
  */
 
 :root,
@@ -22,7 +22,8 @@
   color-scheme: light;
 
   /* Superficies */
-  --bg: #f1f2f5;
+  --bg: #f3f4f7;
+  --bg-top: #ffe9e6;
   --surface: #ffffff;
   --surface-2: #f6f7f9;
   --surface-3: #eceef2;
@@ -40,12 +41,13 @@
   --accent-soft: #d91e1814;
   --accent-line: #d91e1840;
   --on-accent: #ffffff;
+  --focus: #c41a14;
 
   /* Tarjeta de enfasis (oscura en ambos temas) */
-  --ink: #161a21;
-  --ink-2: #222833;
-  --on-ink: #f4f6fa;
-  --on-ink-muted: #9aa3b2;
+  --ink: #e5322a;
+  --ink-2: #bf1812;
+  --on-ink: #ffffff;
+  --on-ink-muted: #ffe3e0;
 
   /* Estados: color fuerte de texto + fondo suave + borde */
   --good: #0b7a54;
@@ -75,7 +77,8 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg: #0f1217;
+  --bg: #12161d;
+  --bg-top: #261a1c;
   --surface: #181c23;
   --surface-2: #1f242c;
   --surface-3: #292f39;
@@ -92,11 +95,12 @@
   --accent-soft: #ff5a4f22;
   --accent-line: #ff5a4f55;
   --on-accent: #ffffff;
+  --focus: #ff7b71;
 
-  --ink: #272d38;
-  --ink-2: #323a47;
-  --on-ink: #f4f6fa;
-  --on-ink-muted: #a9b2c2;
+  --ink: #b3221b;
+  --ink-2: #8e1812;
+  --on-ink: #ffffff;
+  --on-ink-muted: #ffd9d5;
 
   --good: #4fdca6;
   --good-soft: #4fdca61c;
@@ -123,27 +127,27 @@
 
 /* Tokens que no dependen del tema. */
 :root {
-  /* Radios: tarjetas grandes y controles en pildora. */
-  --radius-xs: 8px;
-  --radius-sm: 12px;
-  --radius-md: 16px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  /* Radios: tarjetas muy redondeadas, controles en pildora. */
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
   --radius-pill: 999px;
   --radius: var(--radius-lg);
 
-  /* Tipografia: Plus Jakarta Sans (autoalojada) para la interfaz. */
-  --sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui,
+  /* Tipografia: Urbanist (geometrica, redondeada, autoalojada). */
+  --sans: 'Urbanist Variable', 'Urbanist', 'Plus Jakarta Sans', 'Segoe UI', system-ui,
     -apple-system, sans-serif;
   --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Placa colombiana (amarilla): identidad visual de la app. */
+  /* Placa colombiana (amarilla); el texto va en verde bosque, no en negro. */
   --plate-bg: #f8cf1d;
   --plate-ink: #14181f;
 
   /* Tactil: 44px es el minimo recomendado (Apple HIG / WCAG 2.5.5). */
   --tap: 44px;
-  --control-h: 52px;
+  --control-h: 54px;
 
   /* Zonas seguras (notch, barra de gestos). */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -152,6 +156,6 @@
   --safe-right: env(safe-area-inset-right, 0px);
 
   /* Barra inferior flotante: alto de la pildora + separacion del borde. */
-  --bottom-nav-h: 64px;
+  --bottom-nav-h: 66px;
   --bottom-nav-gap: 14px;
 }

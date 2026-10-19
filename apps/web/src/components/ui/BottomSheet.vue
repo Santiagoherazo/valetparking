@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
 }
 
 .sheet__close:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
 }
 
 .sheet__body {

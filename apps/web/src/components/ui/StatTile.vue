@@ -51,20 +51,16 @@ const props = withDefaults(
 }
 
 .stat--ink {
-  background: var(--ink-2);
-  border-color: transparent;
-}
-
-.stat--ink .stat__label,
-.stat--ink .stat__hint {
-  color: var(--on-ink-muted);
-}
-
-.stat--ink .stat__value {
-  color: var(--on-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
 }
 
 .stat--ink .stat__icon {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.stat__icon {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -108,7 +104,7 @@ const props = withDefaults(
 .stat__label {
   font-size: 0.68rem;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
   white-space: nowrap;

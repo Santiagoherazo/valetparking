@@ -215,7 +215,7 @@ function onTo(value: string): void {
 
 .filters__label {
   font-size: 0.64rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
@@ -232,7 +232,7 @@ function onTo(value: string): void {
 }
 
 .filters__control:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
