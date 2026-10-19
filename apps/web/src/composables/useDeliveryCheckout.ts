@@ -24,6 +24,7 @@ import {
   createInspection,
   createPayment,
   delegateDeliveryAndPayment,
+  getOrderCompletionState,
   listAssignableValets,
   listStaffOptions,
   setOrderDeliveredBy,
@@ -32,6 +33,7 @@ import {
   setParkingOperationStatus,
   uploadOrderMedia,
   type AssignableValet,
+  type OrderCompletionState,
   type StaffOption,
 } from '@/core/operations';
 import { mediaProblem, uploadParallel } from '@/lib/media';
@@ -140,10 +142,21 @@ export function useDeliveryCheckout(run: Run) {
   }
 
   async function maybeCompleteDelivery(orderId: string): Promise<void> {
-    const order = dataset.value.orders.find((o) => o.id === orderId);
-    if (!order || order.status !== 'IN_PROGRESS') return;
-    if (order.items.some((i) => i.status !== 'COMPLETED')) return;
-    if (paidFor(orderId) < order.total) return;
+    // Estado leido en vivo (no del dataset): la recarga agrupada posterior al
+    // cobro puede resolverse con una pisada atras y el pago recien insertado
+    // no apareceria, dejando la orden IN_PROGRESS paga sin reintento posible.
+    let state: OrderCompletionState | null = null;
+    try {
+      state = await getOrderCompletionState(orderId);
+    } catch (error) {
+      // El cobro ya quedo registrado: no frenar el flujo por el cierre, pero
+      // dejar rastro para poder diagnosticar una orden que queda abierta.
+      console.warn('[maybeCompleteDelivery] sin estado de cierre:', error);
+      return;
+    }
+    if (!state || state.status !== 'IN_PROGRESS') return;
+    if (!state.itemsComplete) return;
+    if (state.paid < state.total) return;
     await run(() => setOrderStatus(orderId, 'COMPLETED'), 'Orden completada');
   }
 

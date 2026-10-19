@@ -1239,6 +1239,55 @@ export async function setOrderStatus(
   }
 }
 
+export interface OrderCompletionState {
+  status: OrderStatus;
+  total: number;
+  itemsComplete: boolean;
+  paid: number;
+}
+
+/**
+ * Estado real de la orden para decidir si cierra al cobrar.
+ *
+ * No sirve leerlo del dataset: la recarga agrupada (`reloadCoalesced`) puede
+ * resolverse con una pisada atras y el pago recien insertado todavia no
+ * apareceria, dejando la orden IN_PROGRESS paga y sin que nadie reintente el
+ * cierre. Es una sola consulta (orden con sus items y pagos embebidos) para
+ * que el cierre dispare apenas termina el cobro, con la misma cuenta que usa
+ * la base: `sum(amount - refunded_amount)` de los pagos APPROVED.
+ */
+export async function getOrderCompletionState(
+  orderId: string,
+): Promise<OrderCompletionState | null> {
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('orders')
+    .select(
+      'status, total, order_items(status), payments(status, amount, refunded_amount)',
+    )
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) throw new Error(describeError(error));
+  if (!data) return null;
+  const row = data as unknown as {
+    status: string;
+    total: number | null;
+    order_items: { status: string }[] | null;
+    payments: { status: string; amount: number; refunded_amount: number | null }[] | null;
+  };
+  const itemRows = row.order_items ?? [];
+  const paymentRows = (row.payments ?? []).filter((pay) => pay.status === 'APPROVED');
+  return {
+    status: row.status as OrderStatus,
+    total: Number(row.total ?? 0),
+    itemsComplete: !itemRows.some((item) => item.status !== 'COMPLETED'),
+    paid: paymentRows.reduce(
+      (sum, pay) => sum + Number(pay.amount) - Number(pay.refunded_amount ?? 0),
+      0,
+    ),
+  };
+}
+
 /**
  * Cancela una orden PENDING que quedo a medias (fallo la evidencia).
  *
