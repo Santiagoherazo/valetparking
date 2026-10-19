@@ -36,9 +36,8 @@ import {
   type OrderCompletionState,
   type StaffOption,
 } from '@/core/operations';
-import { money } from '@/lib/format';
 import { mediaProblem, uploadParallel } from '@/lib/media';
-import { notifyPush } from '@/lib/notifications';
+import { NOTICES, sendNotice } from '@/lib/notice-catalog';
 
 export interface DeliveryTarget {
   opId: string;
@@ -241,13 +240,13 @@ export function useDeliveryCheckout(run: Run) {
         // El BANCO recibe el aviso en el momento en que el valet confirma: su
         // tarjeta de cobro se activa justo a partir de ahi.
         const order = dataset.value.orders.find((o) => o.id === target.orderId);
-        void notifyPush({
-          toRoles: ['BANCO'],
-          branchId: order?.branchId ?? null,
-          title: `Entregado · ${target.plate}`,
-          body: `El vehículo ${target.plate} (orden ${target.orderNumber}) ya quedó entregado. Ya puedes cobrar.`,
-          url: '/?v=entregas',
-        });
+        sendNotice(
+          NOTICES.BANCO.deliveryDone({
+            plate: target.plate,
+            orderNumber: target.orderNumber,
+          }),
+          { role: 'BANCO', branchId: order?.branchId ?? null },
+        );
       }
       return ok === true;
     } finally {
@@ -335,13 +334,10 @@ export function useDeliveryCheckout(run: Run) {
           const adminIds = dataset.value.users
             .filter((u) => u.roles.includes('ADMIN'))
             .map((u) => u.id);
-          void notifyPush({
-            userIds: adminIds,
-            title: 'Novedad reportada en una entrega',
-            body: `${target.plate} · ${target.client}`,
-            url: '/admin?tab=novedades',
-            data: { orderId: target.orderId },
-          });
+          sendNotice(
+            NOTICES.ADMIN.incidentReported({ plate: target.plate, client: target.client }),
+            { userIds: adminIds, data: { orderId: target.orderId } },
+          );
           await uploadParallel(payload.incidentMedia, 3, (media) =>
             uploadOrderMedia({
               orderId: target.orderId,
@@ -369,15 +365,15 @@ export function useDeliveryCheckout(run: Run) {
           // esta en manos del valet (su caja queda cuadrada con este acuse).
           if (target.paymentDelegatedTo && auth.roles.includes('VALET')) {
             const paidOrder = dataset.value.orders.find((o) => o.id === target.orderId);
-            void notifyPush({
-              toRoles: ['BANCO'],
-              branchId: paidOrder?.branchId ?? null,
-              title: `Pago recibido · ${target.plate}`,
-              body: `El valet cobró ${money(payload.amount)} ${
-                payload.method === 'CASH' ? 'en efectivo' : 'por transferencia'
-              } (orden ${target.orderNumber}).`,
-              url: '/?v=entregas',
-            });
+            sendNotice(
+              NOTICES.BANCO.paymentReceived({
+                plate: target.plate,
+                amount: payload.amount,
+                method: payload.method,
+                orderNumber: target.orderNumber,
+              }),
+              { role: 'BANCO', branchId: paidOrder?.branchId ?? null },
+            );
           }
         }
 

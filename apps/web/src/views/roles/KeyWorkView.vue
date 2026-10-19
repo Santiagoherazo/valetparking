@@ -37,7 +37,7 @@ import {
   type ParkingLotOption,
   type StationOption,
 } from '@/core/operations';
-import { notifyPush } from '@/lib/notifications';
+import { NOTICES, sendNotice } from '@/lib/notice-catalog';
 import { duration, time } from '@/lib/format';
 
 const auth = useAuthStore();
@@ -216,13 +216,15 @@ function destinationOf(orderId: string): string {
  */
 function notifyBancoOfDriver(row: ReadyRow, driverName: string): void {
   const order = orderOf(row.orderId);
-  void notifyPush({
-    toRoles: ['BANCO'],
-    branchId: order?.branchId ?? branchId.value,
-    title: `Salida dada · ${row.plate}`,
-    body: `${driverName} saca el vehículo ${row.plate} (orden ${row.orderNumber}) del parqueadero y lo lleva a ${destinationOf(row.orderId)}.`,
-    url: '/?v=operacion',
-  });
+  sendNotice(
+    NOTICES.BANCO.exitGiven({
+      plate: row.plate,
+      driver: driverName,
+      orderNumber: row.orderNumber,
+      destination: destinationOf(row.orderId),
+    }),
+    { role: 'BANCO', branchId: order?.branchId ?? branchId.value },
+  );
 }
 
 /**
@@ -231,12 +233,15 @@ function notifyBancoOfDriver(row: ReadyRow, driverName: string): void {
  * tiene algo asignado.
  */
 function notifyDriverOfAssignment(row: ReadyRow, userId: string): void {
-  void notifyPush({
-    userIds: [userId],
-    title: `Llévalo a ${destinationOf(row.orderId)} · ${row.plate}`,
-    body: `Recoge las llaves en ${parkingLotName.value} y lleva el vehículo ${row.plate} (orden ${row.orderNumber}) a ${destinationOf(row.orderId)}.`,
-    url: '/?v=deliveries',
-  });
+  sendNotice(
+    NOTICES.VALET.takeToDestination({
+      plate: row.plate,
+      orderNumber: row.orderNumber,
+      lot: parkingLotName.value,
+      destination: destinationOf(row.orderId),
+    }),
+    { userIds: [userId] },
+  );
 }
 
 async function confirmReady(): Promise<void> {

@@ -79,7 +79,7 @@ import type { OrderStatus, ParkingOperationStatus } from '@valetparking/shared';
 
 import { required } from '@/lib/validation';
 import { mediaProblem, uploadParallel } from '@/lib/media';
-import { notifyPush } from '@/lib/notifications';
+import { NOTICES, sendNotice } from '@/lib/notice-catalog';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -839,12 +839,9 @@ async function receive(): Promise<void> {
 
     // Avisar a todos los valets de la sede que hay un vehiculo nuevo para parquear
     // (se asigna despues a quien lo toma). Esto es la "cola de parqueo".
-    void notifyPush({
-      toRoles: ['VALET'],
+    sendNotice(NOTICES.VALET.newArrival({ plate: vehicle.plate.toUpperCase() }), {
+      role: 'VALET',
       branchId: branchId.value,
-      title: `Nuevo ingreso · ${vehicle.plate.toUpperCase()}`,
-      body: 'Hay un vehículo por llevar al parqueadero.',
-      url: '/?v=keys',
     });
 
     return created;

@@ -50,7 +50,7 @@ import {
 } from '@/core/operations';
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
-import { notifyPush } from '@/lib/notifications';
+import { NOTICES, sendNotice } from '@/lib/notice-catalog';
 import type { DemoParkingOperation } from '@/data/types';
 
 const auth = useAuthStore();
@@ -264,16 +264,14 @@ async function confirmPark(payload: {
   if (ok) {
     // El BANCO de la sede se entera de que el carro ya esta guardado (y donde),
     // sin tener que refrescar su pestaña de Operacion.
-    const lot = lots.value.find((l) => l.id === row.parkingLotId);
-    void notifyPush({
-      toRoles: ['BANCO'],
-      branchId: branchId.value,
-      title: `Vehículo parqueado · ${row.plate}`,
-      body: `El vehículo ${row.plate} (orden ${row.orderNumber}) ya quedó guardado en ${
-        lot?.name ?? 'el parqueadero'
-      }.`,
-      url: '/?v=operacion',
-    });
+    sendNotice(
+      NOTICES.BANCO.vehicleParked({
+        plate: row.plate,
+        orderNumber: row.orderNumber,
+        lot: lots.value.find((l) => l.id === row.parkingLotId)?.name ?? 'el parqueadero',
+      }),
+      { role: 'BANCO', branchId: branchId.value },
+    );
     confirming.value = null;
   }
 }
