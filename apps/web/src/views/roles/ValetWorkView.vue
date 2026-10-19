@@ -9,7 +9,9 @@
  *      (RECEIVED -> PARKED). Solo se indica el parqueadero, no hay plaza.
  *   3. Traer el vehiculo desde el parqueadero cuando el KEY le asigna un
  *      retiro (llaves/exits).
- *   4. Entregar el vehiculo al cliente (y cobrar si el BANCO delego el cobro).
+ *   4. Confirmar la entrega al cliente: hasta que el valet dice que entrego el
+ *      vehiculo nadie cobra (el cobro es un segundo paso, solo si el BANCO
+ *      le delego el pago).
  *   5. Ver el historial de entregas del turno.
  */
 
@@ -54,7 +56,7 @@ const auth = useAuthStore();
 const store = useDataStore();
 const { dataset } = storeToRefs(store);
 const { busy, error, notice, run } = useOpsAction();
-const { delivering, openDelivery, confirmDelivery, buildTarget } =
+const { delivering, openDelivery, confirmDelivery, confirmHandover, buildTarget } =
   useDeliveryCheckout(run);
 
 const branchId = computed(() => auth.profile?.branchId ?? null);
@@ -286,14 +288,44 @@ const orderOf = (id: string) => dataset.value.orders.find((o) => o.id === id);
 
 /* --------------------------- 3. Entregas delegadas -------------------------- */
 
-/** Entregas que el BANCO delego a este valet (listas para entregar y cobrar). */
-const delegated = computed<DeliveryTarget[]>(() =>
-  dataset.value.parkingOperations
-    .filter((op) => op.status === 'READY_FOR_DELIVERY')
-    .filter((op) => orderOf(op.orderId)?.deliveryAssignedTo === auth.profile?.id)
-    .map((op) => buildTarget(op))
-    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber)),
-);
+/**
+ * Entregas de este valet en dos pasos:
+ *   READY_FOR_DELIVERY -> le toca llevar el vehiculo y confirmar que lo entrego;
+ *   DELIVERED          -> ya lo entrego y ademas le toca cobrar.
+ * Un DELIVERED sin cobro delegado no aparece aqui: lo cobra el BANCO.
+ */
+const delegated = computed<DeliveryTarget[]>(() => {
+  const rows: DeliveryTarget[] = [];
+  for (const op of dataset.value.parkingOperations) {
+    const order = orderOf(op.orderId);
+    if (!order) continue;
+    if (op.status === 'READY_FOR_DELIVERY') {
+      if (order.deliveryAssignedTo === auth.profile?.id) rows.push(buildTarget(op));
+      continue;
+    }
+    if (op.status === 'DELIVERED' && order.paymentDelegatedTo === auth.profile?.id) {
+      const target = buildTarget(op);
+      if (target.due > 0) rows.push(target);
+    }
+  }
+  // Primero lo que falta entregar, despues lo que falta cobrar.
+  const rank = (row: DeliveryTarget) => (row.status === 'READY_FOR_DELIVERY' ? 0 : 1);
+  return rows.sort((a, b) => rank(a) - rank(b) || a.orderNumber.localeCompare(b.orderNumber));
+});
+
+/** Paso 1: el valet confirma que dejo el vehiculo en el punto de entrega. */
+const handovering = ref<DeliveryTarget | null>(null);
+
+async function confirmHandoverModal(payload: {
+  file: File | null;
+  mediaType: 'PHOTO' | 'VIDEO';
+  note: string;
+}): Promise<void> {
+  const row = handovering.value;
+  if (!row) return;
+  const ok = await confirmHandover(row, payload);
+  if (ok) handovering.value = null;
+}
 
 /**
  * Retiros asignados a este valet por el BANCO: la salida fue solicitada con un
@@ -490,7 +522,7 @@ const pendingTotal = computed(
         <StatTile label="En traslado" :value="moving.length" icon="car"
           :tone="moving.length ? 'warn' : 'neutral'" hint="Llaves tomadas, falta parquear" />
         <StatTile label="Entregas delegadas" :value="delegated.length" icon="send"
-          :tone="delegated.length ? 'warn' : 'neutral'" hint="Listas para entregar y cobrar" />
+          :tone="delegated.length ? 'warn' : 'neutral'" hint="Entrega primero; el cobro se abre después" />
         <StatTile label="Retiros por recoger" :value="retiros.length" icon="car"
           :tone="retiros.length ? 'accent' : 'neutral'" hint="Ve al parqueadero" />
         <StatTile label="Entregados" :value="history.length" icon="circle-check" tone="good"
@@ -592,7 +624,7 @@ const pendingTotal = computed(
             <PlateTag :plate="row.plate" size="lg" />
             <p class="job__order">Orden {{ row.orderNumber }}</p>
           </div>
-          <StatusBadge status="READY_FOR_DELIVERY" />
+          <StatusBadge :status="row.status" />
         </div>
         <p class="job__client">{{ row.client }}</p>
         <p class="job__money">
@@ -600,10 +632,17 @@ const pendingTotal = computed(
           <span class="job__money-value">{{ money(row.due) }}</span>
           <span class="job__money-sub">Abonado {{ money(row.paid) }}</span>
         </p>
-        <UiButton class="job__primary" variant="primary" size="lg" full-width
-          :icon="row.paymentDelegatedTo === auth.profile?.id ? 'banknote' : 'car'"
+        <UiButton
+          v-if="row.status === 'READY_FOR_DELIVERY'"
+          class="job__primary" variant="primary" size="lg" full-width icon="car"
+          :disabled="busy || !store.live" @click="handovering = row">
+          Entregué el vehículo
+        </UiButton>
+        <UiButton
+          v-else
+          class="job__primary" variant="primary" size="lg" full-width icon="banknote"
           :disabled="busy || !store.live" @click="openDelivery(row)">
-          {{ row.paymentDelegatedTo === auth.profile?.id ? 'Entregar y pagar' : 'Entregar el vehículo' }}
+          Cobrar
         </UiButton>
         <div class="job__row">
           <UiButton class="tap" variant="outline" icon="eye" :disabled="analyzing" @click="viewStatus(row)">
@@ -613,7 +652,7 @@ const pendingTotal = computed(
       </li>
     </ul>
     <EmptyState v-else-if="tab === 'deliveries'" title="Sin entregas delegadas."
-      hint="Cuando el BANCO te delegue una entrega lista, podrás entregar y cobrar desde aquí." icon="inbox" />
+      hint="Cuando el KEY dé la salida, confirma aquí la entrega; si te toca cobrar, la tarjeta de pago se carga después." icon="inbox" />
 
     <!-- Retiros por recoger -->
     <ul v-if="tab === 'pickups' && retiros.length" class="job-list">
@@ -629,7 +668,7 @@ const pendingTotal = computed(
         <p class="job__client">{{ row.client }}</p>
         <p class="job__line">
           <Icon name="key" :size="14" />
-          <span>Recoge las llaves en el parqueadero. Cuando el KEY dé la salida podrás entregarlo y cobrar.</span>
+          <span>Recoge las llaves en el parqueadero. Cuando el KEY dé la salida pasa a Entregas: primero confirmas la entrega y después cargas el cobro si te toca.</span>
         </p>
         <UiButton class="job__primary" variant="primary" size="lg" full-width icon="eye"
           :disabled="analyzing" @click="viewStatus(row)">
@@ -728,9 +767,21 @@ const pendingTotal = computed(
       @cancel="confirming = null"
     />
 
+    <CaptureMediaModal
+      v-if="handovering"
+      title="Entregar vehículo"
+      :subtitle="`Vehículo ${handovering.plate} · ${handovering.client}`"
+      hint="Confirma cuando hayas dejado el vehículo en el punto de entrega. La foto es opcional; el cobro se carga después."
+      confirm-label="Confirmar entrega"
+      :required="false"
+      :server-error="error"
+      @confirm="confirmHandoverModal"
+      @cancel="handovering = null"
+    />
+
     <DeliveryModal
       v-if="delivering"
-      :title="`Entregar ${delivering.plate}`"
+      :title="`Cobrar ${delivering.plate}`"
       :subtitle="`${delivering.client} · ${delivering.orderNumber}`"
       :total="delivering.total"
       :paid="delivering.paid"
@@ -739,6 +790,7 @@ const pendingTotal = computed(
       :me-id="auth.profile?.id ?? null"
       :me-label="auth.displayName"
       :collect-payment="delivering.paymentDelegatedTo === auth.profile?.id"
+      confirm-label="Confirmar cobro"
       :server-error="error"
       @confirm="confirmDelivery"
       @cancel="delivering = null"

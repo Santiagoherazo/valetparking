@@ -1,6 +1,13 @@
 /**
  * Entrega de un vehiculo (cobro + evidencia + novedad).
  *
+ * Se resuelve en dos pasos:
+ *   1. El VALET confirma la entrega (`confirmHandover`): es el unico paso que
+ *      pasa la operacion a DELIVERED y deja la inspeccion EXIT en la orden.
+ *   2. Recien despues se abre el cobro (`confirmDelivery`) para quien tenga que
+ *      cobrar: el BANCO en su estacion o el valet si le delegaron el pago.
+ * El pago nunca se activa antes de que el valet diga que entrego el vehiculo.
+ *
  * Comparte la logica entre el BANCO (que cobra en su estacion) y el VALET
  * (cuando el BANCO le delega la entrega). La vista aporta su `run` para
  * reutilizar el mismo canal de mensajes y la recarga del dataset.
@@ -44,6 +51,8 @@ export interface DeliveryTarget {
   due: number;
   /** Valet a quien el BANCO delego el cobro (null = lo cobra quien entrega). */
   paymentDelegatedTo: string | null;
+  /** Conductor asignado por el KEY para llevar el vehiculo al cliente. */
+  deliveryAssignedTo: string | null;
   /** Estado de la operacion de parqueo (para el carrito). */
   status: string;
 }
@@ -121,6 +130,7 @@ export function useDeliveryCheckout(run: Run) {
       paid,
       due: Math.max(0, total - paid),
       paymentDelegatedTo: order?.paymentDelegatedTo ?? null,
+      deliveryAssignedTo: order?.deliveryAssignedTo ?? null,
       status: op.status,
     };
   }
@@ -137,6 +147,100 @@ export function useDeliveryCheckout(run: Run) {
     await run(() => setOrderStatus(orderId, 'COMPLETED'), 'Orden completada');
   }
 
+  /**
+   * El VALET confirma que dejo el vehiculo en el punto de entrega. Es el unico
+   * paso que pasa la operacion a DELIVERED: hasta aqui no se cobra nada. La
+   * novedad y el pago se resuelven despues, en `confirmDelivery`.
+   *
+   * Devuelve `true` si la operacion quedo registrada (para cerrar el modal).
+   */
+  async function confirmHandover(
+    target: DeliveryTarget,
+    evidence: { file: File | null; mediaType: 'PHOTO' | 'VIDEO'; note: string } | null = null,
+  ): Promise<boolean> {
+    if (submitting.value) return false;
+    submitting.value = true;
+    try {
+      const ok = await run(
+        async () => {
+          // El archivo se valida antes de crear la inspeccion: no dejar filas
+          // a medias si el formato no lo admite la app.
+          if (evidence?.file) {
+            const badFile = mediaProblem(evidence.file);
+            if (badFile) throw new Error(badFile);
+          }
+
+          const op = dataset.value.parkingOperations.find((o) => o.id === target.opId);
+          const alreadyDelivered = op?.status === 'DELIVERED' || op?.status === 'COMPLETED';
+          const hasExit = dataset.value.inspections.some(
+            (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
+          );
+
+          // La inspeccion EXIT es obligatoria antes de completar la orden
+          // (trigger `assert_inspections_before_transition`): se crea aqui, en
+          // el paso de entrega, no al cobrar.
+          let inspectionId: string | null = null;
+          if (!alreadyDelivered && !hasExit) {
+            inspectionId = await createInspection({
+              orderId: target.orderId,
+              vehicleId: target.vehicleId,
+              inspectionType: 'EXIT',
+              hasDamage: false,
+              customerSigned: false,
+              observations: 'Entrega de vehiculo al cliente',
+              inspectedBy: auth.profile?.id ?? null,
+            });
+          }
+
+          if (evidence?.file) {
+            await uploadOrderMedia({
+              orderId: target.orderId,
+              inspectionId,
+              kind: 'VEHICLE',
+              file: evidence.file,
+              mediaType: evidence.mediaType,
+              description: evidence.note || 'Evidencia de entrega (valet)',
+            });
+          }
+
+          // En una repetida no re-disparar transiciones que ya se hicieron.
+          if (!alreadyDelivered) {
+            await setParkingOperationStatus(target.opId, 'DELIVERED');
+            await setOrderItemStatus(target.itemId, 'COMPLETED');
+          }
+          // Quien entrego queda registrado aunque otro cobre despues.
+          await setOrderDeliveredBy(target.orderId, auth.profile?.id ?? null);
+          return true as const;
+        },
+        `Vehículo entregado · ${target.plate}`,
+        {
+          action: 'order.handover',
+          module: 'orders',
+          entityType: 'parking_operation',
+          entityId: target.opId,
+          detail: { plate: target.plate, orderId: target.orderId },
+          kind: 'user_action',
+          status: 'success',
+        },
+      );
+      if (ok) {
+        // El BANCO recibe el aviso en el momento en que el valet confirma: su
+        // tarjeta de cobro se activa justo a partir de ahi.
+        const order = dataset.value.orders.find((o) => o.id === target.orderId);
+        void notifyPush({
+          toRoles: ['BANCO'],
+          branchId: order?.branchId ?? null,
+          title: `Entregado · ${target.plate}`,
+          body: `El vehículo ${target.plate} (orden ${target.orderNumber}) ya quedó entregado. Ya puedes cobrar.`,
+          url: '/',
+        });
+      }
+      return ok === true;
+    } finally {
+      submitting.value = false;
+    }
+  }
+
   async function confirmDelivery(payload: DeliveryPayload): Promise<void> {
     if (submitting.value) return;
     const target = delivering.value;
@@ -145,6 +249,11 @@ export function useDeliveryCheckout(run: Run) {
     // Delegar entrega + cobro: el BANCO no entrega; el valet lo hara despues y
     // el pago quedara registrado a nombre del banco que delego.
     const delegating = Boolean(payload.delegateTo);
+
+    // Si el valet ya confirmo la entrega, este paso es solo cobro (el estado y
+    // la inspeccion EXIT ya los dejo el paso anterior).
+    const op = dataset.value.parkingOperations.find((o) => o.id === target.opId);
+    const alreadyDelivered = op?.status === 'DELIVERED' || op?.status === 'COMPLETED';
 
     submitting.value = true;
     try {
@@ -166,11 +275,10 @@ export function useDeliveryCheckout(run: Run) {
         const badFile = captured.map(mediaProblem).find(Boolean);
         if (badFile) throw new Error(badFile);
 
-        // Un cobro pendiente (entrega parcial) abre el modal de nuevo: el
-        // vehiculo ya salio, asi que no se re-crea la entrega, solo el pago.
-        const op = dataset.value.parkingOperations.find((o) => o.id === target.opId);
-        const alreadyDelivered = op?.status === 'DELIVERED' || op?.status === 'COMPLETED';
-
+        // Lo normal: el valet ya confirmo la entrega (DELIVERED) y aqui solo
+        // se registra el pago. Si la operacion aun no esta entregada (sin
+        // valet asignado, resuelta por el banco de una sola vez) se crea la
+        // entrega junto con el cobro.
         const hasExit = dataset.value.inspections.some(
           (i) => i.orderId === target.orderId && i.inspectionType === 'EXIT',
         );
@@ -244,17 +352,22 @@ export function useDeliveryCheckout(run: Run) {
           });
         }
 
-        await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
         // En un nuevo cobro de una entrega parcial el vehiculo ya salio: no
         // re-disparar transiciones que ya se hicieron (y marcarian la operacion
-        // e item de nuevo con datos "nuevos").
+        // e item de nuevo con datos "nuevos") ni pisar a quien entrego
+        // (`delivered_by` lo fija el paso de entrega del valet).
         if (!alreadyDelivered) {
+          await setOrderDeliveredBy(target.orderId, payload.collectedBy ?? null);
           await setParkingOperationStatus(target.opId, 'DELIVERED');
           await setOrderItemStatus(target.itemId, 'COMPLETED');
         }
         return true;
       },
-      delegating ? `Delegado a un valet · ${target.plate}` : `Vehículo entregado · ${target.plate}`,
+      delegating
+        ? `Delegado a un valet · ${target.plate}`
+        : alreadyDelivered
+          ? `Cobro registrado · ${target.plate}`
+          : `Vehículo entregado · ${target.plate}`,
       {
         action: delegating ? 'order.delegate' : 'order.deliver',
         module: 'orders',
@@ -279,6 +392,7 @@ export function useDeliveryCheckout(run: Run) {
     valetOptions,
     openDelivery,
     confirmDelivery,
+    confirmHandover,
     maybeCompleteDelivery,
     buildTarget,
     paidFor,

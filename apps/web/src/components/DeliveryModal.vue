@@ -62,6 +62,12 @@ const props = withDefaults(
     collectPayment?: boolean;
     /** El BANCO puede delegar la entrega + cobro a un valet. */
     delegatable?: boolean;
+    /**
+     * Texto del boton de confirmacion: "Confirmar entrega" cuando el vehiculo
+     * aun no esta entregado y "Confirmar cobro" cuando el valet ya confirmo la
+     * entrega y este paso es solo cobrar.
+     */
+    confirmLabel?: string;
   }>(),
   {
     title: 'Entregar vehículo',
@@ -73,6 +79,7 @@ const props = withDefaults(
     serverError: null,
     collectPayment: true,
     delegatable: false,
+    confirmLabel: 'Confirmar entrega',
   },
 );
 
@@ -393,7 +400,7 @@ function requestCancel(): void {
       <footer class="modal__foot">
         <button type="button" class="btn" @click="requestCancel">Cancelar</button>
         <button type="button" class="btn btn--primary" @click="confirm">
-          {{ delegating ? 'Delegar entrega y cobro' : 'Confirmar entrega' }}
+          {{ delegating ? 'Delegar entrega y cobro' : props.confirmLabel }}
         </button>
       </footer>
     </div>

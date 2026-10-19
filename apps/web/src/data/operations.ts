@@ -132,6 +132,19 @@ function unwrap<T>(result: DbResult<T>, context: string): T {
   return result.data;
 }
 
+/**
+ * Un update no falla cuando RLS no deja ver la fila: devuelve 0 filas y la app
+ * creeria que guardo. AQUI eso se vuelve error visible, para que una entrega a
+ * medias (item sin completar, orden sin `delivered_by`, cobro sin completar la
+ * orden) nunca se cuente como exito.
+ */
+function unwrapUpdated(result: DbResult<{ id: string }[]>, context: string): void {
+  const rows = unwrap(result, context);
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error(`${context}: sin permiso sobre esa sede`);
+  }
+}
+
 /* --------------------------- Catalogos / listas ---------------------------- */
 
 export interface ServiceOption {
@@ -1213,8 +1226,12 @@ export async function setOrderStatus(
   const patch: Record<string, unknown> = { status };
   if (status === 'CANCELLED') patch.cancel_reason = reason ?? 'Cancelada por el operador';
   try {
-    const { error } = await requireSupabase().from('orders').update(patch).eq('id', orderId);
-    if (error) throw new Error(describeError(error));
+    const result = await requireSupabase()
+      .from('orders')
+      .update(patch)
+      .eq('id', orderId)
+      .select('id');
+    unwrapUpdated(result as DbResult<{ id: string }[]>, 'No se pudo actualizar el estado de la orden');
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();
@@ -1346,11 +1363,12 @@ export async function setOrderReceivedBy(orderId: string, userId: string | null)
 
 export async function setOrderDeliveredBy(orderId: string, userId: string | null): Promise<void> {
   try {
-    const { error } = await requireSupabase()
+    const result = await requireSupabase()
       .from('orders')
       .update({ delivered_by: userId })
-      .eq('id', orderId);
-    if (error) throw new Error(describeError(error));
+      .eq('id', orderId)
+      .select('id');
+    unwrapUpdated(result as DbResult<{ id: string }[]>, 'No se pudo registrar quien entrego');
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();
@@ -1480,11 +1498,12 @@ export async function setOrderPaymentOwner(
 
 export async function setOrderItemStatus(itemId: string, status: string): Promise<void> {
   try {
-    const { error } = await requireSupabase()
+    const result = await requireSupabase()
       .from('order_items')
       .update({ status })
-      .eq('id', itemId);
-    if (error) throw new Error(describeError(error));
+      .eq('id', itemId)
+      .select('id');
+    unwrapUpdated(result as DbResult<{ id: string }[]>, 'No se pudo actualizar el servicio');
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();
@@ -1630,11 +1649,15 @@ export async function setParkingOperationStatus(
   if (status === 'EXIT_REQUESTED') patch.exit_requested_at = new Date().toISOString();
   if (status === 'READY_FOR_DELIVERY') patch.ready_at = new Date().toISOString();
   try {
-    const { error } = await requireSupabase()
+    const result = await requireSupabase()
       .from('parking_operations')
       .update(patch)
-      .eq('id', operationId);
-    if (error) throw new Error(describeError(error));
+      .eq('id', operationId)
+      .select('id');
+    unwrapUpdated(
+      result as DbResult<{ id: string }[]>,
+      'No se pudo actualizar la operacion de parqueo',
+    );
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
     markOffline();

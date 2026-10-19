@@ -1431,25 +1431,64 @@ async function sendRetiroWhatsApp(row: ExitRow, to?: string): Promise<void> {
 const { delivering, valetOptions, openDelivery, confirmDelivery, buildTarget, paidFor } =
   useDeliveryCheckout(run);
 
-const deliverable = computed<DeliveryTarget[]>(() => {
-  const rows: DeliveryTarget[] = [];
+interface EntregaRow extends DeliveryTarget {
+  /**
+   * `true` = el boton esta desactivado: falta que el valet confirme la entrega
+   * (o que el valet delegado sea quien cobra). El pago no se activa antes.
+   */
+  waiting: boolean;
+  /** Motivo que se pinta en el boton desactivado. */
+  waitLabel: string;
+}
+
+/** Nombre de un colaborador para avisar quien entrega o quien cobra. */
+function driverName(userId: string): string {
+  if (userId === auth.profile?.id) return auth.displayName || 'otra persona';
+  // El BANCO no puede leer la tabla `users` (no tiene `users.view`), pero si
+  // tiene el catalogo de valets que trae el RPC: ahi sale el nombre real del
+  // que entrega o cobra, en vez del "un valet" generico.
+  const valet = valetOptions.value.find((o) => o.id === userId);
+  if (valet) return valet.label.replace(/\s*·\s*Valet$/, '');
+  const person = dataset.value.users.find((u) => u.id === userId);
+  return person ? `${person.name} ${person.lastName}`.trim() : 'un valet';
+}
+
+const deliverable = computed<EntregaRow[]>(() => {
+  const rows: EntregaRow[] = [];
   const seen = new Set<string>();
   for (const op of dataset.value.parkingOperations) {
     if (!opInScope(op) || seen.has(op.id)) continue;
     seen.add(op.id);
+    const target = buildTarget(op);
     if (op.status === 'READY_FOR_DELIVERY') {
-      rows.push(buildTarget(op));
+      // El valet aun no dijo que llego con el vehiculo: hasta esa confirmacion
+      // no se entrega ni se cobra nada.
+      const driver = target.deliveryAssignedTo;
+      rows.push({
+        ...target,
+        waiting: Boolean(driver),
+        waitLabel: driver ? `Esperando entrega de ${driverName(driver)}` : '',
+      });
       continue;
     }
     // Con pago parcial el auto ya salio (DELIVERED) pero la orden sigue
     // debiendo: queda en la lista para cobrar el resto sin re-entregar.
-    if (op.status === 'DELIVERED' && buildTarget(op).due > 0) {
-      rows.push(buildTarget(op));
+    if (op.status === 'DELIVERED' && target.due > 0) {
+      const collector = target.paymentDelegatedTo;
+      rows.push({
+        ...target,
+        waiting: Boolean(collector),
+        waitLabel: collector ? `Cobra ${driverName(collector)}` : '',
+      });
     }
   }
   return rows
     .filter((row) => matchesSearch(row.orderId, row.plate))
-    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
+    // Lo cobrable primero; lo que espera al valet, al final.
+    .sort(
+      (a, b) =>
+        Number(a.waiting) - Number(b.waiting) || a.orderNumber.localeCompare(b.orderNumber),
+    );
 });
 
 /** Entregas pendientes, de 3 en 3. */
@@ -1762,7 +1801,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
           :tone="waitingExit.length ? 'warn' : 'neutral'"
         />
         <StatTile
-          label="Listos para entregar"
+          label="Entregas y cobros"
           :value="deliverable.length"
           icon="circle-check"
           :tone="deliverable.length ? 'good' : 'neutral'"
@@ -2501,14 +2540,14 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
     <Card
       class="phase phase--entrega"
       icon="circle-dollar"
-      title="Entregar y cobrar"
-      hint="Paso 3 · Vehículos listos para entregar al cliente"
+      title="Entregas y cobros"
+      hint="Paso 3 · El valet confirma la entrega y aquí se cobra"
     >
       <p class="rule-note">
         <Icon name="info" :size="14" />
         <span>
-          La entrega se cobra solo en efectivo o transferencia. No se pide firma: la evidencia si
-          queda, en foto o video.
+          El botón de cobro se activa cuando el valet confirma que entregó el vehículo. Se cobra
+          solo en efectivo o transferencia: no se pide firma, la evidencia queda en foto o video.
         </span>
       </p>
 
@@ -2544,6 +2583,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
 
           <div class="job__actions">
             <UiButton
+              v-if="!row.waiting"
               class="tap"
               variant="primary"
               full-width
@@ -2552,7 +2592,10 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
               :disabled="busy || !store.live || !!delivering"
               @click="openDelivery(row)"
             >
-              Entregar y cobrar
+              {{ row.status === 'DELIVERED' ? 'Cobrar' : 'Entregar y cobrar' }}
+            </UiButton>
+            <UiButton v-else class="tap" variant="outline" full-width size="lg" icon="clock" disabled>
+              {{ row.waitLabel }}
             </UiButton>
           </div>
         </li>
@@ -2570,8 +2613,8 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
         v-if="deliverable.length === 0"
         icon="circle-check"
         tone="neutral"
-        title="No hay vehículos listos para entrega."
-        hint="Solicita el retiro en Operación: cuando el patio los marque listos vuelven a esta lista con su saldo."
+        title="No hay entregas ni cobros pendientes."
+        hint="Solicita el retiro en Operación: cuando el KEY dé la salida, el valet confirma la entrega y el saldo aparece aquí para cobrarlo."
       >
         <button type="button" class="jump" @click="tab = 'operacion'">Ir a solicitar retiro</button>
       </EmptyState>
@@ -2656,7 +2699,11 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
 
     <DeliveryModal
       v-if="delivering"
-      :title="`Entregar ${delivering.plate}`"
+      :title="
+        delivering.status === 'DELIVERED'
+          ? `Cobrar ${delivering.plate}`
+          : `Entregar ${delivering.plate}`
+      "
       :subtitle="`${delivering.client} · ${delivering.orderNumber}`"
       :total="delivering.total"
       :paid="delivering.paid"
@@ -2666,6 +2713,9 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
       :me-label="auth.displayName"
       :staff="valetOptions"
       delegatable
+      :confirm-label="
+        delivering.status === 'DELIVERED' ? 'Confirmar cobro' : 'Confirmar entrega'
+      "
       :server-error="error"
       @confirm="confirmDelivery"
       @cancel="delivering = null"
