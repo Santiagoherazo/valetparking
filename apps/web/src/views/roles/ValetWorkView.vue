@@ -50,6 +50,7 @@ import {
 } from '@/core/operations';
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
+import { notifyPush } from '@/lib/notifications';
 import type { DemoParkingOperation } from '@/data/types';
 
 const auth = useAuthStore();
@@ -260,7 +261,21 @@ async function confirmPark(payload: {
     kind: 'user_action',
     status: 'success',
   });
-  if (ok) confirming.value = null;
+  if (ok) {
+    // El BANCO de la sede se entera de que el carro ya esta guardado (y donde),
+    // sin tener que refrescar su pestaña de Operacion.
+    const lot = lots.value.find((l) => l.id === row.parkingLotId);
+    void notifyPush({
+      toRoles: ['BANCO'],
+      branchId: branchId.value,
+      title: `Vehículo parqueado · ${row.plate}`,
+      body: `El vehículo ${row.plate} (orden ${row.orderNumber}) ya quedó guardado en ${
+        lot?.name ?? 'el parqueadero'
+      }.`,
+      url: '/?v=operacion',
+    });
+    confirming.value = null;
+  }
 }
 
 /* ------------------- Ver el estado con el que llega el vehiculo ------------- */

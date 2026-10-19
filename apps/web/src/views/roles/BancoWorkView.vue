@@ -844,7 +844,7 @@ async function receive(): Promise<void> {
       branchId: branchId.value,
       title: `Nuevo ingreso · ${vehicle.plate.toUpperCase()}`,
       body: 'Hay un vehículo por llevar al parqueadero.',
-      url: '/operacion',
+      url: '/?v=keys',
     });
 
     return created;

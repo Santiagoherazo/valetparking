@@ -36,6 +36,7 @@ import {
   type OrderCompletionState,
   type StaffOption,
 } from '@/core/operations';
+import { money } from '@/lib/format';
 import { mediaProblem, uploadParallel } from '@/lib/media';
 import { notifyPush } from '@/lib/notifications';
 
@@ -245,7 +246,7 @@ export function useDeliveryCheckout(run: Run) {
           branchId: order?.branchId ?? null,
           title: `Entregado · ${target.plate}`,
           body: `El vehículo ${target.plate} (orden ${target.orderNumber}) ya quedó entregado. Ya puedes cobrar.`,
-          url: '/',
+          url: '/?v=entregas',
         });
       }
       return ok === true;
@@ -363,6 +364,21 @@ export function useDeliveryCheckout(run: Run) {
             tip: payload.tip,
             collectedBy: payload.collectedBy ?? null,
           });
+
+          // El BANCO delego el cobro en este valet: avisarle que la plata ya
+          // esta en manos del valet (su caja queda cuadrada con este acuse).
+          if (target.paymentDelegatedTo && auth.roles.includes('VALET')) {
+            const paidOrder = dataset.value.orders.find((o) => o.id === target.orderId);
+            void notifyPush({
+              toRoles: ['BANCO'],
+              branchId: paidOrder?.branchId ?? null,
+              title: `Pago recibido · ${target.plate}`,
+              body: `El valet cobró ${money(payload.amount)} ${
+                payload.method === 'CASH' ? 'en efectivo' : 'por transferencia'
+              } (orden ${target.orderNumber}).`,
+              url: '/?v=entregas',
+            });
+          }
         }
 
         // En un nuevo cobro de una entrega parcial el vehiculo ya salio: no

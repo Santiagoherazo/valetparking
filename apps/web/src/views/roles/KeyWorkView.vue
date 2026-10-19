@@ -221,7 +221,7 @@ function notifyBancoOfDriver(row: ReadyRow, driverName: string): void {
     branchId: order?.branchId ?? branchId.value,
     title: `Salida dada · ${row.plate}`,
     body: `${driverName} saca el vehículo ${row.plate} (orden ${row.orderNumber}) del parqueadero y lo lleva a ${destinationOf(row.orderId)}.`,
-    url: '/',
+    url: '/?v=operacion',
   });
 }
 
@@ -235,7 +235,7 @@ function notifyDriverOfAssignment(row: ReadyRow, userId: string): void {
     userIds: [userId],
     title: `Llévalo a ${destinationOf(row.orderId)} · ${row.plate}`,
     body: `Recoge las llaves en ${parkingLotName.value} y lleva el vehículo ${row.plate} (orden ${row.orderNumber}) a ${destinationOf(row.orderId)}.`,
-    url: '/',
+    url: '/?v=deliveries',
   });
 }
 
