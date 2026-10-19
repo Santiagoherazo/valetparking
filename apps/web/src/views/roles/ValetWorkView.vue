@@ -401,22 +401,27 @@ const parkingLotName = computed(
   () => lots.value.find((l) => l.isActive)?.name ?? lots.value[0]?.name ?? 'Parqueadero',
 );
 
-/** Texto corto de "donde estas": dentro de un punto o a cuantos metros. */
+/** Texto corto de "donde estas": el punto en el que estas o, si estas fuera,
+ *  el mas cercano. No se listan los demas puntos: solo importa tu ubicacion. */
 const geoWhere = computed(() => {
-  const inside = geoPlaces.value.filter((p) => p.inside);
-  if (inside.length > 0) {
-    return `dentro de ${inside.map(geoPlaceName).join(' y ')}`;
-  }
+  const here =
+    geoPlaces.value.find((p) => p.inside && p.kind === 'lot') ??
+    geoPlaces.value.find((p) => p.inside);
+  if (here) return `Estás en ${geoPlaceName(here)}`;
   const nearest = geoPlaces.value[0];
-  return nearest ? `a ${nearest.distanceM} m de ${geoPlaceName(nearest)}` : 'ubicándote…';
+  return nearest ? `A ${nearest.distanceM} m de ${geoPlaceName(nearest)}` : 'ubicándote…';
 });
 
 /**
  * El GPS se enciende siempre que haya geocercas cargadas: la interfaz debe
  * decir en que punto de referencia esta el valet, con o sin trabajo en curso.
  * Los eventos de bitacora siguen atados a la orden (se registran al cruzar).
+ *
+ * Se espera a que parqueaderos Y puntos de referencia esten cargados: si el
+ * primer fix llega con la lista a medias, la ubicacion se calcula sin ellos y
+ * el GPS solo re-evalua cada 10 s (o al siguiente movimiento).
  */
-const trackingReady = computed(() => lots.value.length + stations.value.length > 0);
+const trackingReady = ref(false);
 watch(
   trackingReady,
   (on) => {
@@ -426,9 +431,9 @@ watch(
   { immediate: true },
 );
 
-onMounted(() => {
-  void loadLots();
-  void loadStations();
+onMounted(async () => {
+  await Promise.all([loadLots(), loadStations()]);
+  trackingReady.value = lots.value.length + stations.value.length > 0;
 });
 
 /* ------------------------------- Historial --------------------------------- */
@@ -542,22 +547,10 @@ const pendingTotal = computed(
         <span>Seguimiento GPS activo</span>
         <span class="geo__state">· {{ geoWhere }}</span>
       </p>
-      <ul v-if="geoPlaces.length" class="geo__points">
-        <li
-          v-for="place in geoPlaces"
-          :key="place.id"
-          class="geo__point"
-          :class="{ 'geo__point--in': place.inside }"
-        >
-          <span class="geo__dot" aria-hidden="true" />
-          <span class="geo__name">{{ geoPlaceName(place) }}</span>
-          <span class="geo__dist">{{ place.inside ? 'Estás aquí' : `${place.distanceM} m` }}</span>
-        </li>
-      </ul>
     </div>
     <p v-else-if="store.live && geoError" class="geo geo--warn">
       <Icon name="pin" :size="13" />
-      <span>{{ geoError }} No podremos mostrarte dentro de los puntos de referencia.</span>
+      <span>{{ geoError }} No podremos mostrar tu ubicación.</span>
     </p>
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
@@ -1185,42 +1178,6 @@ const pendingTotal = computed(
 }
 .geo__state {
   color: var(--muted);
-}
-.geo__points {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.geo__point {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.55rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface-1);
-  color: var(--text-2);
-}
-.geo__point--in {
-  border-color: var(--accent-text);
-  color: var(--accent-text);
-}
-.geo__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
-}
-.geo__dist {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.geo__point--in .geo__dist {
-  color: var(--accent-text);
 }
 .geo--warn {
   flex-direction: row;
