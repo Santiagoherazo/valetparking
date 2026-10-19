@@ -414,7 +414,16 @@ export async function releasePushToken(): Promise<string | null> {
 }
 
 export interface PushNotice {
-  userIds: string[];
+  /** Destinatarios explicitos. */
+  userIds?: string[];
+  /**
+   * Destinatarios por rol (los resuelve la Edge Function en el servidor). Es la
+   * via para los roles sin `users.view` (KEY, VALET), que no pueden listar a sus
+   * compañeros de sede.
+   */
+  toRoles?: string[];
+  /** Acota `toRoles` a una sede. */
+  branchId?: string | null;
   title: string;
   body: string;
   url?: string;
@@ -426,7 +435,7 @@ export interface PushNotice {
  * Best-effort: una falla no debe romper el flujo que la invoca.
  */
 export async function notifyPush(notice: PushNotice): Promise<void> {
-  if (notice.userIds.length === 0) return;
+  if ((notice.userIds?.length ?? 0) === 0 && (notice.toRoles?.length ?? 0) === 0) return;
   try {
     await requireSupabase().functions.invoke('push-send', { body: notice });
   } catch {

@@ -9,9 +9,17 @@
 //   PUSH_SEND_SECRET          Secreto compartido opcional para invocarla desde
 //                             triggers/webhooks sin token de usuario.
 //
-// Autenticacion: admin autenticado (rol ADMIN) o cabecera `x-push-secret`.
+// Autenticacion: admin autenticado (rol ADMIN), quien tenga `orders.manage`,
+// `users.manage` o `push.send` (KEY y VALET avisan desde su puesto de trabajo),
+// o la cabecera `x-push-secret` para triggers/webhooks.
 //
-// Cuerpo: { userIds: string[], title: string, body: string, url?: string, data?: object }
+// Cuerpo: { userIds?: string[], toRoles?: string[], branchId?: string,
+//           title: string, body: string, url?: string, data?: object }
+//
+// `toRoles` resuelve los destinatarios en el servidor. Es necesario para roles
+// sin `users.view` (KEY, VALET): no pueden leer la tabla `users` para saber
+// quien es BANCO en su sede, y el catalogo de la app no se los expone.
+// Se toman el rol primario y los roles adicionales (`user_roles`).
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
@@ -48,6 +56,8 @@ function secretEquals(a: string, b: string): boolean {
 
 interface Body {
   userIds?: string[];
+  toRoles?: string[];
+  branchId?: string | null;
   title?: string;
   body?: string;
   url?: string;
@@ -197,11 +207,64 @@ async function isPrivilegedCaller(admin: SupabaseClient, req: Request): Promise<
     : (roles as { code?: string } | null)?.code;
   if (code === 'ADMIN') return true;
 
-  const [{ data: canOrders }, { data: canUsers }] = await Promise.all([
+  const [orders, users, push] = await Promise.all([
     admin.rpc('user_has_permission', { p_uid: data.user.id, p_code: 'orders.manage' }),
     admin.rpc('user_has_permission', { p_uid: data.user.id, p_code: 'users.manage' }),
+    admin.rpc('user_has_permission', { p_uid: data.user.id, p_code: 'push.send' }),
   ]);
-  return canOrders === true || canUsers === true;
+  return orders.data === true || users.data === true || push.data === true;
+}
+
+/**
+ * Destinatarios del aviso: los `userIds` explicitos mas los usuarios de los
+ * roles pedidos (`toRoles`), acotados a la sede `branchId` si viene. Los roles
+ * adicionales cuentan igual que el primario. El rol CUSTOMER se ignora: son
+ * clientes, no personal (y saldrian de la tabla `users` por la policy de
+ * `customers.view`).
+ */
+async function recipients(admin: SupabaseClient, body: Body): Promise<string[]> {
+  const ids = new Set((body.userIds ?? []).filter(Boolean));
+  const roles = (body.toRoles ?? []).filter((r): r is string => Boolean(r) && r !== 'CUSTOMER');
+  const branch = body.branchId || null;
+  if (roles.length === 0) return [...ids];
+
+  const [primary, extras] = await Promise.all([
+    admin
+      .from('users')
+      .select('id, branch_id, roles!users_role_id_fkey!inner(code)')
+      .in('roles.code', roles)
+      .is('deleted_at', null)
+      .eq('status', 'ACTIVE'),
+    admin
+      .from('user_roles')
+      .select(
+        'user_id, users!user_roles_user_id_fkey!inner(branch_id, status, deleted_at), roles!user_roles_role_id_fkey!inner(code)',
+      )
+      .in('roles.code', roles)
+      .is('users.deleted_at', null)
+      .eq('users.status', 'ACTIVE'),
+  ]);
+
+  const inBranch = (row: { branch_id?: string | null } | null | undefined): boolean =>
+    !branch || row?.branch_id === branch;
+
+  const { data: primaryRows, error: primaryError } = primary;
+  if (primaryError) throw new Error(primaryError.message);
+  for (const row of (primaryRows ?? []) as { id: string; branch_id?: string | null }[]) {
+    if (inBranch(row)) ids.add(row.id);
+  }
+
+  const { data: extraRows, error: extraError } = extras;
+  if (extraError) throw new Error(extraError.message);
+  for (const row of (extraRows ?? []) as {
+    user_id: string;
+    users: { branch_id?: string | null } | { branch_id?: string | null }[] | null;
+  }[]) {
+    const link = Array.isArray(row.users) ? row.users[0] : row.users;
+    if (inBranch(link)) ids.add(row.user_id);
+  }
+
+  return [...ids];
 }
 
 Deno.serve(async (req) => {
@@ -225,8 +288,8 @@ Deno.serve(async (req) => {
     const account = JSON.parse(FIREBASE_SERVICE_ACCOUNT) as ServiceAccount;
 
     const body = (await req.json()) as Body;
-    const userIds = Array.isArray(body.userIds) ? body.userIds.filter(Boolean) : [];
-    if (userIds.length === 0) return json({ error: 'Falta userIds' }, 400);
+    const userIds = await recipients(admin, body);
+    if (userIds.length === 0) return json({ error: 'Sin destinatarios para el aviso' }, 400);
 
     const { data: rows, error } = await admin
       .from('push_tokens')

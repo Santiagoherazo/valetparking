@@ -3,7 +3,9 @@
  * Estacion de trabajo del KEY: parqueadero.
  *
  * Aqui se da salida al vehiculo del parqueadero (EXIT_REQUESTED ->
- * READY_FOR_DELIVERY), asignando quien lo lleva al punto de entrega. El retiro
+ * READY_FOR_DELIVERY), asignando quien lo lleva al punto de entrega: al valet
+ * elegido le llega un push con la instruccion (de donde recoge las llaves y a
+ * que punto las lleva) y el BANCO queda avisado de quien va en camino. El retiro
  * NO se pide aqui: lo solicita el BANCO cuando el cliente pide su carro (esa es
  * otra funcion, PARKED -> EXIT_REQUESTED), y mientras no haya solicitud el
  * ticket solo espera. El valet recibe el vehiculo y confirma el parqueo en el
@@ -28,10 +30,12 @@ import { useNow } from '@/composables/useNow';
 import {
   listAssignableValets,
   listParkingLots,
+  listStations,
   setOrderDeliveryAssignment,
   setParkingOperationStatus,
   type AssignableValet,
   type ParkingLotOption,
+  type StationOption,
 } from '@/core/operations';
 import { notifyPush } from '@/lib/notifications';
 import { duration, time } from '@/lib/format';
@@ -68,6 +72,7 @@ function inBranch(orderBranchId: string): boolean {
 
 const valets = ref<AssignableValet[]>([]);
 const lots = ref<ParkingLotOption[]>([]);
+const stations = ref<StationOption[]>([]);
 
 /** Parqueadero de la sede: aqui ya no se asignan plazas, solo el parqueadero. */
 const parkingLotName = computed(
@@ -93,12 +98,19 @@ onMounted(async () => {
   } catch {
     lots.value = [];
   }
+  try {
+    stations.value = await listStations(branchId.value);
+  } catch {
+    // Sin los puntos de referencia el aviso al valet cae al texto del lugar de
+    // entrega (o a "el punto de entrega"): no vale la pena romper la vista.
+    stations.value = [];
+  }
 });
 
 const valetName = (id: string | null | undefined): string => {
   if (!id) return '—';
   const hit = valets.value.find((s) => s.id === id) ?? dataset.value.users.find((u) => u.id === id);
-  return hit ? `${hit.name} ${hit.lastName}` : '—';
+  return hit ? `${hit.name} ${hit.lastName}`.replace(/\s+/g, ' ').trim() : '—';
 };
 
 const vehicleOf = (id: string) => dataset.value.vehicles.find((v) => v.id === id);
@@ -185,19 +197,44 @@ function closeReady(): void {
   readyError.value = null;
 }
 
-/** Avisa (best-effort) a los BANCO de la sede quien lleva el vehiculo. */
+/**
+ * A donde va el vehiculo: el restaurante/punto elegido al pedir el retiro, o el
+ * lugar en texto libre cuando el destino era "Otro". Se resuelve con la lista de
+ * estaciones de la sede (best-effort): si falta, queda "el punto de entrega".
+ */
+function destinationOf(orderId: string): string {
+  const order = orderOf(orderId);
+  const station = stations.value.find((s) => s.id === order?.destinationStationId);
+  if (station) return station.name;
+  return order?.deliveryLocation?.trim() || 'el punto de entrega';
+}
+
+/**
+ * Avisa (best-effort) a los BANCO de la sede quien lleva el vehiculo. Los BANCO
+ * los resuelve la Edge Function por rol: el KEY no tiene `users.view` y no puede
+ * listar a sus compañeros de sede desde el cliente.
+ */
 function notifyBancoOfDriver(row: ReadyRow, driverName: string): void {
   const order = orderOf(row.orderId);
-  const branch = order?.branchId ?? branchId.value;
-  const userIds = dataset.value.users
-    .filter((u) => u.roles.includes('BANCO'))
-    .filter((u) => !branch || u.branchId === branch)
-    .map((u) => u.id);
-  if (userIds.length === 0) return;
   void notifyPush({
-    userIds,
+    toRoles: ['BANCO'],
+    branchId: order?.branchId ?? branchId.value,
     title: `Salida dada · ${row.plate}`,
-    body: `${driverName} saca el vehículo ${row.plate} (orden ${row.orderNumber}) del parqueadero y lo lleva al punto de entrega.`,
+    body: `${driverName} saca el vehículo ${row.plate} (orden ${row.orderNumber}) del parqueadero y lo lleva a ${destinationOf(row.orderId)}.`,
+    url: '/',
+  });
+}
+
+/**
+ * Avisa al valet asignado a donde va: el aviso es la instruccion de trabajo
+ * (recoger las llaves y a que punto llevar el vehiculo), no solo el dato de que
+ * tiene algo asignado.
+ */
+function notifyDriverOfAssignment(row: ReadyRow, userId: string): void {
+  void notifyPush({
+    userIds: [userId],
+    title: `Llévalo a ${destinationOf(row.orderId)} · ${row.plate}`,
+    body: `Recoge las llaves en ${parkingLotName.value} y lleva el vehículo ${row.plate} (orden ${row.orderNumber}) a ${destinationOf(row.orderId)}.`,
     url: '/',
   });
 }
@@ -225,6 +262,9 @@ async function confirmReady(): Promise<void> {
     status: 'success',
   });
   if (ok) {
+    // El aviso al conductor es la instruccion de trabajo: incluye de donde
+    // recoge las llaves y a que punto las lleva.
+    notifyDriverOfAssignment(row, driverId.value);
     notifyBancoOfDriver(row, driver);
     readying.value = null;
     driverId.value = '';
@@ -291,6 +331,10 @@ function elapsed(entryAt: string | null): string {
             <dt class="facts__label"><Icon name="pin" :size="13" /> Parqueadero</dt>
             <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? parkingLotName }}</dd>
           </div>
+          <div v-if="op.status === 'EXIT_REQUESTED'" class="facts__item">
+            <dt class="facts__label"><Icon name="pin" :size="13" /> Destino</dt>
+            <dd class="facts__value">{{ destinationOf(op.orderId) }}</dd>
+          </div>
           <div class="facts__item">
             <dt class="facts__label"><Icon name="clock" :size="13" /> Ingreso</dt>
             <dd class="facts__value">{{ time(op.entryAt) }}</dd>
@@ -318,10 +362,21 @@ function elapsed(entryAt: string | null): string {
         <header class="modal__head">
           <div>
             <h3>Dar salida del parqueadero</h3>
-            <p class="modal__sub">{{ readying.plate }} · quién lo lleva al punto de entrega</p>
+            <p class="modal__sub">{{ readying.plate }} · quién lo lleva a {{ destinationOf(readying.orderId) }}</p>
           </div>
           <button type="button" class="modal__x" @click="closeReady">×</button>
         </header>
+
+        <dl class="facts">
+          <div class="facts__item">
+            <dt class="facts__label"><Icon name="pin" :size="13" /> Recoge las llaves</dt>
+            <dd class="facts__value">{{ parkingLotName }}</dd>
+          </div>
+          <div class="facts__item">
+            <dt class="facts__label"><Icon name="pin" :size="13" /> Destino</dt>
+            <dd class="facts__value">{{ destinationOf(readying.orderId) }}</dd>
+          </div>
+        </dl>
 
         <label class="field" :class="{ 'field--invalid': readyError !== null }">
           <span class="field__label">Conductor que lo lleva *</span>
@@ -332,7 +387,7 @@ function elapsed(entryAt: string | null): string {
             </option>
           </select>
           <span v-else class="hint-note">Sin valets disponibles en la sede.</span>
-          <span class="hint-note">Se avisará al BANCO quién lleva el vehículo.</span>
+          <span class="hint-note">Se le avisa al valet a dónde va y se avisa al BANCO quién lo lleva.</span>
         </label>
 
         <p v-if="readyError" class="banner banner--error" role="alert">{{ readyError }}</p>
