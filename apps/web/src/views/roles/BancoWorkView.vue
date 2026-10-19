@@ -849,6 +849,16 @@ async function receive(): Promise<void> {
     // El recibo muestra si se envio o no, con opcion de reintentar.
     if (receipt.value) void sendReceptionWhatsApp(receipt.value);
 
+    // Avisar a todos los valets de la sede que hay un vehiculo nuevo para parquear
+    // (se asigna despues a quien lo toma). Esto es la "cola de parqueo".
+    void notifyPush({
+      toRoles: ['VALET'],
+      branchId: branchId.value,
+      title: `Nuevo ingreso · ${vehicle.plate.toUpperCase()}`,
+      body: 'Hay un vehículo por llevar al parqueadero.',
+      url: '/operacion',
+    });
+
     return created;
   }, 'Vehículo recibido', {
     action: 'order.create',
