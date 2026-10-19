@@ -35,7 +35,6 @@ const Cardamage3D = defineAsyncComponent(() => import('@/components/Cardamage3D.
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
-import SearchSelect from '@/components/SearchSelect.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import StatRail from '@/components/ui/StatRail.vue';
 import { useDeliveryCheckout, type DeliveryTarget } from '@/composables/useDeliveryCheckout';
@@ -51,14 +50,12 @@ import {
   findVehicleByPlate,
   listVehiclesForUser,
   listServiceOptions,
-  listStaffOptions,
   listUserStations,
   listSectors,
   listStations,
   saveSignature,
   sendWhatsAppMessage,
   listWhatsappMessages,
-  setOrderDeliveryAssignment,
   setOrderDeliveryLocation,
   setOrderDestination,
   setOrderPaymentOwner,
@@ -73,7 +70,6 @@ import {
   type OrderMediaItem,
   type SectorOption,
   type ServiceOption,
-  type StaffOption,
   type StationOption,
   type WhatsappMessage,
 } from '@/core/operations';
@@ -91,7 +87,6 @@ const { dataset } = storeToRefs(store);
 const { busy, error, notice, invalidKeys, fieldError, validate, reject, run, clear } = useOpsAction();
 
 const services = ref<ServiceOption[]>([]);
-const staff = ref<StaffOption[]>([]);
 const stations = ref<StationOption[]>([]);
 const sectors = ref<SectorOption[]>([]);
 const assignedStation = ref<StationOption | null>(null);
@@ -290,14 +285,6 @@ const receivedStation = computed(
   () => restaurants.value.find((r) => r.id === form.receivedStationId) ?? null,
 );
 
-const staffSelectOptions = computed(() =>
-  staff.value.map((s) => ({
-    value: s.id,
-    label: `${s.name} ${s.lastName ?? ''}`.trim(),
-    hint: s.roles.join(' + '),
-  })),
-);
-
 /* ------------------------------ Objetos de valor --------------------------- */
 
 interface MediaDraft {
@@ -395,11 +382,10 @@ function removeVehicleMedia(id: number): void {
 
 onMounted(async () => {
   try {
-    [services.value, stations.value, sectors.value, staff.value] = await Promise.all([
+    [services.value, stations.value, sectors.value] = await Promise.all([
       listServiceOptions(),
       listStations(branchId.value),
       listSectors(branchId.value),
-      listStaffOptions(auth.profile?.branchId ?? null),
     ]);
     const links = await listUserStations();
     const mine = links.find((l) => l.userId === auth.profile?.id);
@@ -1787,34 +1773,6 @@ onBeforeUnmount(() => {
 });
 const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackOpen.value) ?? null);
 
-
-const delegatee = reactive<Record<string, string>>({});
-
-async function delegate(row: DeliveryTarget): Promise<void> {
-  const userId = delegatee[row.opId];
-  if (!userId) {
-    reject('Selecciona a quién delegar la entrega.', `delegate.${row.opId}`);
-    return;
-  }
-  await run(() => setOrderDeliveryAssignment(row.orderId, userId), `Entrega delegada · ${row.plate}`);
-  if (!error.value) {
-    delete delegatee[row.opId];
-    void notifyPush({
-      userIds: [userId],
-      title: 'Entrega delegada',
-      body: `Te asignaron la entrega del vehículo ${row.plate} (orden ${row.orderNumber}).`,
-      url: '/',
-    });
-  }
-}
-
-function assigneeName(orderId: string): string {
-  const assigned = orderOfId(orderId)?.deliveryAssignedTo;
-  if (!assigned) return '—';
-  if (assigned === auth.profile?.id) return `${auth.displayName} (yo)`;
-  const person = dataset.value.users.find((u) => u.id === assigned);
-  return person ? `${person.name} ${person.lastName}`.trim() : 'Otra persona';
-}
 </script>
 <template>
   <section class="stack">
@@ -2629,33 +2587,6 @@ function assigneeName(orderId: string): string {
                 :status="row.due === 0 ? 'PAID' : 'PENDING'"
                 :label="row.due === 0 ? 'Sin saldo' : 'Saldo pendiente'"
               />
-            </div>
-          </div>
-
-          <div class="delegate">
-            <span class="delegate__who">
-              <Icon name="user" :size="13" />
-              Delegada a {{ assigneeName(row.orderId) }}
-            </span>
-            <div class="delegate__controls">
-              <SearchSelect
-                :model-value="delegatee[row.opId] ?? ''"
-                :options="staffSelectOptions"
-                :disabled="busy || !store.live"
-                placeholder="Buscar personal…"
-                empty-label="Delegar a…"
-                :aria-label="`Delegar la entrega de ${row.plate}`"
-                @update:model-value="delegatee[row.opId] = $event"
-              />
-              <UiButton
-                variant="outline"
-                size="sm"
-                icon="user-cog"
-                :disabled="busy || !store.live"
-                @click="delegate(row)"
-              >
-                Delegar
-              </UiButton>
             </div>
           </div>
 
@@ -3545,30 +3476,6 @@ function assigneeName(orderId: string): string {
 .tap {
   min-height: var(--control-h);
   flex: 1 1 auto;
-}
-
-.delegate {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.delegate__who {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.delegate__controls {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.delegate__controls select {
-  max-width: 12rem;
 }
 
 /* Pregunta de cobro en la hoja de retiro: dos opciones tipo radio. */
