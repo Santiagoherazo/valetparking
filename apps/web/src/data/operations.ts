@@ -1090,6 +1090,8 @@ export interface CreateOrderInput {
   stationId?: string | null;
   destinationStationId?: string | null;
   sectorId?: string | null;
+  /** Parqueadero al que ira el vehiculo, elegido en el ingreso (opcional). */
+  parkingLotId?: string | null;
   receivedBy?: string | null;
   couponId?: string | null;
   source?: OrderSource;
@@ -1140,6 +1142,7 @@ async function createOrderRemote(input: CreateOrderInput, id: string): Promise<C
       station_id: input.stationId ?? null,
       destination_station_id: input.destinationStationId ?? null,
       sector_id: input.sectorId ?? null,
+      parking_lot_id: input.parkingLotId ?? null,
       received_by: input.receivedBy ?? null,
       coupon_id: input.couponId ?? null,
       status: 'PENDING',
@@ -1193,6 +1196,7 @@ async function createOrderLocal(input: CreateOrderInput, id: string): Promise<Cr
     station_id: input.stationId ?? null,
     destination_station_id: input.destinationStationId ?? null,
     sector_id: input.sectorId ?? null,
+    parking_lot_id: input.parkingLotId ?? null,
     received_by: input.receivedBy ?? null,
     coupon_id: input.couponId ?? null,
     status: 'PENDING',

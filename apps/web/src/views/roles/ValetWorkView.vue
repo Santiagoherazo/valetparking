@@ -87,6 +87,8 @@ interface PickupRow {
   plate: string;
   client: string;
   phone: string;
+  /** Parqueadero elegido por el BANCO al recibir el vehiculo (puede venir nulo). */
+  parkingLotId: string | null;
 }
 
 /** Ordenes recibidas por BANCO con un item PARKING aun sin operacion. */
@@ -110,6 +112,7 @@ const pickups = computed<PickupRow[]>(() => {
       plate: vehiclePlate(order.vehicleId),
       client: customer ? `${customer.name} ${customer.lastName}`.trim() : '—',
       phone: customer?.phone ?? '—',
+      parkingLotId: order.parkingLotId ?? null,
     });
   }
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
@@ -751,6 +754,7 @@ const pendingTotal = computed(
       :required="false"
       :server-error="error"
       :parking-lots="lots.filter((l) => l.isActive)"
+      :default-parking-lot-id="takingKeys.parkingLotId"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
     />

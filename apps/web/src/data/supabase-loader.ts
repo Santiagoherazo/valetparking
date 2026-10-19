@@ -205,6 +205,7 @@ interface RawOrder {
   station_id: string | null;
   destination_station_id: string | null;
   sector_id: string | null;
+  parking_lot_id: string | null;
   delivery_location: string | null;
   received_by: string | null;
   delivered_by: string | null;
@@ -563,6 +564,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     stationId: o.station_id,
     destinationStationId: o.destination_station_id,
     sectorId: o.sector_id,
+    parkingLotId: o.parking_lot_id ?? null,
     deliveryLocation: o.delivery_location,
     receivedBy: o.received_by,
     deliveredBy: o.delivered_by,

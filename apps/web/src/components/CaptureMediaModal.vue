@@ -24,6 +24,11 @@ const props = withDefaults(
      * activos de la sede.
      */
     parkingLots?: Array<{ id: string; name: string }>;
+    /**
+     * Parqueadero elegido en el ingreso (BANCO): llega preseleccionado para que
+     * el valet solo lo cambie si hace falta.
+     */
+    defaultParkingLotId?: string | null;
   }>(),
   {
     title: 'Capturar evidencia',
@@ -34,6 +39,7 @@ const props = withDefaults(
     confirmLabel: 'Guardar',
     serverError: null,
     parkingLots: () => [],
+    defaultParkingLotId: null,
   },
 );
 
@@ -46,7 +52,11 @@ const file = ref<File | null>(null);
 const preview = ref<string | null>(null);
 const mediaType = ref<'PHOTO' | 'VIDEO'>('PHOTO');
 const note = ref('');
-const parkingLotId = ref<string>('');
+const parkingLotId = ref<string>(
+  props.defaultParkingLotId && props.parkingLots.some((l) => l.id === props.defaultParkingLotId)
+    ? props.defaultParkingLotId
+    : '',
+);
 
 /**
  * Con video obligatorio no basta con no hacer nada al confirmar: el boton

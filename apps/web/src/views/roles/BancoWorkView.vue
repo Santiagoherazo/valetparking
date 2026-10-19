@@ -51,6 +51,7 @@ import {
   listUserStations,
   listSectors,
   listStations,
+  listParkingLots,
   saveSignature,
   sendWhatsAppMessage,
   listWhatsappMessages,
@@ -66,6 +67,7 @@ import {
   listOrderMedia,
   type MediaType,
   type OrderMediaItem,
+  type ParkingLotOption,
   type SectorOption,
   type ServiceOption,
   type StationOption,
@@ -87,6 +89,7 @@ const { busy, error, notice, invalidKeys, fieldError, validate, reject, run, cle
 const services = ref<ServiceOption[]>([]);
 const stations = ref<StationOption[]>([]);
 const sectors = ref<SectorOption[]>([]);
+const parkingLots = ref<ParkingLotOption[]>([]);
 const assignedStation = ref<StationOption | null>(null);
 const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
@@ -107,6 +110,9 @@ const form = reactive({
   // Restaurante donde se recibe el vehiculo: un mismo operario puede cubrir
   // mas de uno, asi que se elige en cada recepcion (no se asume la estacion).
   receivedStationId: '',
+  // Parqueadero al que ira el vehiculo: puede haber varios por sede. Si solo
+  // hay uno se preselecciona; con varios el operario debe elegir.
+  parkingLotId: '',
   hasDamage: false,
   observations: '',
 });
@@ -247,6 +253,17 @@ const receivedStation = computed(
   () => restaurants.value.find((r) => r.id === form.receivedStationId) ?? null,
 );
 
+/** Parqueaderos activos de la sede: a donde el valet puede llevar el vehiculo. */
+const activeLots = computed(() => parkingLots.value.filter((l) => l.isActive));
+
+/**
+ * Parqueadero por defecto: solo cuando la sede tiene uno (no hay con que
+ * comparar). Con varios arranca vacio para obligar a elegir.
+ */
+function defaultParkingLot(): string {
+  return activeLots.value.length === 1 ? activeLots.value[0]?.id ?? '' : '';
+}
+
 /* ------------------------------ Objetos de valor --------------------------- */
 
 interface MediaDraft {
@@ -308,7 +325,8 @@ const vehiculoDone = computed(
   () =>
     form.plate.trim().length >= 5 &&
     Boolean(form.serviceId) &&
-    (restaurants.value.length === 0 || Boolean(form.receivedStationId)),
+    (restaurants.value.length === 0 || Boolean(form.receivedStationId)) &&
+    (activeLots.value.length === 0 || Boolean(form.parkingLotId)),
 );
 const evidenciaDone = computed(() => vehicleMedia.value.some((v) => v.file && v.mediaType === 'VIDEO'));
 /** La firma no se puede inferir del formulario: la avisa el pad. */
@@ -349,6 +367,7 @@ onMounted(async () => {
       listStations(branchId.value),
       listSectors(branchId.value),
     ]);
+    parkingLots.value = await listParkingLots(branchId.value).catch(() => []);
     const links = await listUserStations();
     const mine = links.find((l) => l.userId === auth.profile?.id);
     assignedStation.value = mine
@@ -360,6 +379,7 @@ onMounted(async () => {
     // preselecciona si no hay mas remedio (un unico restaurante en la sede).
     Object.assign(retiro, defaultRetiro());
     form.receivedStationId = defaultReceivedStation();
+    form.parkingLotId = defaultParkingLot();
     const parking = services.value.find((s) => s.serviceType === 'PARKING');
     form.serviceId = (parking ?? services.value[0])?.id ?? '';
   } catch (cause) {
@@ -385,6 +405,7 @@ function resetForm(): void {
   form.plate = '';
   form.serviceId = '';
   form.receivedStationId = defaultReceivedStation();
+  form.parkingLotId = defaultParkingLot();
   form.hasDamage = false;
   form.observations = '';
   hasValuables.value = false;
@@ -616,6 +637,9 @@ async function receive(): Promise<void> {
       ...(restaurants.value.length > 0
         ? [required('receivedStationId', 'Restaurante de recogida', form.receivedStationId)]
         : []),
+      ...(activeLots.value.length > 0
+        ? [required('parkingLotId', 'Parqueadero', form.parkingLotId)]
+        : []),
     ])
   ) {
     return;
@@ -723,6 +747,7 @@ async function receive(): Promise<void> {
       // el retiro del vehiculo.
       destinationStationId: null,
       sectorId: null,
+      parkingLotId: form.parkingLotId || null,
       source: 'WALK_IN',
       items: [{ serviceId: service.id, quantity: 1, unitPrice: service.price }],
     });
@@ -2093,6 +2118,17 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
             <select v-model="form.receivedStationId" class="input">
               <option value="" disabled>Seleccione...</option>
               <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
+            </select>
+          </label>
+          <label
+            v-if="activeLots.length > 0"
+            class="field field--span"
+            :class="{ 'field--invalid': invalidKeys.includes('parkingLotId') }"
+          >
+            <span class="field__label">Parqueadero al que lo llevas *</span>
+            <select v-model="form.parkingLotId" class="input">
+              <option value="" disabled>Selecciona el parqueadero...</option>
+              <option v-for="l in activeLots" :key="l.id" :value="l.id">{{ l.name }}</option>
             </select>
           </label>
         </div>

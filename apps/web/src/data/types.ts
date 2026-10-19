@@ -148,6 +148,8 @@ export interface DemoOrder {
   vehicleId: string;
   stationId?: string | null;
   destinationStationId?: string | null;
+  /** Parqueadero elegido en el ingreso del banco (el valet puede cambiarlo). */
+  parkingLotId?: string | null;
   deliveryLocation?: string | null;
   paymentDelegatedTo?: string | null;
   /** Quien cobra al entregar: BANK (banco) o DELIVERER (valet que entregue). */
