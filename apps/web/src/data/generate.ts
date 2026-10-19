@@ -870,7 +870,13 @@ export function generateDataset(seed = 20260101): DemoDataset {
           // El anticipo y su complemento deben sumar exactamente el total, asi
           // que la proporcion se sortea una sola vez.
           const advanceRatio = isPartialFirst ? rng.float(0.3, 0.6) : 0;
-          const advanceAtMs = createdAt.getTime() + rng.int(1, 8) * 60000;
+          // Un cobro nunca puede estar en el futuro: tampoco el anticipo, que
+          // salia adelante cuando la orden se creaba minutos antes de generar.
+          const advanceCapMs = now.getTime() - 120000;
+          const advanceAtMs = Math.min(
+            createdAt.getTime() + rng.int(1, 8) * 60000,
+            advanceCapMs,
+          );
 
           let settleAtMs =
             payAtPickup && completedAt
