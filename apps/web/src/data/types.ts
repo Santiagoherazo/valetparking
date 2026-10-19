@@ -199,6 +199,7 @@ export interface DemoParkingOperation {
   orderItemId: string;
   orderId: string;
   parkingSpaceId: string | null;
+  parkingLotId?: string | null;
   vehicleId: string;
   ticketCode: string | null;
   entryAt: string | null;

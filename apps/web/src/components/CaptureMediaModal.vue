@@ -18,6 +18,12 @@ const props = withDefaults(
     required?: boolean;
     confirmLabel?: string;
     serverError?: string | null;
+    /**
+     * Para el "Recibir llaves" del valet: le preguntamos en que parqueadero va a
+     * dejar el vehiculo. El padre puede mostrar un select con los parqueaderos
+     * activos de la sede.
+     */
+    parkingLots?: Array<{ id: string; name: string }>;
   }>(),
   {
     title: 'Capturar evidencia',
@@ -27,11 +33,12 @@ const props = withDefaults(
     required: true,
     confirmLabel: 'Guardar',
     serverError: null,
+    parkingLots: () => [],
   },
 );
 
 const emit = defineEmits<{
-  (e: 'confirm', payload: { file: File | null; mediaType: 'PHOTO' | 'VIDEO'; note: string }): void;
+  (e: 'confirm', payload: { file: File | null; mediaType: 'PHOTO' | 'VIDEO'; note: string; parkingLotId?: string | null }): void;
   (e: 'cancel'): void;
 }>();
 
@@ -39,6 +46,7 @@ const file = ref<File | null>(null);
 const preview = ref<string | null>(null);
 const mediaType = ref<'PHOTO' | 'VIDEO'>('PHOTO');
 const note = ref('');
+const parkingLotId = ref<string>('');
 
 /**
  * Con video obligatorio no basta con no hacer nada al confirmar: el boton
@@ -76,7 +84,7 @@ function onFile(event: Event) {
 function confirm() {
   if (props.required && !file.value) return;
   if (videoError.value) return;
-  emit('confirm', { file: file.value, mediaType: mediaType.value, note: note.value.trim() });
+  emit('confirm', { file: file.value, mediaType: mediaType.value, note: note.value.trim(), parkingLotId: parkingLotId.value || null });
 }
 
 /** Tocar fuera no puede borrar la evidencia ya capturada sin avisar. */
@@ -108,6 +116,16 @@ onBeforeUnmount(revoke);
       <p v-if="videoError" class="field__error" role="alert">{{ videoError }}</p>
       <p v-if="props.serverError" class="field__error" role="alert">{{ props.serverError }}</p>
 
+      <label v-if="props.parkingLots.length" class="field" :class="{ 'field--invalid': false }">
+        <span>Parqueadero al que lo llevas *</span>
+        <select v-model="parkingLotId" class="input">
+          <option value="" disabled>Selecciona el parqueadero</option>
+          <option v-for="lot in props.parkingLots" :key="lot.id" :value="lot.id">
+            {{ lot.name }}
+          </option>
+        </select>
+      </label>
+
       <div v-if="preview" class="preview">
         <img v-if="mediaType === 'PHOTO'" :src="preview" alt="Vista previa" />
         <video v-else :src="preview" controls playsinline />
@@ -123,7 +141,7 @@ onBeforeUnmount(revoke);
         <button
           type="button"
           class="btn"
-          :disabled="(props.required && !file) || !!videoError"
+          :disabled="(props.required && !file) || !!videoError || (props.parkingLots.length > 0 && !parkingLotId)"
           @click="confirm"
         >
           {{ props.confirmLabel }}

@@ -121,14 +121,17 @@ async function confirmTakeKeys(payload: {
   file: File | null;
   mediaType: 'PHOTO' | 'VIDEO';
   note: string;
+  parkingLotId?: string | null;
 }): Promise<void> {
   const row = takingKeys.value;
   if (!row) return;
+  const lotId = payload.parkingLotId;
+  const targetLot = lots.value.find((l) => l.id === lotId && l.isActive);
+  if (!targetLot) {
+    error.value = 'Selecciona el parqueadero al que llevas el vehículo.';
+    return;
+  }
   const ok = await run(async () => {
-    // La evidencia es opcional para el valet, pero cuando la hay se sube antes
-    // de registrar el parqueo: si la subida falla (formato no admitido o
-    // archivo muy grande) no queda un parqueo sin su video, y el siguiente
-    // intento no choca con la unicidad por item.
     if (payload.file) {
       const badFile = mediaProblem(payload.file);
       if (badFile) throw new Error(badFile);
@@ -144,6 +147,7 @@ async function confirmTakeKeys(payload: {
       orderItemId: row.itemId,
       vehicleId: row.vehicleId,
       ticketCode: row.orderNumber,
+      parkingLotId: targetLot.id,
     });
     return true as const;
   }, `Llaves recibidas · ${row.plate}`, {
@@ -151,7 +155,7 @@ async function confirmTakeKeys(payload: {
     module: 'parking',
     entityType: 'order_item',
     entityId: row.itemId,
-    detail: { plate: row.plate, orderId: row.orderId },
+    detail: { plate: row.plate, orderId: row.orderId, parkingLotId: targetLot.id },
     kind: 'user_action',
     status: 'success',
   });
@@ -168,6 +172,8 @@ interface MovingRow {
   orderNumber: string;
   plate: string;
   client: string;
+  /** Parqueadero elegido al recibir las llaves (para mostrarlo al confirmar). */
+  parkingLotId: string | null;
 }
 
 /**
@@ -190,6 +196,7 @@ const moving = computed<MovingRow[]>(() => {
       orderNumber: order.orderNumber,
       plate: vehiclePlate(op.vehicleId),
       client: customer ? `${customer.name} ${customer.lastName}`.trim() : '—',
+      parkingLotId: op.parkingLotId ?? null,
     });
   }
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
@@ -714,12 +721,13 @@ const pendingTotal = computed(
     <CaptureMediaModal
       v-if="takingKeys"
       title="Recibir llaves"
-      subtitle="Video opcional del vehículo al recibir, para dejar constancia de su estado."
-      hint="Si grabas, enfoca la carrocería completa. También puedes confirmar sin video."
+      :subtitle="`Vehículo ${takingKeys.plate} · Orden ${takingKeys.orderNumber}`"
+      hint="Selecciona el parqueadero al que lo llevas. Puedes grabar video opcional."
       confirm-label="Confirmar recepción"
       :accept-video="true"
       :required="false"
       :server-error="error"
+      :parking-lots="lots.filter((l) => l.isActive)"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
     />
@@ -727,8 +735,8 @@ const pendingTotal = computed(
     <CaptureMediaModal
       v-if="confirming"
       title="Confirmar parqueo"
-      :subtitle="`Parqueadero: ${parkingLotName}`"
-      hint="Sin plazas: confirma para dejar el vehículo en el parqueadero y pase a PARKED."
+      :subtitle="`Parqueadero: ${lots.find(l => l.id === confirming?.parkingLotId)?.name ?? parkingLotName}`"
+      hint="Confirma para dejar el vehículo en el parqueadero y pase a PARKED."
       confirm-label="Confirmar parqueo"
       :required="false"
       :server-error="error"

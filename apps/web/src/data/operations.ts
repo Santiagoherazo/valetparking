@@ -1580,6 +1580,7 @@ export interface CreateParkingOperationInput {
   orderItemId: string;
   vehicleId: string;
   parkingSpaceId?: string | null;
+  parkingLotId?: string | null;
   ticketCode?: string | null;
 }
 
@@ -1588,6 +1589,7 @@ export async function createParkingOperation(input: CreateParkingOperationInput)
     order_item_id: input.orderItemId,
     vehicle_id: input.vehicleId,
     parking_space_id: input.parkingSpaceId ?? null,
+    parking_lot_id: input.parkingLotId ?? null,
     ticket_code: input.ticketCode ?? null,
     entry_at: new Date().toISOString(),
     status: 'RECEIVED',
