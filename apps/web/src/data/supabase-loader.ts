@@ -253,6 +253,7 @@ interface RawOperation {
   id: string;
   order_item_id: string;
   parking_space_id: string | null;
+  parking_lot_id: string | null;
   vehicle_id: string;
   ticket_code: string | null;
   entry_at: string | null;
@@ -611,7 +612,7 @@ export async function loadSupabaseDataset(): Promise<DemoDataset> {
     orderItemId: o.order_item_id,
     orderId: o.order_items?.order_id ?? '',
     parkingSpaceId: o.parking_space_id,
-    parkingLotId: (o as { parking_lot_id?: string | null }).parking_lot_id ?? null,
+    parkingLotId: o.parking_lot_id ?? null,
     vehicleId: o.vehicle_id,
     ticketCode: o.ticket_code,
     entryAt: o.entry_at,
