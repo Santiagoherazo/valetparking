@@ -7,7 +7,7 @@
  * sin archivo: en ese caso el evento llega con `file: null`.
  */
 
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import Icon from '@/components/Icon.vue';
 
 const props = withDefaults(
@@ -30,6 +30,11 @@ const props = withDefaults(
      * el valet solo lo cambie si hace falta.
      */
     defaultParkingLotId?: string | null;
+    /**
+     * El padre aun esta trayendo los parqueaderos: mientras no se sepa la lista
+     * no se puede confirmar (el parqueadero es obligatorio) ni preseleccionar.
+     */
+    parkingLotsLoading?: boolean;
   }>(),
   {
     title: 'Capturar evidencia',
@@ -41,6 +46,7 @@ const props = withDefaults(
     serverError: null,
     parkingLots: () => [],
     defaultParkingLotId: null,
+    parkingLotsLoading: false,
   },
 );
 
@@ -53,10 +59,26 @@ const file = ref<File | null>(null);
 const preview = ref<string | null>(null);
 const mediaType = ref<'PHOTO' | 'VIDEO'>('PHOTO');
 const note = ref('');
-const parkingLotId = ref<string>(
-  props.defaultParkingLotId && props.parkingLots.some((l) => l.id === props.defaultParkingLotId)
-    ? props.defaultParkingLotId
-    : '',
+/** Parqueadero del banco, solo si esta entre los que ofrece el padre. */
+function parkingLotDefault(): string {
+  const id = props.defaultParkingLotId;
+  return id && props.parkingLots.some((l) => l.id === id) ? id : '';
+}
+
+const parkingLotId = ref<string>(parkingLotDefault());
+/** Si el valet elige a mano, la preseleccion ya no se le encima. */
+const parkingLotTouched = ref(false);
+
+/**
+ * Los parqueaderos pueden llegar despues de abrir el modal (peticion en curso).
+ * Cuando aparecen se aplica el del banco, salvo que ya se haya elegido uno.
+ */
+watch(
+  () => [props.parkingLots, props.defaultParkingLotId] as const,
+  () => {
+    if (parkingLotTouched.value || parkingLotId.value) return;
+    parkingLotId.value = parkingLotDefault();
+  },
 );
 
 /**
@@ -152,10 +174,17 @@ onBeforeUnmount(revoke);
       <p v-if="videoError" class="field__error" role="alert">{{ videoError }}</p>
       <p v-if="props.serverError" class="field__error" role="alert">{{ props.serverError }}</p>
 
-      <label v-if="props.parkingLots.length" class="field" :class="{ 'field--invalid': false }">
+      <label v-if="props.parkingLots.length || props.parkingLotsLoading" class="field">
         <span>Parqueadero al que lo llevas *</span>
-        <select v-model="parkingLotId" class="input">
-          <option value="" disabled>Selecciona el parqueadero</option>
+        <select
+          v-model="parkingLotId"
+          class="input"
+          :disabled="props.parkingLotsLoading"
+          @change="parkingLotTouched = true"
+        >
+          <option value="" disabled>
+            {{ props.parkingLotsLoading ? 'Cargando parqueaderos...' : 'Selecciona el parqueadero' }}
+          </option>
           <option v-for="lot in props.parkingLots" :key="lot.id" :value="lot.id">
             {{ lot.name }}
           </option>
@@ -177,7 +206,12 @@ onBeforeUnmount(revoke);
         <button
           type="button"
           class="btn"
-          :disabled="(props.required && !file) || !!videoError || (props.parkingLots.length > 0 && !parkingLotId)"
+          :disabled="
+            (props.required && !file) ||
+            !!videoError ||
+            props.parkingLotsLoading ||
+            (props.parkingLots.length > 0 && !parkingLotId)
+          "
           @click="confirm"
         >
           {{ props.confirmLabel }}

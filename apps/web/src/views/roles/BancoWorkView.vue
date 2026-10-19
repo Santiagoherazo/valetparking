@@ -90,6 +90,12 @@ const services = ref<ServiceOption[]>([]);
 const stations = ref<StationOption[]>([]);
 const sectors = ref<SectorOption[]>([]);
 const parkingLots = ref<ParkingLotOption[]>([]);
+/**
+ * Los catalogos (restaurantes y parqueaderos) llegan despues del primer render.
+ * Hasta que no sepamos que hay, el formulario no puede dar por hecho que un
+ * dato no aplica: si no, se podia recibir un carro sin destino ni parqueadero.
+ */
+const catalogReady = ref(false);
 const assignedStation = ref<StationOption | null>(null);
 const assignedStationId = computed(() => assignedStation.value?.id ?? null);
 
@@ -256,6 +262,10 @@ const receivedStation = computed(
 /** Parqueaderos activos de la sede: a donde el valet puede llevar el vehiculo. */
 const activeLots = computed(() => parkingLots.value.filter((l) => l.isActive));
 
+/** Se piden salvo que la sede no tenga ninguno (y ya lo sepamos). */
+const needsParkingLot = computed(() => !catalogReady.value || activeLots.value.length > 0);
+const needsRestaurant = computed(() => !catalogReady.value || restaurants.value.length > 0);
+
 /**
  * Parqueadero por defecto: solo cuando la sede tiene uno (no hay con que
  * comparar). Con varios arranca vacio para obligar a elegir.
@@ -325,8 +335,8 @@ const vehiculoDone = computed(
   () =>
     form.plate.trim().length >= 5 &&
     Boolean(form.serviceId) &&
-    (restaurants.value.length === 0 || Boolean(form.receivedStationId)) &&
-    (activeLots.value.length === 0 || Boolean(form.parkingLotId)),
+    (!needsRestaurant.value || Boolean(form.receivedStationId)) &&
+    (!needsParkingLot.value || Boolean(form.parkingLotId)),
 );
 const evidenciaDone = computed(() => vehicleMedia.value.some((v) => v.file && v.mediaType === 'VIDEO'));
 /** La firma no se puede inferir del formulario: la avisa el pad. */
@@ -368,6 +378,11 @@ onMounted(async () => {
       listSectors(branchId.value),
     ]);
     parkingLots.value = await listParkingLots(branchId.value).catch(() => []);
+    catalogReady.value = true;
+    // El servicio no depende de la estacion asignada: se elige ya para que el
+    // formulario quede utilizable mientras llega el resto.
+    const parking = services.value.find((s) => s.serviceType === 'PARKING');
+    if (!form.serviceId) form.serviceId = (parking ?? services.value[0])?.id ?? '';
     const links = await listUserStations();
     const mine = links.find((l) => l.userId === auth.profile?.id);
     assignedStation.value = mine
@@ -377,13 +392,14 @@ onMounted(async () => {
     // El sector viene puesto por el banco (su estacion trae uno por defecto);
     // el restaurante no: es el que el cliente esta visitando. Solo se
     // preselecciona si no hay mas remedio (un unico restaurante en la sede).
+    // Nunca encima de lo que el operador ya eligio mientras cargaba.
     Object.assign(retiro, defaultRetiro());
-    form.receivedStationId = defaultReceivedStation();
-    form.parkingLotId = defaultParkingLot();
-    const parking = services.value.find((s) => s.serviceType === 'PARKING');
-    form.serviceId = (parking ?? services.value[0])?.id ?? '';
+    if (!form.receivedStationId) form.receivedStationId = defaultReceivedStation();
+    if (!form.parkingLotId) form.parkingLotId = defaultParkingLot();
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    catalogReady.value = true;
   }
   void loadWaMessages();
 });
@@ -634,10 +650,10 @@ async function receive(): Promise<void> {
       required('phone', 'Celular', form.phone),
       required('plate', 'Placa', form.plate),
       required('serviceId', 'Servicio', form.serviceId),
-      ...(restaurants.value.length > 0
+      ...(needsRestaurant.value
         ? [required('receivedStationId', 'Restaurante de recogida', form.receivedStationId)]
         : []),
-      ...(activeLots.value.length > 0
+      ...(needsParkingLot.value
         ? [required('parkingLotId', 'Parqueadero', form.parkingLotId)]
         : []),
     ])
@@ -2110,24 +2126,24 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
             </select>
           </label>
           <label
-            v-if="restaurants.length > 0"
+            v-if="needsRestaurant"
             class="field field--span"
             :class="{ 'field--invalid': invalidKeys.includes('receivedStationId') }"
           >
             <span class="field__label">Restaurante de recogida *</span>
-            <select v-model="form.receivedStationId" class="input">
-              <option value="" disabled>Seleccione...</option>
+            <select v-model="form.receivedStationId" class="input" :disabled="!catalogReady">
+              <option value="" disabled>{{ catalogReady ? 'Seleccione...' : 'Cargando restaurantes...' }}</option>
               <option v-for="r in restaurants" :key="r.id" :value="r.id">{{ r.name }}</option>
             </select>
           </label>
           <label
-            v-if="activeLots.length > 0"
+            v-if="needsParkingLot"
             class="field field--span"
             :class="{ 'field--invalid': invalidKeys.includes('parkingLotId') }"
           >
             <span class="field__label">Parqueadero al que lo llevas *</span>
-            <select v-model="form.parkingLotId" class="input">
-              <option value="" disabled>Selecciona el parqueadero...</option>
+            <select v-model="form.parkingLotId" class="input" :disabled="!catalogReady">
+              <option value="" disabled>{{ catalogReady ? 'Selecciona el parqueadero...' : 'Cargando parqueaderos...' }}</option>
               <option v-for="l in activeLots" :key="l.id" :value="l.id">{{ l.name }}</option>
             </select>
           </label>

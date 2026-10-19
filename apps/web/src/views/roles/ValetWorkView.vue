@@ -347,6 +347,8 @@ const retiros = computed<DeliveryTarget[]>(() =>
 /* ------------------------ Rastreo GPS de las geocercas --------------------- */
 
 const lots = ref<ParkingLotOption[]>([]);
+/** Los parqueaderos llegan de la red: hasta que no esten no hay preseleccion. */
+const lotsReady = ref(false);
 const stations = ref<StationOption[]>([]);
 
 async function loadLots(): Promise<void> {
@@ -354,6 +356,8 @@ async function loadLots(): Promise<void> {
     lots.value = await listParkingLots(branchId.value);
   } catch {
     lots.value = [];
+  } finally {
+    lotsReady.value = true;
   }
 }
 
@@ -747,6 +751,7 @@ const pendingTotal = computed(
       :required="false"
       :server-error="error"
       :parking-lots="lots.filter((l) => l.isActive)"
+      :parking-lots-loading="!lotsReady"
       :default-parking-lot-id="takingKeys.parkingLotId"
       @confirm="confirmTakeKeys"
       @cancel="takingKeys = null"
