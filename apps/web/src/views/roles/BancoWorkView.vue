@@ -1221,6 +1221,12 @@ const operationList = computed<OperationRow[]>(() =>
   operationAll.value.filter((row) => matchesSearch(row.orderId, row.plate)),
 );
 
+/** Inicio de cada lista paginada: ahi vuelve la vista al pasar de pagina. */
+const operacionPane = ref<HTMLElement | null>(null);
+const entregasPane = ref<HTMLElement | null>(null);
+const historialPane = ref<HTMLElement | null>(null);
+const seguimientoPane = ref<HTMLElement | null>(null);
+
 /** Operacion: de 5 en 5 (en un telefono caben ~2, pero se avanza rapido). */
 const {
   page: operacionPage,
@@ -1228,7 +1234,7 @@ const {
   paged: operacionRows,
   next: operacionNext,
   prev: operacionPrev,
-} = usePager(operationList, 5);
+} = usePager(operationList, 5, { top: () => operacionPane.value });
 
 /** Retiro de una fila de operacion (solo tiene dato si el estado es de retiro). */
 function exitOf(row: OperationRow): ExitRow {
@@ -1539,7 +1545,7 @@ const {
   paged: entregasRows,
   next: entregasNext,
   prev: entregasPrev,
-} = usePager(deliverable, 3);
+} = usePager(deliverable, 3, { top: () => entregasPane.value });
 
 /* ------------------------------- 5. Historial ------------------------------ */
 
@@ -1587,7 +1593,7 @@ const {
   paged: historialRows,
   next: historialNext,
   prev: historialPrev,
-} = usePager(historyList, 3);
+} = usePager(historyList, 3, { top: () => historialPane.value });
 
 /** Al cambiar el buscador, cada lista vuelve a la primera pagina. */
 watch(search, () => {
@@ -1804,6 +1810,15 @@ const timeline = computed<TimelineItem[]>(() =>
     }),
 );
 
+/** Seguimiento, de 3 en 3. */
+const {
+  page: seguimientoPage,
+  pageCount: seguimientoPageCount,
+  paged: seguimientoRows,
+  next: seguimientoNext,
+  prev: seguimientoPrev,
+} = usePager(timeline, 3, { top: () => seguimientoPane.value });
+
 const trackOpen = ref<string | null>(null);
 watchEffect(() => {
   sectionCounts.operacion = operationAll.value.length;
@@ -1870,14 +1885,14 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
     <p v-if="error" class="banner banner--error">{{ error }}</p>
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
-    <div v-if="timeline.length" class="stack">
+    <div v-if="timeline.length" ref="seguimientoPane" class="stack">
     <header class="seg__head">
       <h2 class="seg__title">Seguimiento</h2>
       <p class="seg__sub">Por dónde va cada vehículo, del punto A hasta la entrega.</p>
     </header>
 
     <ul class="seg">
-      <li v-for="item in timeline" :key="item.orderId" class="seg__card">
+      <li v-for="item in seguimientoRows" :key="item.orderId" class="seg__card">
         <button type="button" class="seg__tap" @click="trackOpen = item.orderId">
           <div class="seg__top">
             <PlateTag :plate="item.plate" size="md" />
@@ -1891,6 +1906,13 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
         </button>
       </li>
     </ul>
+
+    <Pager
+      :page="seguimientoPage"
+      :page-count="seguimientoPageCount"
+      @prev="seguimientoPrev"
+      @next="seguimientoNext"
+    />
     </div>
 
     <BottomSheet
@@ -2388,7 +2410,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
 
     </div>
 
-    <div v-show="tab === 'operacion'" class="stack">
+    <div v-show="tab === 'operacion'" ref="operacionPane" class="stack">
     <Card
       id="fase-patio"
       class="phase phase--patio"
@@ -2588,7 +2610,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
     </Card>
     </div>
 
-    <div v-show="tab === 'entregas'" class="stack">
+    <div v-show="tab === 'entregas'" ref="entregasPane" class="stack">
     <Card
       class="phase phase--entrega"
       icon="circle-dollar"
@@ -2673,7 +2695,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
     </Card>
     </div>
 
-    <div v-show="tab === 'historial'" class="stack">
+    <div v-show="tab === 'historial'" ref="historialPane" class="stack">
       <Card icon="clock" title="Historial" hint="Vehículos entregados y órdenes completadas">
         <label class="field">
           <span class="field__label">Buscar</span>

@@ -494,8 +494,11 @@ const historyEmpty = computed(() => {
   return { title: 'Sin movimientos todavía.', hint: 'Los ingresos, traslados y salidas del parqueadero aparecen aquí.' };
 });
 
+/** Inicio del historial: ahi vuelve la vista al pasar de pagina. */
+const histsegRef = ref<HTMLElement | null>(null);
+
 const { page: historyPage, pageCount: historyPageCount, paged: historyPaged, next: historyNext, prev: historyPrev } =
-  usePager(historyList, 6);
+  usePager(historyList, 6, { top: () => histsegRef.value });
 
 /* ------------------------------ UI: pestañas ------------------------------- */
 
@@ -681,7 +684,7 @@ const pendingTotal = computed(
 
     <!-- Historial: ingresos, salidas y movimientos -->
     <template v-if="tab === 'history'">
-      <nav class="histseg" role="tablist" aria-label="Filtro del historial">
+      <nav class="histseg" ref="histsegRef" role="tablist" aria-label="Filtro del historial">
         <button
           v-for="f in histSegs"
           :key="f.id"
