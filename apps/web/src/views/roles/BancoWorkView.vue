@@ -4373,7 +4373,7 @@ function assigneeName(orderId: string): string {
 
 .revert-chips .pill {
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 0.4rem 0.8rem;
   background: var(--surface);
   color: var(--text);

@@ -77,7 +77,7 @@ const text = computed(() => {
 .badge {
   display: inline-block;
   padding: 0.2rem 0.65rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: none;

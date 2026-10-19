@@ -50,7 +50,7 @@ import { RouterLink } from 'vue-router';
   place-items: center;
   width: 64px;
   height: 64px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--vp-brand) 16%, transparent);
   color: var(--vp-brand);
 }

@@ -1144,7 +1144,7 @@ const pendingTotal = computed(
   gap: 0.35rem;
   padding: 0.2rem 0.55rem;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-1);
   color: var(--text-2);
 }

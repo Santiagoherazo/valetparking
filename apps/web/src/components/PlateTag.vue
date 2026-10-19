@@ -20,7 +20,7 @@ withDefaults(defineProps<{ plate: string; size?: 'sm' | 'md' | 'lg' }>(), { size
   font-weight: 800;
   letter-spacing: 0.08em;
   line-height: 1;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 2px solid var(--plate-ink);
   white-space: nowrap;
   text-transform: none;
@@ -30,7 +30,7 @@ withDefaults(defineProps<{ plate: string; size?: 'sm' | 'md' | 'lg' }>(), { size
   font-size: 0.78rem;
   padding: 0.22rem 0.5rem;
   border-width: 1.5px;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .plate--md {
@@ -41,7 +41,7 @@ withDefaults(defineProps<{ plate: string; size?: 'sm' | 'md' | 'lg' }>(), { size
 .plate--lg {
   font-size: clamp(1.15rem, 5.4vw, 1.5rem);
   padding: 0.38rem clamp(0.55rem, 2.6vw, 0.9rem);
-  border-radius: 12px;
+  border-radius: 8px;
   border-width: 2.5px;
 }
 </style>
