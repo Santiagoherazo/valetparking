@@ -21,7 +21,7 @@ existe y se renderiza sin estilo nenhum. Escribir CSS real.
 | Texto principal / secundario / apagado | `--text`, `--text-2`, `--muted` |
 | Marca (acciones primarias) | `--accent`, `--accent-soft`, `--accent-line`, `--on-accent` |
 | Semáforo | `--good/soft/line`, `--warn/soft/line`, `--bad/soft/line`, `--info/soft/line` |
-| Radios | Esquinas leves (rectangular): `--radius-xs` 3px, `--radius-sm` 4px, `--radius-md` 6px, `--radius-lg` 8px, `--radius-xl` 12px, `--radius-pill` 6px |
+| Radios | Esquinas leves (rectangular): `--radius-xs` 4px, `--radius-sm` 6px, `--radius-md` 8px, `--radius-lg` 10px, `--radius-xl` 14px, `--radius-pill` 10px |
 | Tipografía | `--sans` (UI), `--mono` (números, placas, IDs, dinero) |
 
 Reglas de uso:

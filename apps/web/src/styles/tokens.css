@@ -127,15 +127,15 @@
 
 /* Tokens que no dependen del tema. */
 :root {
-  /* Radios: rectangulos de esquinas leves. Nada de pildoras (999px) ni
-     circulos mas grandes que unos pocos px; los indicadores pequenos siguen
-     saliendo redondos porque el navegador recorta el radio a la mitad. */
-  --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  --radius-pill: 6px;
+  /* Radios: esquinas leves, look rectangular (nada de pildoras 999px). Los
+     indicadores pequenos siguen redondos porque el navegador recorta el radio
+     a la mitad de la caja. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-pill: 10px;
   --radius: var(--radius-lg);
 
   /* Tipografia: Urbanist (geometrica, redondeada, autoalojada). */

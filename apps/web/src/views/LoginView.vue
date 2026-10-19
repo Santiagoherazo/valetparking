@@ -229,7 +229,7 @@ import CarTop from '@/components/CarTop.vue';
   height: 76px;
   object-fit: contain;
   border-radius: var(--radius-lg);
-  background: var(--ink-2);
+  background: #fff;
   padding: 0.55rem;
   box-shadow: var(--shadow-pop);
 }

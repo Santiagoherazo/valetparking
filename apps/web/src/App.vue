@@ -683,7 +683,8 @@ function toggleTheme(): void {
   height: 40px;
   flex: none;
   border-radius: var(--radius-md);
-  background: var(--accent);
+  background: #fff;
+  border: 1px solid var(--border);
   padding: 4px;
   object-fit: contain;
 }
