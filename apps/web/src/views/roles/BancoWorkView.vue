@@ -12,7 +12,7 @@
  * documento, tipo de vehiculo, kilometraje ni nivel de combustible.
  */
 
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
@@ -30,8 +30,6 @@ import TrackingProgress from '@/components/TrackingProgress.vue';
 import TrackingStepper from '@/components/TrackingStepper.vue';
 import { sectionCounts, useSection } from '@/lib/role-nav';
 import CarTop from '@/components/CarTop.vue';
-/** El esquema 3D pesa (three.js): se carga solo cuando se abre este formulario. */
-const Cardamage3D = defineAsyncComponent(() => import('@/components/Cardamage3D.vue'));
 import UiButton from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
@@ -205,56 +203,20 @@ const signOpen = ref(false);
 const DAMAGE_CHIPS = ['Rayón', 'Golpe', 'Vidrio roto', 'Espejo', 'Llanta', 'Óxido'] as const;
 const chipsOn = ref<string[]>([]);
 
-/** Zonas del esquema del carro: un toque marca la zona como dañada. */
-const CAR_ZONES = [
-  { id: 'front', label: 'Frontal' },
-  { id: 'hood', label: 'Capó' },
-  { id: 'roof', label: 'Techo' },
-  { id: 'trunk', label: 'Maletero' },
-  { id: 'rear', label: 'Trasero' },
-  { id: 'left', label: 'Lado izquierdo' },
-  { id: 'right', label: 'Lado derecho' },
-] as const;
-type CarZoneId = (typeof CAR_ZONES)[number]['id'];
-const damagedZones = ref<CarZoneId[]>([]);
-
-function toggleZone(id: CarZoneId): void {
-  const i = damagedZones.value.indexOf(id);
-  if (i >= 0) damagedZones.value.splice(i, 1);
-  else damagedZones.value.push(id);
-  form.hasDamage = damagedZones.value.length > 0 || chipsOn.value.length > 0;
-  syncZoneNotes();
-}
-
-/** El esquema 3D emite strings; aquí se válida contra las zonas del carro. */
-function onZoneToggle(id: string): void {
-  if ((CAR_ZONES as readonly { id: string }[]).some((z) => z.id === id)) toggleZone(id as CarZoneId);
-}
-
-/** Las zonas dañadas se escriben en observaciones junto a los chips. */
-function syncZoneNotes(): void {
-  const zoneLabels = CAR_ZONES.filter((z) => damagedZones.value.includes(z.id)).map((z) => z.label);
-  const free = form.observations
-    .split(' · ')
-    .map((s) => s.trim())
-    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s) && !CAR_ZONES.some((z) => z.label === s));
-  form.observations = [...zoneLabels, ...chipsOn.value, ...free].join(' · ');
-}
-
 function syncChips(): void {
   const free = form.observations
     .split(' · ')
     .map((s) => s.trim())
-    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s) && !CAR_ZONES.some((z) => z.label === s));
-  form.observations = [...CAR_ZONES.filter((z) => damagedZones.value.includes(z.id)).map((z) => z.label), ...chipsOn.value, ...free].join(' · ');
-  form.hasDamage = damagedZones.value.length > 0 || chipsOn.value.length > 0;
+    .filter((s) => s && !(DAMAGE_CHIPS as readonly string[]).includes(s));
+  form.observations = [...chipsOn.value, ...free].join(' · ');
+  form.hasDamage = chipsOn.value.length > 0;
 }
 
 function toggleDamageChip(label: string): void {
   const i = chipsOn.value.indexOf(label);
   if (i >= 0) chipsOn.value.splice(i, 1);
   else chipsOn.value.push(label);
-  form.hasDamage = damagedZones.value.length > 0 || chipsOn.value.length > 0;
+  form.hasDamage = chipsOn.value.length > 0;
   syncChips();
 }
 /**
@@ -438,7 +400,6 @@ function resetForm(): void {
   firmaDone.value = false;
   signOpen.value = false;
   chipsOn.value = [];
-  damagedZones.value = [];
 }
 
 const lookupState = ref<'idle' | 'found' | 'new'>('idle');
@@ -2256,15 +2217,6 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
             ></textarea>
           </label>
         </div>
-        <div class="cardamage">
-          <p class="cardamage__hint">Toca las zonas del vehículo con daños; usa los botones para girarlo</p>
-          <Cardamage3D :zones="damagedZones" @toggle="onZoneToggle" />
-          <ul v-if="damagedZones.length" class="cardamage__list">
-            <li v-for="z in CAR_ZONES.filter((c) => damagedZones.includes(c.id))" :key="z.id">
-              {{ z.label }}
-            </li>
-          </ul>
-        </div>
         </div>
       </div>
 
@@ -3948,41 +3900,6 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
   border-color: var(--accent-line);
   background: var(--accent-soft);
   color: var(--accent-text);
-}
-
-/* Esquema de carro: zonas clickeables para marcar daños. */
-.cardamage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
-}
-
-.cardamage__hint {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--muted);
-  text-align: center;
-}
-
-.cardamage__list {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cardamage__list li {
-  padding: 0.15rem 0.55rem;
-  border-radius: var(--radius-pill);
-  background: var(--bad-soft, #fdecec);
-  color: var(--bad, #c42030);
-  font-size: 0.72rem;
-  font-weight: 700;
 }
 
 /* Tarjeta de firma: abre la pantalla dedicada para firmar. */
