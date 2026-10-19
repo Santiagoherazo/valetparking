@@ -118,7 +118,7 @@ import CarTop from '@/components/CarTop.vue';
         <div v-if="showApkInstall && apkRelease && !apkDismissed" class="apk">
           <div class="apk__body">
             <p class="apk__title">Descarga la app</p>
-            <p class="apk__meta">ValetParking v{{ apkRelease.version }}</p>
+            <p class="apk__meta">Nueva actualización disponible</p>
           </div>
           <div class="apk__actions">
             <UiButton type="button" size="sm" variant="primary" @click="downloadApk">

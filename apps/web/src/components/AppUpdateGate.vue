@@ -207,13 +207,16 @@ function sizeLabel(bytes: number): string {
   if (!bytes) return '';
   return `${(bytes / 1_048_576).toFixed(1)} MB`;
 }
+
+/** Tamaño del APK para los avisos de descarga; vacio si el release no lo trae. */
+const apkSize = computed(() => sizeLabel(apkRelease.value?.sizeBytes ?? 0));
 </script>
 
 <template>
   <div v-if="showWebGate" class="toast" role="alert">
     <div class="toast__text">
-      <strong>Actualización disponible · v{{ state?.release?.version }}</strong>
-      <span>Tienes la {{ state?.current }}. Toca Actualizar para continuar.</span>
+      <strong>Actualización disponible</strong>
+      <span>Hay una nueva versión. Toca Actualizar para continuar.</span>
     </div>
     <button type="button" class="btn btn--tiny btn--primary" @click="reloadNow">
       Actualizar
@@ -225,8 +228,10 @@ function sizeLabel(bytes: number): string {
       <p class="gate__eyebrow">App ValetParking</p>
       <h2 class="gate__title">Descarga la app</h2>
       <p class="gate__text">
-        Instala la app en tu teléfono para operar y capturar evidencia más rapido. Versión
-        {{ apkRelease?.version }} {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}.
+        Instala la app en tu teléfono para operar y capturar evidencia más rapido<template
+          v-if="apkSize"
+          > · {{ apkSize }}</template
+        >.
       </p>
       <div class="gate__actions">
         <button type="button" class="btn btn--primary" @click="downloadApk">Descargar app</button>
@@ -243,7 +248,7 @@ function sizeLabel(bytes: number): string {
       <p class="gate__eyebrow">Actualización de app</p>
       <h2 class="gate__title">{{ apkDownloaded ? 'Descarga completada' : 'Descargando APK...' }}</h2>
       <p v-if="apkDownloading && !apkDownloaded" class="gate__text">
-        Descargando la última versión {{ apkRelease?.version }}. Esto puede tardar unos segundos.
+        Descargando la actualización. Esto puede tardar unos segundos.
       </p>
       <div v-if="apkDownloading && !apkDownloaded" class="progress">
         <div class="progress__bar" :style="{ width: apkProgress + '%' }"></div>
@@ -263,8 +268,10 @@ function sizeLabel(bytes: number): string {
 
   <div v-if="showApkBanner" class="apk">
     <div class="apk__text">
-      <strong>App ValetParking {{ apkRelease?.version }}</strong>
-      <span>Descarga la última versión para Android {{ sizeLabel(apkRelease?.sizeBytes ?? 0) }}</span>
+      <strong>Nueva actualización disponible</strong>
+      <span
+        >Descarga la app para Android<template v-if="apkSize"> · {{ apkSize }}</template></span
+      >
     </div>
     <div class="apk__actions">
       <button type="button" class="btn btn--tiny btn--primary" @click="downloadApk">
