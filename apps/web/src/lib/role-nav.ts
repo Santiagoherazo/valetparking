@@ -29,6 +29,10 @@ export const ROLE_SECTIONS: Record<string, RoleSection[]> = {
     { id: 'pickups', label: 'Retiros', icon: 'send' },
     { id: 'history', label: 'Historial', icon: 'clock' },
   ],
+  KEY: [
+    { id: 'patio', label: 'Patio', icon: 'parking' },
+    { id: 'history', label: 'Historial', icon: 'clock' },
+  ],
 };
 
 /** Conteos por seccion que publica cada vista y pinta la barra inferior. */

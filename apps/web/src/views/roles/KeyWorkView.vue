@@ -12,12 +12,13 @@
  * parqueadero; no hay plazas que asignar. Aqui no se pide firma.
  */
 
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { ParkingOperationStatus } from '@valetparking/shared';
 import Icon from '@/components/Icon.vue';
 import UiButton from '@/components/ui/Button.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import Pager from '@/components/ui/Pager.vue';
 import StatTile from '@/components/ui/StatTile.vue';
 import StatRail from '@/components/ui/StatRail.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
@@ -27,6 +28,9 @@ import { useAuthStore } from '@/stores/auth';
 import { useDataStore } from '@/stores/data';
 import { useOpsAction } from '@/composables/useOpsAction';
 import { useNow } from '@/composables/useNow';
+import { usePager } from '@/composables/usePager';
+import { sectionCounts, useSection } from '@/lib/role-nav';
+import type { DemoParkingOperation } from '@/data/types';
 import {
   listAssignableValets,
   listParkingLots,
@@ -38,7 +42,8 @@ import {
   type StationOption,
 } from '@/core/operations';
 import { NOTICES, sendNotice } from '@/lib/notice-catalog';
-import { duration, time } from '@/lib/format';
+import { ACTIVE_PHASE_LABEL, activeVehicleOf } from '@/lib/valet-load';
+import { dateTime, duration, time } from '@/lib/format';
 
 const auth = useAuthStore();
 const store = useDataStore();
@@ -121,7 +126,12 @@ const ordersById = computed(() => new Map(dataset.value.orders.map((o) => [o.id,
 
 const activeOperations = computed(() =>
   [...dataset.value.parkingOperations]
-    .filter((op) => op.status !== 'COMPLETED' && op.status !== 'CANCELLED')
+    .filter(
+      (op) =>
+        op.status !== 'DELIVERED' &&
+        op.status !== 'COMPLETED' &&
+        op.status !== 'CANCELLED',
+    )
     // Sin el filtro de sede, el operador veria
     // activas de otras sedes rotuladas con el encabezado de la suya.
     .filter((op) => {
@@ -129,6 +139,25 @@ const activeOperations = computed(() =>
       return order ? inBranch(order.branchId) : false;
     })
     .sort((a, b) => (a.entryAt ?? '').localeCompare(b.entryAt ?? '')),
+);
+
+/** Ultima marca de tiempo de una operacion entregada. */
+function lastMoveAt(op: DemoParkingOperation): string {
+  return op.exitAt ?? op.readyAt ?? op.exitRequestedAt ?? op.parkedAt ?? op.entryAt ?? '';
+}
+
+/**
+ * Vehiculos ya entregados por el valet: salen del patio y quedan aqui. Se
+ * incluye COMPLETED por las operaciones cerradas por el flujo anterior.
+ */
+const historyOperations = computed(() =>
+  dataset.value.parkingOperations
+    .filter((op) => op.status === 'DELIVERED' || op.status === 'COMPLETED')
+    .filter((op) => {
+      const order = ordersById.value.get(op.orderId);
+      return order ? inBranch(order.branchId) : false;
+    })
+    .sort((a, b) => lastMoveAt(b).localeCompare(lastMoveAt(a))),
 );
 
 /** Busca por placa sin importar guiones ni mayusculas. */
@@ -143,6 +172,45 @@ const activeOperationsFiltered = computed(() =>
     matches(vehicleOf(op.vehicleId)?.plate ?? op.ticketCode ?? ''),
   ),
 );
+
+const historyFiltered = computed(() =>
+  historyOperations.value.filter((op) =>
+    matches(vehicleOf(op.vehicleId)?.plate ?? op.ticketCode ?? ''),
+  ),
+);
+
+/** Tiempo que el vehiculo estuvo en el parqueadero. */
+function stay(entryAt: string | null, exitAt: string | null): string {
+  if (!entryAt || !exitAt) return '—';
+  const minutes = Math.max(
+    0,
+    Math.round((new Date(exitAt).getTime() - new Date(entryAt).getTime()) / 60000),
+  );
+  return duration(minutes);
+}
+
+/* --------------------------- UI: patio / historial ------------------------- */
+
+type TabId = 'patio' | 'history';
+const tab = useSection<TabId>(['patio', 'history'] as const, 'patio');
+
+const historyTopRef = ref<HTMLElement | null>(null);
+const {
+  page: historyPage,
+  pageCount: historyPageCount,
+  paged: historyPaged,
+  next: historyNext,
+  prev: historyPrev,
+} = usePager(historyFiltered, 6, { top: () => historyTopRef.value });
+
+watchEffect(() => {
+  sectionCounts.patio = activeOperations.value.length;
+  sectionCounts.history = 0;
+});
+onBeforeUnmount(() => {
+  delete sectionCounts.patio;
+  delete sectionCounts.history;
+});
 
 /* -------------------------- Dar salida (retiro pedido) --------------------- */
 
@@ -162,6 +230,23 @@ interface ReadyRow {
 const readying = ref<ReadyRow | null>(null);
 const driverId = ref('');
 const readyError = ref<string | null>(null);
+
+/**
+ * Valets con su carga actual. Al que ya tiene un vehiculo en movimiento se le
+ * marca y no se puede elegir: no puede quedar con dos carros a la vez. Se
+ * ignora la orden que se esta dando (si ya estaba asignada a el, es este mismo
+ * trabajo, no un segundo).
+ */
+const valetChoices = computed(() =>
+  valets.value.map((v) => ({
+    ...v,
+    active: activeVehicleOf(dataset.value, v.id, readying.value?.orderId ?? null),
+  })),
+);
+
+const selectedDriverBusy = computed(() =>
+  activeVehicleOf(dataset.value, driverId.value, readying.value?.orderId ?? null),
+);
 
 /**
  * Sin boton: se explica por que. Un parqueado sin retiro pedido no se toca
@@ -251,6 +336,12 @@ async function confirmReady(): Promise<void> {
     readyError.value = 'Selecciona quién lleva el vehículo al punto de entrega.';
     return;
   }
+  if (selectedDriverBusy.value) {
+    readyError.value = `${valetName(driverId.value)} ya tiene el vehículo ${
+      selectedDriverBusy.value.plate
+    } en movimiento (${ACTIVE_PHASE_LABEL[selectedDriverBusy.value.phase]}). Termínalo antes de asignarle otro.`;
+    return;
+  }
   readyError.value = null;
   const driver = valetName(driverId.value);
   const ok = await run(async () => {
@@ -301,6 +392,7 @@ function elapsed(entryAt: string | null): string {
         <StatTile label="Listos para entrega" :value="activeOperations.filter((op) => op.status === 'READY_FOR_DELIVERY').length"
           icon="circle-check" tone="good" hint="Esperando al valet" />
         <StatTile label="En traslado" :value="activeOperations.filter((op) => op.status === 'RECEIVED').length" icon="car" tone="ink" hint="Llaves tomadas, van al parqueadero" />
+        <StatTile label="Entregados" :value="historyOperations.length" icon="circle-check" tone="neutral" hint="Historial de la sede" />
       </StatRail>
     </header>
 
@@ -317,50 +409,96 @@ function elapsed(entryAt: string | null): string {
     </label>
 
     <!-- Patio -->
-    <ul v-if="activeOperationsFiltered.length" class="job-list">
-      <li v-for="op in activeOperationsFiltered" :key="op.id" class="job">
-        <div class="job__head">
-          <div class="job__car"><CarTop /></div>
-          <div class="job__ident">
-            <PlateTag :plate="vehicleOf(op.vehicleId)?.plate ?? '—'" size="lg" />
-            <p class="job__order">Ticket {{ op.ticketCode ?? '—' }} · orden {{ orderOf(op.orderId)?.orderNumber ?? '—' }}</p>
+    <template v-if="tab === 'patio'">
+      <ul v-if="activeOperationsFiltered.length" class="job-list">
+        <li v-for="op in activeOperationsFiltered" :key="op.id" class="job">
+          <div class="job__head">
+            <div class="job__car"><CarTop /></div>
+            <div class="job__ident">
+              <PlateTag :plate="vehicleOf(op.vehicleId)?.plate ?? '—'" size="lg" />
+              <p class="job__order">Ticket {{ op.ticketCode ?? '—' }} · orden {{ orderOf(op.orderId)?.orderNumber ?? '—' }}</p>
+            </div>
+            <StatusBadge :status="op.status" />
           </div>
-          <StatusBadge :status="op.status" />
-        </div>
-        <dl class="facts">
-          <div v-if="orderOf(op.orderId)?.deliveryAssignedTo" class="facts__item">
-            <dt class="facts__label"><Icon name="user" :size="13" /> Retiro · conductor</dt>
-            <dd class="facts__value">{{ valetName(orderOf(op.orderId)?.deliveryAssignedTo) }}</dd>
+          <dl class="facts">
+            <div v-if="orderOf(op.orderId)?.deliveryAssignedTo" class="facts__item">
+              <dt class="facts__label"><Icon name="user" :size="13" /> Retiro · conductor</dt>
+              <dd class="facts__value">{{ valetName(orderOf(op.orderId)?.deliveryAssignedTo) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="pin" :size="13" /> Parqueadero</dt>
+              <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? parkingLotName }}</dd>
+            </div>
+            <div v-if="op.status === 'EXIT_REQUESTED'" class="facts__item">
+              <dt class="facts__label"><Icon name="pin" :size="13" /> Destino</dt>
+              <dd class="facts__value">{{ destinationOf(op.orderId) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="clock" :size="13" /> Ingreso</dt>
+              <dd class="facts__value">{{ time(op.entryAt) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="timer" :size="13" /> Permanencia</dt>
+              <dd class="facts__value">{{ elapsed(op.entryAt) }}</dd>
+            </div>
+          </dl>
+          <UiButton v-if="op.status === 'EXIT_REQUESTED'" class="job__primary" variant="primary" size="lg" full-width
+            icon="logout"
+            :disabled="busy || !store.live" @click="primaryAction(op)">
+            Dar salida
+          </UiButton>
+          <p v-else class="job__idle">{{ idleNote(op.status) }}</p>
+        </li>
+      </ul>
+      <EmptyState v-else
+        :title="needle ? 'Ningún ticket coincide con la búsqueda.' : 'Sin vehículos en el parqueadero.'"
+        :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Cuando el valet confirme el parqueo aparece su ticket. El BANCO pide el retiro y aquí das la salida.'"
+        icon="parking" />
+    </template>
+
+    <!-- Historial de entregados -->
+    <template v-else>
+      <ul v-if="historyPaged.length" ref="historyTopRef" class="job-list">
+        <li v-for="op in historyPaged" :key="op.id" class="job">
+          <div class="job__head">
+            <div class="job__car"><CarTop /></div>
+            <div class="job__ident">
+              <PlateTag :plate="vehicleOf(op.vehicleId)?.plate ?? '—'" size="lg" />
+              <p class="job__order">Ticket {{ op.ticketCode ?? '—' }} · orden {{ orderOf(op.orderId)?.orderNumber ?? '—' }}</p>
+            </div>
+            <StatusBadge :status="op.status" />
           </div>
-          <div class="facts__item">
-            <dt class="facts__label"><Icon name="pin" :size="13" /> Parqueadero</dt>
-            <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? parkingLotName }}</dd>
-          </div>
-          <div v-if="op.status === 'EXIT_REQUESTED'" class="facts__item">
-            <dt class="facts__label"><Icon name="pin" :size="13" /> Destino</dt>
-            <dd class="facts__value">{{ destinationOf(op.orderId) }}</dd>
-          </div>
-          <div class="facts__item">
-            <dt class="facts__label"><Icon name="clock" :size="13" /> Ingreso</dt>
-            <dd class="facts__value">{{ time(op.entryAt) }}</dd>
-          </div>
-          <div class="facts__item">
-            <dt class="facts__label"><Icon name="timer" :size="13" /> Permanencia</dt>
-            <dd class="facts__value">{{ elapsed(op.entryAt) }}</dd>
-          </div>
-        </dl>
-        <UiButton v-if="op.status === 'EXIT_REQUESTED'" class="job__primary" variant="primary" size="lg" full-width
-          icon="logout"
-          :disabled="busy || !store.live" @click="primaryAction(op)">
-          Dar salida
-        </UiButton>
-        <p v-else class="job__idle">{{ idleNote(op.status) }}</p>
-      </li>
-    </ul>
-    <EmptyState v-else
-      :title="needle ? 'Ningún ticket coincide con la búsqueda.' : 'Sin vehículos en el parqueadero.'"
-      :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Cuando el valet confirme el parqueo aparece su ticket. El BANCO pide el retiro y aquí das la salida.'"
-      icon="parking" />
+          <dl class="facts">
+            <div v-if="orderOf(op.orderId)?.deliveredBy" class="facts__item">
+              <dt class="facts__label"><Icon name="user" :size="13" /> Entregó</dt>
+              <dd class="facts__value">{{ valetName(orderOf(op.orderId)?.deliveredBy) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="pin" :size="13" /> Parqueadero</dt>
+              <dd class="facts__value">{{ spaceOf(op.parkingSpaceId)?.code ?? parkingLotName }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="clock" :size="13" /> Ingreso</dt>
+              <dd class="facts__value">{{ time(op.entryAt) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="logout" :size="13" /> Salida</dt>
+              <dd class="facts__value">{{ dateTime(op.exitAt) }}</dd>
+            </div>
+            <div class="facts__item">
+              <dt class="facts__label"><Icon name="timer" :size="13" /> Permanencia</dt>
+              <dd class="facts__value">{{ stay(op.entryAt, op.exitAt) }}</dd>
+            </div>
+          </dl>
+        </li>
+      </ul>
+      <EmptyState v-else
+        :title="needle ? 'Ninguna entrega coincide con la búsqueda.' : 'Aún no hay vehículos entregados.'"
+        :hint="needle ? 'Revisa la placa o borra la búsqueda para ver todos.' : 'Los vehículos que el valet entregue salen del patio y quedan aquí.'"
+        icon="circle-check" />
+      <Pager v-if="historyPageCount > 1" :page="historyPage" :page-count="historyPageCount"
+        @prev="historyPrev" @next="historyNext" />
+    </template>
 
     <div v-if="readying" class="modal" @click.self="closeReady">
       <div class="modal__box">
@@ -387,11 +525,14 @@ function elapsed(entryAt: string | null): string {
           <span class="field__label">Conductor que lo lleva *</span>
           <select v-if="valets.length > 0" v-model="driverId" class="input">
             <option value="" disabled>Seleccione...</option>
-            <option v-for="v in valets" :key="v.id" :value="v.id">
-              {{ v.name }} {{ v.lastName }}
+            <option v-for="v in valetChoices" :key="v.id" :value="v.id" :disabled="v.active !== null">
+              {{ v.name }} {{ v.lastName }}{{ v.active ? ` · ocupado (${v.active.plate})` : '' }}
             </option>
           </select>
           <span v-else class="hint-note">Sin valets disponibles en la sede.</span>
+          <span v-if="selectedDriverBusy" class="hint-note">
+            Ese valet ya tiene {{ selectedDriverBusy.plate }} en movimiento.
+          </span>
           <span class="hint-note">Se le avisa al valet a dónde va y se avisa al BANCO quién lo lleva.</span>
         </label>
 
@@ -400,7 +541,8 @@ function elapsed(entryAt: string | null): string {
 
         <footer class="modal__foot">
           <UiButton variant="secondary" @click="closeReady">Cancelar</UiButton>
-          <UiButton variant="primary" icon="logout" :loading="busy" @click="confirmReady">
+          <UiButton variant="primary" icon="logout" :loading="busy"
+            :disabled="selectedDriverBusy !== null" @click="confirmReady">
             Dar salida
           </UiButton>
         </footer>

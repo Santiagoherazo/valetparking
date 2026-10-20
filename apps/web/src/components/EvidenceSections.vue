@@ -2,10 +2,11 @@
 /**
  * Evidencia registrada de una orden, por secciones.
  *
- * Agrupa los medios del ingreso en el orden en que un humano los revisa:
- * primero el vehiculo, luego las pertenencias de valor que dejo el cliente y
- * por ultimo la firma. Antes se pintaban todos en una sola galeria mezclada,
- * lo que obligaba a leer cada miniatura para saber que era cada cosa.
+ * Agrupa los medios en el orden en que un humano los revisa: primero el
+ * vehiculo, luego la evidencia de parqueo (la foto que toma el valet al dejar
+ * el carro guardado), las pertenencias de valor que dejo el cliente y por
+ * ultimo la firma. Antes se pintaban todos en una sola galeria mezclada, lo
+ * que obligaba a leer cada miniatura para saber que era cada cosa.
  *
  * Es compartido por el BANCO (al cobrar) y por el VALET (al ver el estado del
  * vehiculo), para que la evidencia se vea igual en toda la app.
@@ -19,10 +20,16 @@ import MediaGallery from './MediaGallery.vue';
 const props = defineProps<{ items: OrderMediaItem[] }>();
 
 const vehicle = computed(() => props.items.filter((m) => m.kind === 'VEHICLE'));
+const parking = computed(() => props.items.filter((m) => m.kind === 'PARKING'));
 const valuables = computed(() => props.items.filter((m) => m.kind === 'VALUABLE'));
 const signature = computed(() => props.items.filter((m) => m.kind === 'SIGNATURE'));
 const hasAny = computed(
-  () => vehicle.value.length + valuables.value.length + signature.value.length > 0,
+  () =>
+    vehicle.value.length +
+      parking.value.length +
+      valuables.value.length +
+      signature.value.length >
+    0,
 );
 </script>
 
@@ -34,6 +41,16 @@ const hasAny = computed(
       <section class="evidence__block">
         <h4 class="evidence__head"><Icon name="car" :size="14" /> Vehículo</h4>
         <MediaGallery :items="vehicle" empty-text="Sin fotos ni videos del vehículo." />
+      </section>
+
+      <section class="evidence__block">
+        <h4 class="evidence__head">
+          <Icon name="circle-parking" :size="14" /> Evidencia de parqueo
+        </h4>
+        <MediaGallery
+          :items="parking"
+          empty-text="Sin foto del vehículo parqueado."
+        />
       </section>
 
       <section class="evidence__block">

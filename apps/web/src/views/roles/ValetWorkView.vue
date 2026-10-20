@@ -42,6 +42,7 @@ import {
   listOrderMedia,
   listParkingLots,
   listStations,
+  setAssignmentStatus,
   setParkingOperationStatus,
   uploadOrderMedia,
   type OrderMediaItem,
@@ -51,6 +52,7 @@ import {
 import { money } from '@/lib/format';
 import { mediaProblem } from '@/lib/media';
 import { NOTICES, sendNotice } from '@/lib/notice-catalog';
+import { ACTIVE_PHASE_LABEL, activeVehicleOf } from '@/lib/valet-load';
 import type { DemoParkingOperation } from '@/data/types';
 
 const auth = useAuthStore();
@@ -119,7 +121,11 @@ const pickups = computed<PickupRow[]>(() => {
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
 });
 
-async function takeKeys(row: PickupRow): Promise<void> {
+function takeKeys(row: PickupRow): void {
+  if (activeVehicle.value) {
+    error.value = `Ya tienes el vehículo ${activeVehicle.value.plate} en movimiento. Termínalo antes de recibir otro.`;
+    return;
+  }
   takingKeys.value = row;
 }
 
@@ -131,6 +137,11 @@ async function confirmTakeKeys(payload: {
 }): Promise<void> {
   const row = takingKeys.value;
   if (!row) return;
+  if (activeVehicle.value) {
+    error.value = `Ya tienes el vehículo ${activeVehicle.value.plate} en movimiento. Termínalo antes de recibir otro.`;
+    takingKeys.value = null;
+    return;
+  }
   const lotId = payload.parkingLotId;
   const targetLot = lots.value.find((l) => l.id === lotId && l.isActive);
   if (!targetLot) {
@@ -155,6 +166,16 @@ async function confirmTakeKeys(payload: {
       ticketCode: row.orderNumber,
       parkingLotId: targetLot.id,
     });
+    // El carro queda a cargo de este valet: mientras no confirme el parqueo no
+    // puede recibir las llaves de otro.
+    if (auth.profile?.id) {
+      await createAssignment({
+        orderItemId: row.itemId,
+        staffId: auth.profile.id,
+        assignmentRole: 'VALET',
+        status: 'IN_PROGRESS',
+      });
+    }
     return true as const;
   }, `Llaves recibidas · ${row.plate}`, {
     action: 'valet.receive_keys',
@@ -208,17 +229,23 @@ const moving = computed<MovingRow[]>(() => {
   return rows.sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
 });
 
-/** Valet vivo de un item (para no duplicar la asignacion al parquear). */
-function liveValetOf(orderItemId: string): string | null {
-  const hit = dataset.value.assignments.find(
-    (a) =>
-      a.orderItemId === orderItemId &&
-      a.assignmentRole === 'VALET' &&
-      a.status !== 'CANCELLED' &&
-      a.status !== 'COMPLETED',
+/** Asignacion VALET viva de un item (para cerrarla al parquear). */
+function liveAssignmentOf(orderItemId: string) {
+  return (
+    dataset.value.assignments.find(
+      (a) =>
+        a.orderItemId === orderItemId &&
+        a.assignmentRole === 'VALET' &&
+        a.status !== 'CANCELLED' &&
+        a.status !== 'COMPLETED',
+    ) ?? null
   );
-  return hit?.staffId ?? null;
 }
+
+/** Vehiculo que este valet tiene en movimiento (null = puede tomar otro). */
+const activeVehicle = computed(() =>
+  activeVehicleOf(dataset.value, auth.profile?.id),
+);
 
 const confirming = ref<MovingRow | null>(null);
 
@@ -235,21 +262,25 @@ async function confirmPark(payload: {
       if (badFile) throw new Error(badFile);
       await uploadOrderMedia({
         orderId: row.orderId,
-        kind: 'VEHICLE',
+        kind: 'PARKING',
         file: payload.file,
         mediaType: payload.mediaType,
-        description: payload.note || 'Foto de la placa',
+        description: payload.note || 'Foto del vehículo parqueado',
       });
     }
     // Solo se indica el parqueadero: no se asigna plaza, pasa a PARKED.
     await setParkingOperationStatus(row.opId, 'PARKED');
-    // Deja registro de quien estaciono, sin pisar una asignacion existente.
-    if (!liveValetOf(row.orderItemId) && auth.profile?.id) {
+    // Cierra el traslado: si la asignacion la abrimos al tomar las llaves,
+    // completarla deja al valet libre para recibir otro vehiculo.
+    const live = liveAssignmentOf(row.orderItemId);
+    if (!live && auth.profile?.id) {
       await createAssignment({
         orderItemId: row.orderItemId,
         staffId: auth.profile.id,
         assignmentRole: 'VALET',
       });
+    } else if (live?.status === 'IN_PROGRESS') {
+      await setAssignmentStatus(live.id, 'COMPLETED');
     }
     return true as const;
   }, `Vehículo parqueado · ${row.plate}`, {
@@ -576,6 +607,10 @@ const pendingTotal = computed(
     <p v-else-if="notice" class="banner banner--ok">{{ notice }}</p>
 
     <!-- Llaves por recibir -->
+    <p v-if="tab === 'keys' && activeVehicle" class="banner banner--info">
+      Tienes el vehículo {{ activeVehicle.plate }} {{ ACTIVE_PHASE_LABEL[activeVehicle.phase] }}
+      (orden {{ activeVehicle.orderNumber }}). Termínalo antes de recibir otro.
+    </p>
     <ul v-if="tab === 'keys' && pickups.length" class="job-list">
       <li v-for="row in pickups" :key="row.itemId" class="job">
         <div class="job__head">
@@ -589,7 +624,7 @@ const pendingTotal = computed(
         <p class="job__client">{{ row.client }}</p>
         <p class="job__line"><Icon name="phone" :size="14" /><span class="job__value">{{ row.phone }}</span></p>
         <UiButton class="job__primary" variant="primary" size="lg" full-width icon="key"
-          :disabled="busy || !store.live" @click="takeKeys(row)">
+          :disabled="busy || !store.live || activeVehicle !== null" @click="takeKeys(row)">
           Recibir llaves
         </UiButton>
         <div class="job__row">

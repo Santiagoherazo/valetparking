@@ -1010,6 +1010,9 @@ async function loadDetailMedia(orderId: string): Promise<void> {
 const detailVehicleMedia = computed(() =>
   detailMedia.value.filter((m) => m.kind === 'VEHICLE' || m.kind === 'DAMAGE'),
 );
+const detailParkingMedia = computed(() =>
+  detailMedia.value.filter((m) => m.kind === 'PARKING'),
+);
 const detailValuableMedia = computed(() =>
   detailMedia.value.filter((m) => m.kind === 'VALUABLE'),
 );
@@ -1019,6 +1022,7 @@ const detailSignatureMedia = computed(() =>
 const detailMediaCount = computed(
   () =>
     detailVehicleMedia.value.length +
+    detailParkingMedia.value.length +
     detailValuableMedia.value.length +
     detailSignatureMedia.value.length,
 );
@@ -3005,7 +3009,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
                   rel="noopener"
                   class="media-cell"
                 >
-                  <img :src="m.url" alt="Firma del cliente" loading="lazy" />
+                  <img :src="m.thumbUrl ?? m.url" alt="Firma del cliente" loading="lazy" />
                 </a>
               </div>
             </section>
@@ -3021,7 +3025,26 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
                     preload="metadata"
                   />
                   <a v-else :href="m.url" target="_blank" rel="noopener" class="media-cell">
-                    <img :src="m.url" alt="Evidencia del vehículo" loading="lazy" />
+                    <img :src="m.thumbUrl ?? m.url" alt="Evidencia del vehículo" loading="lazy" />
+                  </a>
+                </template>
+              </div>
+            </section>
+            <section v-if="detailParkingMedia.length" class="detail__group">
+              <h4 class="detail__grouptitle">
+                <Icon name="circle-parking" :size="14" /> Evidencia de parqueo
+              </h4>
+              <div class="media-grid">
+                <template v-for="m in detailParkingMedia" :key="m.id">
+                  <video
+                    v-if="m.mediaType === 'VIDEO'"
+                    class="media-cell"
+                    :src="m.url"
+                    controls
+                    preload="metadata"
+                  />
+                  <a v-else :href="m.url" target="_blank" rel="noopener" class="media-cell">
+                    <img :src="m.thumbUrl ?? m.url" alt="Evidencia de parqueo" loading="lazy" />
                   </a>
                 </template>
               </div>
@@ -3038,7 +3061,7 @@ const trackItem = computed(() => timeline.value.find((t) => t.orderId === trackO
                     preload="metadata"
                   />
                   <a v-else :href="m.url" target="_blank" rel="noopener" class="media-cell">
-                    <img :src="m.url" alt="Objeto de valor" loading="lazy" />
+                    <img :src="m.thumbUrl ?? m.url" alt="Objeto de valor" loading="lazy" />
                   </a>
                 </template>
               </div>

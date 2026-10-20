@@ -17,8 +17,20 @@ withDefaults(
 
 const current = ref<OrderMediaItem | null>(null);
 
+/**
+ * Si Storage no puede transformar la imagen (formato raro), cae al original
+ * una sola vez: un hueco en la evidencia es peor que bajar la foto completa.
+ */
+function useOriginal(event: Event, item: OrderMediaItem): void {
+  const img = event.target as HTMLImageElement;
+  if (img.dataset.fallback === '1') return;
+  img.dataset.fallback = '1';
+  img.src = item.url;
+}
+
 const KIND_LABEL: Record<string, string> = {
   VEHICLE: 'Vehiculo',
+  PARKING: 'Parqueo',
   VALUABLE: 'Objeto de valor',
   SIGNATURE: 'Firma',
   DAMAGE: 'Novedad',
@@ -44,12 +56,13 @@ const KIND_LABEL: Record<string, string> = {
         -->
         <img
           v-if="m.mediaType === 'PHOTO'"
-          :src="m.url"
+          :src="m.thumbUrl ?? m.url"
           :alt="m.description ?? 'Evidencia'"
           width="74"
           height="74"
           loading="lazy"
           decoding="async"
+          @error="useOriginal($event, m)"
         />
         <span v-else class="tile__play" aria-hidden="true">▶</span>
         <span class="tile__tag">
@@ -68,15 +81,27 @@ const KIND_LABEL: Record<string, string> = {
           </span>
           <button type="button" class="lightbox__x" @click="current = null">×</button>
         </header>
-        <!-- El visor si necesita la foto entera: aquí si se carga sin recortar. -->
+        <!-- El visor pide 640/960/1280 px segun la pantalla; el original queda a un toque. -->
         <img
           v-if="current.mediaType === 'PHOTO'"
-          :src="current.url"
+          :src="current.previewUrl ?? current.url"
+          :srcset="current.previewSrcset"
+          sizes="(min-width: 700px) 640px, 100vw"
           :alt="current.description ?? 'Evidencia'"
           decoding="async"
+          @error="useOriginal($event, current)"
         />
         <video v-else :src="current.url" controls autoplay playsinline preload="metadata" />
         <p v-if="current.description" class="lightbox__note">{{ current.description }}</p>
+        <a
+          v-if="current.mediaType === 'PHOTO'"
+          class="lightbox__original"
+          :href="current.url"
+          target="_blank"
+          rel="noopener"
+        >
+          Ver original
+        </a>
       </div>
     </div>
   </div>
@@ -206,6 +231,13 @@ const KIND_LABEL: Record<string, string> = {
 .lightbox__note {
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.lightbox__original {
+  align-self: flex-start;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent-text);
 }
 
 @media (min-width: 700px) {

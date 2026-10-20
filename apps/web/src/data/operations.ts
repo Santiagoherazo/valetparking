@@ -1783,15 +1783,23 @@ export interface CreateAssignmentInput {
   orderItemId: string;
   staffId: string;
   assignmentRole: AssignmentRole;
+  /**
+   * Estado inicial. Por defecto ASSIGNED; al valet que ya tomo las llaves se le
+   * registra IN_PROGRESS para que su carga de trabajo sea visible al instante.
+   */
+  status?: AssignmentStatus;
 }
 
 export async function createAssignment(input: CreateAssignmentInput): Promise<string> {
+  const status = input.status ?? 'ASSIGNED';
+  const now = new Date().toISOString();
   const payload: Record<string, unknown> = {
     order_item_id: input.orderItemId,
     staff_id: input.staffId,
     assignment_role: input.assignmentRole,
-    status: 'ASSIGNED',
-    assigned_at: new Date().toISOString(),
+    status,
+    assigned_at: now,
+    ...(status === 'IN_PROGRESS' ? { started_at: now } : {}),
   };
   try {
     const result = await requireSupabase()
@@ -1943,16 +1951,43 @@ export async function createDamageClaim(input: CreateDamageClaimInput): Promise<
 
 /* ----------------------- Medios de la orden (Storage) ---------------------- */
 
-export type MediaKind = 'VALUABLE' | 'VEHICLE' | 'SIGNATURE' | 'DAMAGE' | 'RECEIPT';
+export type MediaKind =
+  | 'VALUABLE'
+  | 'VEHICLE'
+  | 'SIGNATURE'
+  | 'DAMAGE'
+  | 'RECEIPT'
+  | 'PARKING';
 export type MediaType = 'PHOTO' | 'VIDEO';
 
 const MEDIA_BUCKET = 'media';
+
+/**
+ * Variantes de descarga que sirve Storage con transformacion al vuelo.
+ *
+ * La grilla pinta miniaturas de ~84 px y antes bajaba la foto completa (300 KB
+ * por celda); con 200 px alcanza para 2x. El visor pide 640/960/1280 px segun
+ * el ancho de pantalla, y el original queda en `url` para abrirlo a demanda.
+ */
+const MEDIA_THUMB = { width: 200, height: 200, resize: 'cover' as const, quality: 60 };
+const MEDIA_PREVIEW = { width: 1280, quality: 72 } as const;
+const MEDIA_PREVIEW_STEPS = [
+  { width: 640, quality: 65 },
+  { width: 960, quality: 68 },
+] as const;
 
 export interface OrderMediaItem {
   id: string;
   kind: MediaKind;
   mediaType: MediaType;
+  /** Original en Storage (para inspeccionar de cerca). */
   url: string;
+  /** Miniatura transformada; solo en fotos. */
+  thumbUrl?: string;
+  /** Version de pantalla completa transformada; solo en fotos. */
+  previewUrl?: string;
+  /** `srcset` 640/960/1280 para que el visor baje solo lo que necesita. */
+  previewSrcset?: string;
   description: string | null;
   createdAt: string;
 }
@@ -2016,9 +2051,9 @@ export interface UploadOrderMediaInput {
   mediaType?: MediaType;
   description?: string | null;
   inspectionId?: string | null;
-  /** Lado mayor maximo en px al comprimir. Por defecto 1600. */
+  /** Lado mayor maximo en px al comprimir. Por defecto 1280. */
   maxSize?: number;
-  /** Calidad JPEG 0..1 al comprimir. Por defecto 0.82. */
+  /** Calidad JPEG 0..1 al comprimir. Por defecto 0.75. */
   quality?: number;
 }
 
@@ -2032,7 +2067,7 @@ export async function uploadOrderMedia(input: UploadOrderMediaInput): Promise<st
   const fallbackExt = mediaType === 'VIDEO' ? 'mp4' : 'jpg';
 
   // Las fotos se comprimen antes de subir: la del movil pesa varios MB y no
-  // aporta nada a 1600 px. Los videos van intactos.
+  // aporta nada a 1280 px. Los videos van intactos.
   const file =
     mediaType === 'PHOTO'
       ? await compressImage(input.file, { maxSize: input.maxSize, quality: input.quality })
@@ -2146,14 +2181,32 @@ export async function listOrderMedia(orderId: string): Promise<OrderMediaItem[]>
       .eq('order_id', orderId)
       .order('created_at', { ascending: true });
     if (error) throw new Error(describeError(error));
-    remote = (data ?? []).map((m) => ({
-      id: m.id as string,
-      kind: m.kind as MediaKind,
-      mediaType: m.media_type as MediaType,
-      url: client.storage.from(MEDIA_BUCKET).getPublicUrl(m.storage_path as string).data.publicUrl,
-      description: (m.description as string | null) ?? null,
-      createdAt: m.created_at as string,
-    }));
+    remote = (data ?? []).map((m) => {
+      const path = m.storage_path as string;
+      const bucket = client.storage.from(MEDIA_BUCKET);
+      const photo = m.media_type === 'PHOTO';
+      const variant = (transform: { width: number; quality: number }) =>
+        bucket.getPublicUrl(path, { transform }).data.publicUrl;
+      const previewUrl = photo ? variant(MEDIA_PREVIEW) : undefined;
+      return {
+        id: m.id as string,
+        kind: m.kind as MediaKind,
+        mediaType: m.media_type as MediaType,
+        url: bucket.getPublicUrl(path).data.publicUrl,
+        thumbUrl: photo
+          ? bucket.getPublicUrl(path, { transform: MEDIA_THUMB }).data.publicUrl
+          : undefined,
+        previewUrl,
+        previewSrcset: previewUrl
+          ? [
+              ...MEDIA_PREVIEW_STEPS.map((step) => `${variant(step)} ${step.width}w`),
+              `${previewUrl} ${MEDIA_PREVIEW.width}w`,
+            ].join(', ')
+          : undefined,
+        description: (m.description as string | null) ?? null,
+        createdAt: m.created_at as string,
+      };
+    });
   } catch (error) {
     // Sin red no hay filas remotas que mostrar: se pintan solo las pendientes.
     if (!isNetworkFailure(error)) throw error;

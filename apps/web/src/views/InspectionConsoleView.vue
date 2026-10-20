@@ -301,7 +301,7 @@ async function viewSignature(orderId: string): Promise<void> {
         </p>
         <div v-else class="lightbox__imgs">
           <figure v-for="s in signatureItems" :key="s.id">
-            <img :src="s.url" alt="Firma del cliente" />
+            <img :src="s.previewUrl ?? s.url" alt="Firma del cliente" />
             <figcaption :title="dateTime(s.createdAt)">
               {{ s.createdAt.slice(0, 16).replace('T', ' ') }}
             </figcaption>

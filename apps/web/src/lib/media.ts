@@ -54,9 +54,14 @@ export function mediaProblem(file: File): string | null {
   return null;
 }
 
-/** Por defecto: 1600 px y calidad 0.82. */
-const DEFAULT_MAX_SIZE = 1600;
-const DEFAULT_QUALITY = 0.82;
+/**
+ * Por defecto: 1280 px y calidad 0.75.
+ *
+ * 1280 px basta para leer una placa y para el visor de la app; bajar de 1600
+ * recorta ~35% el peso de cada foto en la subida desde datos moviles.
+ */
+const DEFAULT_MAX_SIZE = 1280;
+const DEFAULT_QUALITY = 0.75;
 
 /**
  * Por debajo de este tamano no se toca nada.
@@ -82,6 +87,36 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number):
   });
 }
 
+/**
+ * Codifica el canvas en WebP y cae a JPEG si el navegador no lo soporta.
+ *
+ * WebP pesa ~25-30% menos que JPEG a igual calidad y el bucket `media` lo
+ * admite. `toBlob` devuelve PNG cuando el tipo pedido no esta soportado, asi
+ * que se comprueba el `type` del blob antes de aceptarlo.
+ */
+async function encodeCanvas(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+  quality: number,
+): Promise<Blob> {
+  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
+    try {
+      const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+      if (blob.type === 'image/webp') return blob;
+    } catch {
+      // Sin soporte de WebP: se sigue con JPEG.
+    }
+    return canvas.convertToBlob({ type: 'image/jpeg', quality });
+  }
+  const html = canvas as HTMLCanvasElement;
+  try {
+    const blob = await canvasToBlob(html, 'image/webp', quality);
+    if (blob.type === 'image/webp') return blob;
+  } catch {
+    // Sin soporte de WebP: se sigue con JPEG.
+  }
+  return canvasToBlob(html, 'image/jpeg', quality);
+}
+
 async function drawAndEncode(
   source: CanvasImageSource,
   width: number,
@@ -93,7 +128,7 @@ async function drawAndEncode(
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.drawImage(source, 0, 0, width, height);
-      return canvas.convertToBlob({ type: 'image/jpeg', quality });
+      return encodeCanvas(canvas, quality);
     }
   }
   const canvas = document.createElement('canvas');
@@ -102,7 +137,7 @@ async function drawAndEncode(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('no hay contexto 2D');
   ctx.drawImage(source, 0, 0, width, height);
-  return canvasToBlob(canvas, 'image/jpeg', quality);
+  return encodeCanvas(canvas, quality);
 }
 
 /**
@@ -162,8 +197,9 @@ export async function compressImage(
       if (blob.size >= file.size * WORTH_IT_RATIO) return file;
 
       const stamp = Date.now();
-      return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-${stamp}.jpg`, {
-        type: 'image/jpeg',
+      const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+      return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-${stamp}.${ext}`, {
+        type: blob.type,
         lastModified: stamp,
       });
     } finally {
