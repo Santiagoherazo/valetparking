@@ -397,6 +397,10 @@ verify_jwt = false
 [functions.retiro-reminder]
 verify_jwt = false
 
+# `entrega-auto` tambien la invoca pg_cron y usa `x-cron-secret`.
+[functions.entrega-auto]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

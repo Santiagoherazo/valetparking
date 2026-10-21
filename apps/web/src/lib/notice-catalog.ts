@@ -58,6 +58,31 @@ export const NOTICES = {
       body: `Recoge las llaves en ${v.lot} y lleva el vehículo ${v.plate} (orden ${v.orderNumber}) a ${v.destination}.`,
       url: '/?v=deliveries',
     }),
+
+    /** El GPS detecto que dejo el carro y se fue: debe confirmar la entrega. */
+    confirmDelivery: (v: {
+      plate: string;
+      orderNumber: string;
+      station: string;
+    }): NoticeContent => ({
+      title: `Confirma la entrega · ${v.plate}`,
+      body: `${v.plate} (orden ${v.orderNumber}) sigue como no entregado en ${v.station}. Confírmalo para liberar tu turno.`,
+      url: '/?v=deliveries',
+    }),
+
+    /** Lleva mucho listo para entregar (sin GPS): recordatorio suave. */
+    deliveryPending: (v: { plate: string; orderNumber: string; minutes: number }): NoticeContent => ({
+      title: `Entrega pendiente · ${v.plate}`,
+      body: `${v.plate} (orden ${v.orderNumber}) lleva ${v.minutes} minutos lista para entregar. Confírmala para liberar tu turno.`,
+      url: '/?v=deliveries',
+    }),
+
+    /** Su entrega se cerro sola por GPS: queda en el historial. */
+    deliveryClosedByGps: (v: { plate: string; orderNumber: string }): NoticeContent => ({
+      title: `Entrega cerrada automáticamente · ${v.plate}`,
+      body: `${v.plate} (orden ${v.orderNumber}) se marcó entregada por GPS. Revisa tu historial.`,
+      url: '/?v=history',
+    }),
   },
 
   BANCO: {
@@ -98,6 +123,17 @@ export const NOTICES = {
       body: `El valet cobró ${money(v.amount)} ${
         v.method === 'CASH' ? 'en efectivo' : 'por transferencia'
       } (orden ${v.orderNumber}).`,
+      url: '/?v=entregas',
+    }),
+
+    /** El GPS cerro la entrega (el valet se fue sin confirmarla). Falta el cobro. */
+    autoDeliveryDone: (v: {
+      plate: string;
+      orderNumber: string;
+      station: string;
+    }): NoticeContent => ({
+      title: `Entrega confirmada por GPS · ${v.plate}`,
+      body: `El vehículo ${v.plate} (orden ${v.orderNumber}) se entregó en ${v.station}. Falta el cobro.`,
       url: '/?v=entregas',
     }),
   },
