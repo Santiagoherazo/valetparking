@@ -19,7 +19,7 @@ import StatRail from '@/components/ui/StatRail.vue';
 import { useDataStore } from '@/stores/data';
 import { barOption, lineOption, pieOption } from '@/lib/chart-theme';
 import { ACTIVE_OPERATION_STATUSES } from '@/data/types';
-import { count, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
+import { count, dayKey, dayLabel, decimal, duration, moneyCompact as compact, percent } from '@/lib/format';
 
 /**
  * Indicadores de cabecera y si subir es bueno.
@@ -29,13 +29,77 @@ import { count, dayKey, dayLabel, moneyCompact as compact } from '@/lib/format';
  */
 const HEADLINE = [
   { id: 'F02', higherIsBetter: true, label: 'Ingreso neto' },
+  { id: 'F07', higherIsBetter: true, label: 'Crecimiento MoM' },
   { id: 'O01', higherIsBetter: true, label: 'Ordenes' },
-  { id: 'F05', higherIsBetter: true, label: 'Ticket promedio' },
   { id: 'P02', higherIsBetter: true, label: 'Ocupacion media' },
   { id: 'C02', higherIsBetter: true, label: 'Clientes activos' },
   { id: 'Q02', higherIsBetter: true, label: 'NPS' },
-  { id: 'O04', higherIsBetter: false, label: 'Cancelacion' },
-  { id: 'I07', higherIsBetter: false, label: 'Costo de daños' },
+];
+
+/**
+ * Bloques del resumen.
+ *
+ * Cada bloque agrupa los indicadores por la pregunta que responde: que pasa
+ * ahora en el parqueadero, cuanto se movio hoy, cuanto entro de dinero y que
+ * riesgo hay abierto. Se listan solo KPIs visibles (sin duplicados archivados).
+ */
+interface SummaryBlock {
+  key: string;
+  title: string;
+  icon: IconName;
+  hint: string;
+  items: { id: string; higherIsBetter: boolean }[];
+}
+
+const BLOCKS: SummaryBlock[] = [
+  {
+    key: 'live',
+    title: 'Operación ahora',
+    icon: 'activity',
+    hint: 'Estado del parqueadero en este instante',
+    items: [
+      { id: 'O03', higherIsBetter: true },
+      { id: 'P01', higherIsBetter: true },
+      { id: 'P15', higherIsBetter: false },
+      { id: 'D08', higherIsBetter: false },
+    ],
+  },
+  {
+    key: 'flow',
+    title: 'Flujo del período',
+    icon: 'arrow-right-left',
+    hint: 'Volumen y tiempos de la operación',
+    items: [
+      { id: 'O02', higherIsBetter: true },
+      { id: 'O04', higherIsBetter: false },
+      { id: 'V04', higherIsBetter: true },
+      { id: 'V01', higherIsBetter: false },
+    ],
+  },
+  {
+    key: 'money',
+    title: 'Dinero',
+    icon: 'dollar',
+    hint: 'Cobros, cartera y calidad del pago',
+    items: [
+      { id: 'F02', higherIsBetter: true },
+      { id: 'F05', higherIsBetter: true },
+      { id: 'F15', higherIsBetter: false },
+      { id: 'F13', higherIsBetter: false },
+    ],
+  },
+  {
+    key: 'quality',
+    title: 'Calidad y riesgo',
+    icon: 'shield',
+    hint: 'Siniestros, satisfacción y control',
+    items: [
+      { id: 'I04', higherIsBetter: false },
+      { id: 'I07', higherIsBetter: false },
+      { id: 'Q01', higherIsBetter: true },
+      { id: 'D04', higherIsBetter: false },
+    ],
+  },
 ];
 
 const store = useDataStore();
@@ -53,6 +117,26 @@ const headline = computed(() =>
       deltaPct: computed_?.deltaPct ?? null,
     };
   }).filter((item) => item.definition !== undefined),
+);
+
+/** Bloques del resumen con sus indicadores ya resueltos. */
+const blocks = computed(() =>
+  BLOCKS.map((block) => ({
+    ...block,
+    items: block.items
+      .map((item) => {
+        const computed_ = kpis.value[item.id];
+        return {
+          ...item,
+          label: computed_?.definition.name ?? item.id,
+          definition: computed_?.definition,
+          value: computed_?.value ?? null,
+          unit: computed_?.unit ?? 'COUNT',
+          deltaPct: computed_?.deltaPct ?? null,
+        };
+      })
+      .filter((item) => item.definition !== undefined),
+  })).filter((block) => block.items.length > 0),
 );
 
 /* --------------------- Ingreso y ordenes por dia --------------------- */
@@ -237,6 +321,35 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
       : item.higherIsBetter
         ? item.deltaPct >= 0 ? 'good' : 'bad'
         : item.deltaPct <= 0 ? 'good' : 'bad';
+
+/** Formatea el valor de un indicador de bloque según su unidad. */
+function formatBlockValue(value: number, unit: string): string {
+  switch (unit) {
+    case 'CURRENCY':
+      return compact(value);
+    case 'PERCENT':
+      return percent(value);
+    case 'MINUTES':
+      return duration(value);
+    case 'HOURS':
+      return `${value} h`;
+    case 'SCORE':
+      return `${decimal(value, 2)} / 5`;
+    case 'RATIO':
+      return decimal(value, 2);
+    default:
+      return count(value);
+  }
+}
+
+/** Color del tile según si el indicador mejora o empeora contra el periodo anterior. */
+function blockTone(
+  item: { deltaPct: number | null; higherIsBetter: boolean },
+): 'neutral' | 'good' | 'bad' {
+  if (item.deltaPct === null) return 'neutral';
+  const improving = item.higherIsBetter ? item.deltaPct >= 0 : item.deltaPct <= 0;
+  return improving ? 'good' : 'bad';
+}
 </script>
 
 <template>
@@ -280,6 +393,30 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
         Ver todos los KPIs
         <Icon name="chevron-right" :size="16" />
       </RouterLink>
+    </section>
+
+    <!-- Bloques temáticos del tablero -->
+    <section
+      v-for="block in blocks"
+      :key="block.key"
+      class="block"
+      :aria-labelledby="`blk-${block.key}`"
+    >
+      <h2 :id="`blk-${block.key}`" class="block__title">
+        <Icon :name="block.icon" :size="16" />
+        {{ block.title }}
+      </h2>
+      <p class="block__hint">{{ block.hint }}</p>
+      <StatRail>
+        <StatTile
+          v-for="item in block.items"
+          :key="item.id"
+          :label="item.label"
+          :value="item.value === null ? 'n/d' : formatBlockValue(item.value, item.unit)"
+          :hint="item.deltaPct === null ? 'sin comparación' : (item.deltaPct > 0 ? '+' : '') + item.deltaPct + '% vs período anterior'"
+          :tone="blockTone(item)"
+        />
+      </StatRail>
     </section>
 
     <!-- Graficas -->
@@ -375,9 +512,19 @@ const tone = (item: (typeof HEADLINE)[number] & { deltaPct: number | null }, idx
 }
 
 .block__title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 1rem;
   font-weight: 700;
   padding: 0 0.2rem;
+}
+
+.block__hint {
+  font-size: 0.76rem;
+  color: var(--muted);
+  padding: 0 0.2rem;
+  margin-top: -0.35rem;
 }
 
 .quick {

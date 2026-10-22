@@ -29,8 +29,6 @@ import {
 } from '@/lib/format';
 
 const LIVE = [
-  { id: 'P01', higherIsBetter: true },
-  { id: 'P05', higherIsBetter: true },
   { id: 'O03', higherIsBetter: true },
   { id: 'V08', higherIsBetter: false },
   { id: 'P15', higherIsBetter: false },

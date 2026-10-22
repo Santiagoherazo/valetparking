@@ -213,7 +213,7 @@ check('sin valores negativos en unidades no porcentuales', negatives.length === 
 check('cobertura del catalogo', computed.length === 112, `${computed.length} de 112`);
 
 section('Muestra de indicadores clave');
-const showcase = ['F01', 'F02', 'F05', 'O01', 'O02', 'O03', 'O04', 'P01', 'P03', 'P09', 'V04', 'S05', 'C03', 'C06', 'I04', 'Q01', 'Q02', 'D01', 'D04'];
+const showcase = ['F02', 'F05', 'O01', 'O02', 'O03', 'O04', 'P01', 'P09', 'V04', 'S05', 'C03', 'C06', 'I04', 'Q01', 'Q02', 'F15', 'D04'];
 for (const id of showcase) {
   const kpi = kpis[id];
   if (!kpi) continue;

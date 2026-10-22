@@ -51,7 +51,7 @@ export const DASHBOARDS = [
     audience: 'Administración',
     description:
       'Ingresos por servicio, método de pago, sede; aprobación y rechazo de pagos, reembolsos, cartera pendiente, descuentos.',
-    kpiIds: ['F03', 'F11', 'F19', 'F12', 'F13', 'F14', 'F15', 'F09'],
+    kpiIds: ['F03', 'F11', 'F12', 'F13', 'F14', 'F15', 'F09'],
     route: '/dashboards/financial',
     availableInPhase3: false,
   },
@@ -61,7 +61,7 @@ export const DASHBOARDS = [
     audience: 'Recursos humanos',
     description:
       'Servicios por empleado, tiempos de respuesta y servicio, aceptación, productividad, calificación, ranking.',
-    kpiIds: ['S01', 'S02', 'S04', 'S05', 'S07', 'S10', 'S13'],
+    kpiIds: ['S01', 'S02', 'S04', 'S05', 'S07', 'Q01', 'S13'],
     route: '/dashboards/staff',
     availableInPhase3: false,
   },
@@ -71,7 +71,7 @@ export const DASHBOARDS = [
     audience: 'Marketing',
     description:
       'Nuevos, recurrentes, retención, churn, LTV, segmentos, top clientes, canales, efectividad de cupones.',
-    kpiIds: ['C01', 'C03', 'C05', 'C06', 'C07', 'C14', 'C09', 'O12', 'F10'],
+    kpiIds: ['C01', 'C03', 'C05', 'C06', 'C07', 'C14', 'C09', 'O10', 'F10'],
     route: '/dashboards/customers',
     availableInPhase3: false,
   },
@@ -81,7 +81,7 @@ export const DASHBOARDS = [
     audience: 'Supervision / operación',
     description:
       'Cobertura de inspecciones, fotos completas, daños, reclamos, diferencias de combustible y kilometraje, calidad de datos.',
-    kpiIds: ['I01', 'I02', 'I04', 'I06', 'I09', 'I10', 'D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08'],
+    kpiIds: ['I01', 'I02', 'I04', 'I06', 'I09', 'I10', 'F15', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08'],
     route: '/dashboards/quality',
     availableInPhase3: false,
   },
@@ -217,7 +217,7 @@ export const ALERT_RULES = [
     metric: 'order_completed_unpaid',
     description: 'Orden completada sin pago aprobado',
     thresholdKey: 'order_completed_unpaid',
-    kpiIds: ['D01'],
+    kpiIds: ['F15'],
     defaultThreshold: 0,
     unit: 'COUNT',
   },

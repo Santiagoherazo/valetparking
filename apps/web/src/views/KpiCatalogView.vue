@@ -9,12 +9,15 @@
 
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
-import { KPI_CATALOG, KPI_CATEGORIES, FREQUENCY_LABELS } from '@valetparking/shared';
+import type { EChartsOption } from 'echarts';
+import { VISIBLE_KPIS, KPI_CATEGORIES, FREQUENCY_LABELS } from '@valetparking/shared';
+import EChart from '@/components/EChart.vue';
 import KpiCard from '@/components/KpiCard.vue';
 import Card from '@/components/ui/Card.vue';
 import UiButton from '@/components/ui/Button.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import { useDataStore } from '@/stores/data';
+import { barOption } from '@/lib/chart-theme';
 import { count } from '@/lib/format';
 
 const store = useDataStore();
@@ -38,7 +41,7 @@ const LOWER_IS_BETTER = new Set([
 
 const filtered = computed(() => {
   const term = search.value.trim().toLowerCase();
-  return KPI_CATALOG.filter((definition) => {
+  return VISIBLE_KPIS.filter((definition) => {
     if (category.value !== 'all' && definition.category !== category.value) return false;
     if (!term) return true;
     return (
@@ -59,6 +62,7 @@ const rows = computed(() =>
       unit: computed_?.unit ?? 'COUNT',
       previous: computed_?.previous ?? null,
       deltaPct: computed_?.deltaPct ?? null,
+      breakdown: computed_?.breakdown ?? null,
     };
   }),
 );
@@ -76,6 +80,43 @@ const byCategory = computed(() => {
 
 const withValue = computed(() => rows.value.filter((r) => r.value !== null).length);
 
+/** Fila enriquecida con su serie de desglose, cuando la tiene. */
+type Row = (typeof rows.value)[number];
+
+/** Separa las filas de una categoría en escalares y desgloses. */
+function splitCategory(list: Row[] | undefined): { scalars: Row[]; breakdowns: Row[] } {
+  const scalars: Row[] = [];
+  const breakdowns: Row[] = [];
+  for (const row of list ?? []) {
+    if (row.breakdown && row.breakdown.length > 0) breakdowns.push(row);
+    else scalars.push(row);
+  }
+  return { scalars, breakdowns };
+}
+
+/** Categorías no vacías con sus filas ya separadas. */
+const categories = computed(() =>
+  KPI_CATEGORIES.filter((c) => byCategory.value.has(c.code)).map((c) => ({
+    ...c,
+    ...splitCategory(byCategory.value.get(c.code)),
+    count: byCategory.value.get(c.code)!.length,
+  })),
+);
+
+/** Opción de barras para un KPI de desglose, con su unidad propia. */
+function breakdownOption(entries: { label: string; value: number; unit: string }[]): EChartsOption {
+  const unit = entries[0]?.unit ?? 'COUNT';
+  const fmt =
+    unit === 'CURRENCY'
+      ? (v: number) => `$${count(Math.round(v))}`
+      : (v: number) => String(v);
+  return barOption(
+    entries.map((e) => e.label),
+    [{ name: 'Valor', data: entries.map((e) => e.value) }],
+    fmt,
+  );
+}
+
 function formatted(value: number | null, unit: string): string {
   if (value === null) return 'n/d';
   if (unit === 'CURRENCY') return `$${count(value)}`;
@@ -85,6 +126,17 @@ function formatted(value: number | null, unit: string): string {
   if (unit === 'SCORE') return `${value} / 5`;
   return String(value);
 }
+
+/** Título de un grupo de desglose, o `null` si la serie está vacía. */
+function breakdownTitle(entries: { label: string; value: number; unit: string }[]): string | null {
+  if (entries.length === 0) return null;
+  const unit = entries[0]?.unit;
+  if (unit === 'CURRENCY') return 'Ingreso por grupo';
+  if (unit === 'PERCENT') return 'Porcentaje por grupo';
+  if (unit === 'SCORE') return 'Promedio por grupo';
+  return 'Cantidad por grupo';
+}
+
 </script>
 
 <template>
@@ -92,7 +144,7 @@ function formatted(value: number | null, unit: string): string {
     <Card :level="1" tone="ink" title="Catalogo de KPIs" icon="file" hint="Explora los indicadores disponibles">
       <div class="catalog-header">
         <div class="catalog-stats">
-          <span class="stat">{{ rows.length }} de {{ KPI_CATALOG.length }} indicadores</span>
+          <span class="stat">{{ rows.length }} de {{ VISIBLE_KPIS.length }} indicadores</span>
           <span class="stat">{{ withValue }} con valor</span>
           <span class="stat">{{ store.activeBranch?.name ?? 'Todas las sedes' }}</span>
           <span class="stat">{{ rangeLabel }}</span>
@@ -141,25 +193,34 @@ function formatted(value: number | null, unit: string): string {
     />
 
     <template v-else-if="layout === 'grid'">
-      <div v-for="c in KPI_CATEGORIES" :key="c.code" class="group">
-        <template v-if="byCategory.has(c.code)">
-          <Card :level="2" :title="c.label" :hint="c.code + ' · ' + byCategory.get(c.code)!.length + ' indicadores'" icon="boxes">
-            <p class="section-note">{{ c.description }}</p>
-            <div class="kpi-grid kpi-tiles">
-              <KpiCard
-                v-for="row in byCategory.get(c.code)"
-                :key="row.definition.id"
-                :definition="row.definition"
-                :value="row.value"
-                :unit="row.unit"
-                :previous="row.previous"
-                :delta-pct="row.deltaPct"
-                :higher-is-better="!LOWER_IS_BETTER.has(row.definition.id)"
-                compact
-              />
-            </div>
-          </Card>
-        </template>
+      <div v-for="c in categories" :key="c.code" class="group">
+        <Card :level="2" :title="c.label" :hint="c.code + ' · ' + c.count + ' indicadores'" icon="boxes">
+          <p class="section-note">{{ c.description }}</p>
+          <div class="kpi-grid kpi-tiles">
+            <KpiCard
+              v-for="row in c.scalars"
+              :key="row.definition.id"
+              :definition="row.definition"
+              :value="row.value"
+              :unit="row.unit"
+              :previous="row.previous"
+              :delta-pct="row.deltaPct"
+              :higher-is-better="!LOWER_IS_BETTER.has(row.definition.id)"
+              compact
+            />
+          </div>
+          <div
+            v-for="row in c.breakdowns"
+            :key="row.definition.id"
+            class="breakdown"
+          >
+            <p class="breakdown__title">
+              <span class="mono breakdown__id">{{ row.definition.id }}</span>
+              {{ row.definition.name }} · {{ breakdownTitle(row.breakdown!) }}
+            </p>
+            <EChart :option="breakdownOption(row.breakdown!)" height="220px" />
+          </div>
+        </Card>
       </div>
     </template>
 

@@ -37,7 +37,16 @@ export interface KpiResult {
   unit: KpiUnit;
 }
 
+/** Un grupo de un KPI de desglose: valor escalar por dimensión. */
+export interface KpiBreakdownEntry {
+  /** Etiqueta de la dimensión (nombre de servicio, canal, hora, zona...). */
+  label: string;
+  value: number;
+  unit: KpiUnit;
+}
+
 type KpiFn = (ctx: KpiContext) => KpiResult;
+type BreakdownFn = (ctx: KpiContext) => KpiBreakdownEntry[];
 
 const currency = (value: number | null): KpiResult => ({ value, unit: 'CURRENCY' });
 const count = (value: number | null): KpiResult => ({ value, unit: 'COUNT' });
@@ -106,10 +115,13 @@ export const COMPUTE: Record<string, KpiFn> = {
         ),
       ),
     ),
-  // F04: Ingreso de cada servicio / ingreso total (%)
+  // F04: Ingreso de cada servicio / ingreso total (%).
+  // El escalar es la cuota del servicio dominante; el desglose (abajo) da el resto.
   F04: (ctx) => {
-    const total = sum(ctx.orders, (o) => o.subtotal);
-    return percent(pct(total, total) === null ? null : 100);
+    const groups = breakdownRevenueByService(ctx);
+    const total = sum(groups, (g) => g.value);
+    const top = groups.length ? Math.max(...groups.map((g) => g.value)) : 0;
+    return percent(pct(top, total));
   },
   // F05: SUM(orders.total) / COUNT(orders COMPLETED)
   F05: (ctx) => {
@@ -209,8 +221,13 @@ export const COMPUTE: Record<string, KpiFn> = {
   O03: (ctx) => count(countWhere(ctx.orders, (o) => o.status === 'PENDING' || o.status === 'IN_PROGRESS')),
   // O04: CANCELLED / creadas (%)
   O04: (ctx) => percent(pct(countWhere(ctx.orders, (o) => o.status === 'CANCELLED'), ctx.orders.length)),
-  // O05: COUNT GROUP BY cancel_reason
-  O05: (ctx) => count(countWhere(ctx.orders, (o) => o.cancelReason !== null)),
+  // O05: COUNT GROUP BY cancel_reason.
+  // El escalar es la fracción de cancelaciones con un motivo registrado.
+  O05: (ctx) => {
+    const cancelled = countWhere(ctx.orders, (o) => o.status === 'CANCELLED');
+    const withReason = countWhere(ctx.orders, (o) => o.cancelReason !== null);
+    return percent(pct(withReason, cancelled));
+  },
   // O06: AVG(completed_at - created_at)
   O06: (ctx) => {
     const durations = ctx.orders
@@ -776,6 +793,364 @@ export const COMPUTE: Record<string, KpiFn> = {
 };
 
 /* -------------------------------------------------------------------------- */
+/* Desgloses (KPIs "GROUP BY")                                                */
+/* -------------------------------------------------------------------------- */
+
+/** Redondea y ordena de mayor a menor, descartando grupos vacíos. */
+function tidy(entries: KpiBreakdownEntry[]): KpiBreakdownEntry[] {
+  return entries
+    .map((e) => ({ ...e, value: round2(e.value) }))
+    .filter((e) => e.value !== 0)
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Nombre legible de un usuario del dataset, con el id como respaldo. */
+function staffName(ctx: KpiContext, id: string): string {
+  const user = ctx.index.userById.get(id);
+  if (!user) return id;
+  return `${user.name} ${user.lastName}`.trim();
+}
+
+/** Ingreso por servicio, sumando `order_items.subtotal` no cancelados. */
+function breakdownRevenueByService(ctx: KpiContext): KpiBreakdownEntry[] {
+  const totals = new Map<string, number>();
+  for (const order of ctx.orders) {
+    for (const item of order.items) {
+      if (item.status === 'CANCELLED') continue;
+      totals.set(item.serviceId, (totals.get(item.serviceId) ?? 0) + item.subtotal);
+    }
+  }
+  return tidy(
+    [...totals.entries()].map(([serviceId, value]) => ({
+      label: ctx.index.serviceById.get(serviceId)?.name ?? serviceId,
+      value,
+      unit: 'CURRENCY' as KpiUnit,
+    })),
+  );
+}
+
+export const COMPUTE_BREAKDOWN: Record<string, BreakdownFn> = {
+  // F03: SUM(order_items.subtotal) GROUP BY service
+  F03: (ctx) => breakdownRevenueByService(ctx),
+  // F04: cuota de cada servicio sobre el ingreso total (%)
+  F04: (ctx) => {
+    const groups = breakdownRevenueByService(ctx);
+    const total = sum(groups, (g) => g.value);
+    return tidy(
+      groups.map((g) => ({ label: g.label, value: pct(g.value, total) ?? 0, unit: 'PERCENT' as KpiUnit })),
+    );
+  },
+  // F06: SUM(payments.amount) por día de paid_at
+  F06: (ctx) => {
+    const byDay = new Map<string, number>();
+    for (const payment of settledPayments(ctx)) {
+      if (!payment.paidAt) continue;
+      const day = payment.paidAt.slice(0, 10);
+      byDay.set(day, (byDay.get(day) ?? 0) + payment.amount);
+    }
+    return tidy(
+      [...byDay.entries()].map(([day, value]) => ({ label: day, value, unit: 'CURRENCY' as KpiUnit })),
+    ).sort((a, b) => a.label.localeCompare(b.label));
+  },
+  // F11: SUM(amount) GROUP BY method
+  F11: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const payment of settledPayments(ctx)) {
+      totals.set(payment.method, (totals.get(payment.method) ?? 0) + payment.amount);
+    }
+    return tidy(
+      [...totals.entries()].map(([method, value]) => ({ label: method, value, unit: 'CURRENCY' as KpiUnit })),
+    );
+  },
+  // F19: SUM(amount) GROUP BY branch
+  F19: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const payment of settledPayments(ctx)) {
+      const order = ctx.index.orderById.get(payment.orderId);
+      const code = order ? ctx.index.branchById.get(order.branchId)?.code : undefined;
+      if (!code) continue;
+      totals.set(code, (totals.get(code) ?? 0) + payment.amount);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'CURRENCY' as KpiUnit })),
+    );
+  },
+  // F20: SUM(subtotal) GROUP BY vehicle_type
+  F20: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const order of ctx.orders) {
+      const vehicle = ctx.index.vehicleById.get(order.vehicleId);
+      const type = vehicle?.vehicleType ?? 'OTRO';
+      for (const item of order.items) {
+        if (item.status === 'CANCELLED') continue;
+        totals.set(type, (totals.get(type) ?? 0) + item.subtotal);
+      }
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'CURRENCY' as KpiUnit })),
+    );
+  },
+  // O05: COUNT GROUP BY cancel_reason
+  O05: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const order of ctx.orders) {
+      if (order.status !== 'CANCELLED') continue;
+      const reason = order.cancelReason ?? 'sin motivo';
+      totals.set(reason, (totals.get(reason) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // O10: COUNT GROUP BY hora de created_at
+  O10: (ctx) => {
+    const buckets = new Array<number>(24).fill(0);
+    for (const order of ctx.orders) {
+      const hour = new Date(order.createdAt).getHours();
+      buckets[hour] = (buckets[hour] ?? 0) + 1;
+    }
+    return buckets
+      .map((value, hour) => ({ label: `${String(hour).padStart(2, '0')}h`, value, unit: 'COUNT' as KpiUnit }))
+      .filter((e) => e.value > 0);
+  },
+  // O11: COUNT GROUP BY día de la semana
+  O11: (ctx) => {
+    const names = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'];
+    const buckets = new Array<number>(7).fill(0);
+    for (const order of ctx.orders) {
+      const day = new Date(order.createdAt).getDay();
+      buckets[day] = (buckets[day] ?? 0) + 1;
+    }
+    return buckets.map((value, day) => ({ label: names[day] ?? String(day), value, unit: 'COUNT' as KpiUnit }));
+  },
+  // O12: COUNT GROUP BY source
+  O12: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const order of ctx.orders) {
+      totals.set(order.source, (totals.get(order.source) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // O13: COUNT(order_items) GROUP BY service (Top N)
+  O13: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const order of ctx.orders) {
+      for (const item of order.items) {
+        if (item.status === 'CANCELLED') continue;
+        const name = ctx.index.serviceById.get(item.serviceId)?.name ?? item.serviceId;
+        totals.set(name, (totals.get(name) ?? 0) + item.quantity);
+      }
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // P04: OCCUPIED / total GROUP BY zone
+  P04: (ctx) => {
+    const operational = ctx.spaces.filter((s) => s.status !== 'MAINTENANCE');
+    const byZone = new Map<string, { total: number; occupied: number }>();
+    for (const space of operational) {
+      const entry = byZone.get(space.zone) ?? { total: 0, occupied: 0 };
+      entry.total += 1;
+      if (space.status === 'OCCUPIED') entry.occupied += 1;
+      byZone.set(space.zone, entry);
+    }
+    return tidy(
+      [...byZone.entries()].map(([label, e]) => ({
+        label,
+        value: pct(e.occupied, e.total) ?? 0,
+        unit: 'PERCENT' as KpiUnit,
+      })),
+    );
+  },
+  // P11: COUNT entry_at y exit_at por hora
+  P11: (ctx) => {
+    const entries = new Array<number>(24).fill(0);
+    const exits = new Array<number>(24).fill(0);
+    for (const op of ctx.operations) {
+      if (op.entryAt) {
+        const h = new Date(op.entryAt).getHours();
+        entries[h] = (entries[h] ?? 0) + 1;
+      }
+      if (op.exitAt) {
+        const h = new Date(op.exitAt).getHours();
+        exits[h] = (exits[h] ?? 0) + 1;
+      }
+    }
+    const out: KpiBreakdownEntry[] = [];
+    for (let h = 0; h < 24; h += 1) {
+      if ((entries[h] ?? 0) > 0) out.push({ label: `${String(h).padStart(2, '0')}h entrada`, value: entries[h] ?? 0, unit: 'COUNT' });
+      if ((exits[h] ?? 0) > 0) out.push({ label: `${String(h).padStart(2, '0')}h salida`, value: exits[h] ?? 0, unit: 'COUNT' });
+    }
+    return out;
+  },
+  // P14: COUNT(operaciones) GROUP BY parking_space
+  P14: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const op of ctx.operations) {
+      if (!op.parkingSpaceId) continue;
+      const code = ctx.index.spaceById.get(op.parkingSpaceId)?.code ?? op.parkingSpaceId;
+      totals.set(code, (totals.get(code) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // P16: Operaciones GROUP BY space_type
+  P16: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const op of ctx.operations) {
+      const type = op.parkingSpaceId
+        ? ctx.index.spaceById.get(op.parkingSpaceId)?.spaceType
+        : undefined;
+      if (!type) continue;
+      totals.set(type, (totals.get(type) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // V05: COUNT(DELIVERED) por hora
+  V05: (ctx) => {
+    const buckets = new Array<number>(24).fill(0);
+    for (const op of ctx.operations) {
+      if (op.status !== 'DELIVERED' && op.status !== 'COMPLETED') continue;
+      if (!op.exitAt) continue;
+      const h = new Date(op.exitAt).getHours();
+      buckets[h] = (buckets[h] ?? 0) + 1;
+    }
+    return buckets
+      .map((value, hour) => ({ label: `${String(hour).padStart(2, '0')}h`, value, unit: 'COUNT' as KpiUnit }))
+      .filter((e) => e.value > 0);
+  },
+  // V07: COUNT GROUP BY status en tiempo real
+  V07: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const op of ctx.operations) {
+      if (!ACTIVE_OPERATION_STATUSES.includes(op.status) && op.status !== 'DELIVERED') continue;
+      totals.set(op.status, (totals.get(op.status) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({
+        label: label.replace(/_/g, ' ').toLowerCase(),
+        value,
+        unit: 'COUNT' as KpiUnit,
+      })),
+    );
+  },
+  // S01: COUNT(assignments COMPLETED) GROUP BY staff_id
+  S01: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const a of ctx.assignments) {
+      if (a.status !== 'COMPLETED') continue;
+      totals.set(a.staffId, (totals.get(a.staffId) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([staffId, value]) => ({
+        label: staffName(ctx, staffId),
+        value,
+        unit: 'COUNT' as KpiUnit,
+      })),
+    );
+  },
+  // S08: carga actual por empleado
+  S08: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const a of ctx.assignments) {
+      if (a.status !== 'ASSIGNED' && a.status !== 'ACCEPTED' && a.status !== 'IN_PROGRESS') continue;
+      totals.set(a.staffId, (totals.get(a.staffId) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([staffId, value]) => ({
+        label: staffName(ctx, staffId),
+        value,
+        unit: 'COUNT' as KpiUnit,
+      })),
+    );
+  },
+  // C11: COUNT GROUP BY vehicle_type
+  C11: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const v of ctx.dataset.vehicles) {
+      totals.set(v.vehicleType, (totals.get(v.vehicleType) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // C12: COUNT GROUP BY brand, model
+  C12: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const v of ctx.dataset.vehicles) {
+      const key = `${v.brand} ${v.model}`;
+      totals.set(key, (totals.get(key) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([label, value]) => ({ label, value, unit: 'COUNT' as KpiUnit })),
+    );
+  },
+  // I12: COUNT GROUP BY inspected_by
+  I12: (ctx) => {
+    const totals = new Map<string, number>();
+    for (const insp of ctx.dataset.inspections) {
+      if (!ctx.orders.some((o) => o.id === insp.orderId)) continue;
+      if (!insp.inspectedBy) continue;
+      totals.set(insp.inspectedBy, (totals.get(insp.inspectedBy) ?? 0) + 1);
+    }
+    return tidy(
+      [...totals.entries()].map(([staffId, value]) => ({
+        label: staffName(ctx, staffId),
+        value,
+        unit: 'COUNT' as KpiUnit,
+      })),
+    );
+  },
+  // Q04: AVG(score) GROUP BY service
+  Q04: (ctx) => {
+    const byService = new Map<string, number[]>();
+    for (const order of ctx.orders) {
+      const ratings = ctx.index.ratingsByOrderId.get(order.id) ?? [];
+      for (const rating of ratings) {
+        for (const item of order.items) {
+          const name = ctx.index.serviceById.get(item.serviceId)?.name ?? item.serviceId;
+          const list = byService.get(name) ?? [];
+          list.push(rating.score);
+          byService.set(name, list);
+        }
+      }
+    }
+    return tidy(
+      [...byService.entries()].map(([label, scores]) => ({
+        label,
+        value: avg(scores) ?? 0,
+        unit: 'SCORE' as KpiUnit,
+      })),
+    ).sort((a, b) => b.value - a.value);
+  },
+  // Q05: AVG(score) GROUP BY branch
+  Q05: (ctx) => {
+    const byBranch = new Map<string, number[]>();
+    for (const order of ctx.orders) {
+      const ratings = ctx.index.ratingsByOrderId.get(order.id) ?? [];
+      if (ratings.length === 0) continue;
+      const code = ctx.index.branchById.get(order.branchId)?.code ?? order.branchId;
+      const list = byBranch.get(code) ?? [];
+      for (const rating of ratings) list.push(rating.score);
+      byBranch.set(code, list);
+    }
+    return tidy(
+      [...byBranch.entries()].map(([label, scores]) => ({
+        label,
+        value: avg(scores) ?? 0,
+        unit: 'SCORE' as KpiUnit,
+      })),
+    );
+  },
+};
+
+/* -------------------------------------------------------------------------- */
 /* Ayudas de los KPIs que necesitan muestreo temporal                         */
 /* -------------------------------------------------------------------------- */
 
@@ -888,6 +1263,11 @@ export interface ComputedKpi {
   previous: number | null;
   /** Variacion porcentual contra el periodo anterior. */
   deltaPct: number | null;
+  /**
+   * Serie agrupada por dimensión de los KPIs de desglose. `null` para los
+   * indicadores escalares.
+   */
+  breakdown: KpiBreakdownEntry[] | null;
 }
 
 const PREVIOUS_COMPARABLE = new Set([
@@ -914,7 +1294,14 @@ export function computeKpis(ctx: KpiContext): Record<string, ComputedKpi> {
   for (const definition of KPI_CATALOG) {
     const fn = COMPUTE[definition.id];
     if (!fn) {
-      out[definition.id] = { definition, value: null, unit: 'COUNT', previous: null, deltaPct: null };
+      out[definition.id] = {
+        definition,
+        value: null,
+        unit: 'COUNT',
+        previous: null,
+        deltaPct: null,
+        breakdown: null,
+      };
       continue;
     }
 
@@ -934,7 +1321,15 @@ export function computeKpis(ctx: KpiContext): Record<string, ComputedKpi> {
       }
     }
 
-    out[definition.id] = { definition, value: result.value, unit: result.unit, previous, deltaPct };
+    const breakdownFn = COMPUTE_BREAKDOWN[definition.id];
+    out[definition.id] = {
+      definition,
+      value: result.value,
+      unit: result.unit,
+      previous,
+      deltaPct,
+      breakdown: breakdownFn ? breakdownFn(ctx) : null,
+    };
   }
   return out;
 }
