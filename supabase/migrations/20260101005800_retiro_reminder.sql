@@ -38,7 +38,15 @@ revoke all on table public.internal_secrets from public, anon, authenticated;
 grant select on table public.internal_secrets to service_role;
 
 insert into public.internal_secrets (name, value)
-values ('retiro_reminder', encode(gen_random_bytes(32), 'hex'))
+values ('retiro_reminder', encode(extensions.gen_random_bytes(32), 'hex'))
+on conflict (name) do nothing;
+
+-- URL base del proyecto para las Edge Functions. Si el proyecto se muda, basta
+-- con `alter database postgres set app.settings.functions_base_url = '...'`
+-- (tiene prioridad) o actualizar esta fila. Asi las migraciones no quedan
+-- atadas a un project-ref concreto.
+insert into public.internal_secrets (name, value)
+values ('functions_base_url', 'https://hhucglbdlmcnyrbevljp.supabase.co')
 on conflict (name) do nothing;
 
 create extension if not exists pg_cron;
@@ -53,7 +61,8 @@ set search_path = public, pg_temp
 as $$
 declare
   v_secret text;
-  v_url text := 'https://ofvsdzqiuztddkdqxoqo.supabase.co/functions/v1/retiro-reminder';
+  v_base text;
+  v_url text;
   v_request bigint;
 begin
   select value into v_secret
@@ -62,6 +71,16 @@ begin
   if v_secret is null then
     return null;
   end if;
+
+  select coalesce(
+           nullif(current_setting('app.settings.functions_base_url', true), ''),
+           (select value from public.internal_secrets where name = 'functions_base_url')
+         )
+    into v_base;
+  if v_base is null then
+    return null;
+  end if;
+  v_url := rtrim(v_base, '/') || '/functions/v1/retiro-reminder';
 
   select net.http_post(
     url := v_url,

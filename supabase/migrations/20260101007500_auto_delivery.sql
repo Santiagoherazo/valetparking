@@ -285,7 +285,8 @@ set search_path = public, pg_temp
 as $$
 declare
   v_secret text;
-  v_url text := 'https://ofvsdzqiuztddkdqxoqo.supabase.co/functions/v1/entrega-auto';
+  v_base text;
+  v_url text;
   v_request bigint;
 begin
   select value into v_secret
@@ -294,6 +295,16 @@ begin
   if v_secret is null then
     return null;
   end if;
+
+  select coalesce(
+           nullif(current_setting('app.settings.functions_base_url', true), ''),
+           (select value from public.internal_secrets where name = 'functions_base_url')
+         )
+    into v_base;
+  if v_base is null then
+    return null;
+  end if;
+  v_url := rtrim(v_base, '/') || '/functions/v1/entrega-auto';
 
   select net.http_post(
     url := v_url,

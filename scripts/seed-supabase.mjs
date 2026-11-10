@@ -60,6 +60,8 @@ const supabase = createClient(url, serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
+let numberingClient = null;
+
 /* --------------------------- utilidades ----------------------------------- */
 
 function makeRng(seed) {
@@ -236,21 +238,15 @@ async function ensureUser({ email, name, lastName, role, branchId, doc, document
  */
 async function ensureCustomer({ email, name, lastName, doc, documentType = 'CC' }) {
   const existing = await must(
-    supabase.from('users').select('id').eq('document_number', doc).maybeSingle(),
+    supabase.from('customers').select('id').eq('document_number', doc).maybeSingle(),
     `buscar cliente ${doc}`,
   );
   if (existing?.id) return existing.id;
 
-  const roleRow = await must(
-    supabase.from('roles').select('id').eq('code', 'CUSTOMER').single(),
-    'rol CUSTOMER',
-  );
   const created = await must(
     supabase
-      .from('users')
+      .from('customers')
       .insert({
-        role_id: roleRow.id,
-        auth_user_id: null,
         branch_id: null,
         name,
         last_name: lastName,
@@ -270,7 +266,20 @@ async function ensureCustomer({ email, name, lastName, doc, documentType = 'CC' 
 /* -------------------------------- ordenes --------------------------------- */
 
 async function nextOrderNumber() {
-  return must(supabase.rpc('next_order_number'), 'next_order_number');
+  // `next_order_number()` exige `auth.uid()` con permiso `orders.create`; el
+  // cliente service_role no tiene usuario. Se numera con una sesion de ADMIN y
+  // se sigue escribiendo con el cliente service_role.
+  if (!numberingClient) {
+    numberingClient = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await numberingClient.auth.signInWithPassword({
+      email: 'admin@valetparking.local',
+      password: PASSWORD,
+    });
+    if (error) throw new Error(`login para numerar ordenes: ${error.message}`);
+  }
+  return must(numberingClient.rpc('next_order_number'), 'next_order_number');
 }
 
 async function createOrderShell({ branchId, userId, vehicleId, createdAt, source, services }) {
@@ -281,7 +290,7 @@ async function createOrderShell({ branchId, userId, vehicleId, createdAt, source
       .insert({
         order_number: orderNumber,
         branch_id: branchId,
-        user_id: userId,
+        customer_id: userId,
         vehicle_id: vehicleId,
         status: 'PENDING',
         source,
@@ -365,7 +374,7 @@ async function addRating({ orderId, userId, staffId, createdAt }) {
   await must(
     supabase.from('ratings').insert({
       order_id: orderId,
-      user_id: userId,
+      customer_id: userId,
       staff_id: staffId,
       score: pick([4, 5, 5, 5, 3]),
       nps: pick([8, 9, 10, 10, 7]),
@@ -513,7 +522,7 @@ async function main() {
 
     let vehicleId = null;
     const existing = await must(
-      supabase.from('vehicles').select('id').eq('user_id', id).limit(1).maybeSingle(),
+      supabase.from('vehicles').select('id').eq('customer_id', id).limit(1).maybeSingle(),
       'buscar vehiculo',
     );
     if (existing?.id) {
@@ -523,7 +532,7 @@ async function main() {
         supabase
           .from('vehicles')
           .insert({
-            user_id: id,
+            customer_id: id,
             plate: plate(),
             brand: pick(['Renault', 'Chevrolet', 'Mazda', 'Kia', 'Toyota', 'Nissan']),
             model: pick(['Logan', 'Onix', '3', 'Rio', 'Corolla', 'Versa']),
@@ -615,6 +624,17 @@ async function main() {
     }
 
     if (activeSpecs[i].status === 'PARKED') {
+      // La transicion a PARKED exige una foto de la placa (mig. 43).
+      await must(
+        supabase.from('order_media').insert({
+          order_id: order.id,
+          kind: 'PARKING',
+          media_type: 'PHOTO',
+          storage_path: `seed/${order.id}/placa.jpg`,
+          created_at: createdAt,
+        }),
+        'evidencia de parqueo',
+      );
       const item = await must(
         supabase.from('order_items').select('id').eq('order_id', order.id).single(),
         'item para parqueo',

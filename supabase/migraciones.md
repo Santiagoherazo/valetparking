@@ -89,7 +89,7 @@ Con sesión de CLI (una sola vez, en el navegador):
 supabase login
 # ^ abre el navegador y pide el token de Personal Access Token
 
-supabase link --project-ref ofvsdzqiuztddkdqxoqo   # solo el primer link
+supabase link --project-ref hhucglbdlmcnyrbevljp   # solo el primer link
 supabase migration list                            # verifica el estado
 supabase db push                                   # aplica las pendientes
 ```

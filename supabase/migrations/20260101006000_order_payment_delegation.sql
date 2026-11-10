@@ -22,6 +22,29 @@ alter table public.orders
   add column if not exists payment_delegated_to uuid references public.users(id) on delete set null,
   add column if not exists payment_delegated_at timestamptz;
 
+-- Quien cobra la orden: el banco o el valet que entrega. Se define al pedir el
+-- retiro; la delegacion real (`payment_delegated_to`) se resuelve al asignar
+-- el conductor.
+alter table public.orders
+  add column if not exists payment_owner text not null default 'BANK';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'orders_payment_owner_check'
+      and conrelid = 'public.orders'::regclass
+  ) then
+    alter table public.orders
+      add constraint orders_payment_owner_check
+      check (payment_owner in ('BANK', 'DELIVERER'));
+  end if;
+end;
+$$;
+
+comment on column public.orders.payment_owner is
+  'Quien cobra la orden: BANK (el banco) o DELIVERER (el valet que entrega).';
+
 comment on column public.orders.payment_delegated_to is
   'Valet a quien el BANCO delego el cobro de la entrega (null = lo cobra quien entrega).';
 comment on column public.orders.payment_delegated_at is
