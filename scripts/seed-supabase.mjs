@@ -117,7 +117,7 @@ const COUPONS = [
 
 const STAFF = [
   { email: 'admin@valetparking.local', name: 'Ana', lastName: 'Administradora', role: 'ADMIN', branch: null, doc: '1000000001' },
-  { email: 'banco@valetparking.local', name: 'Beto', lastName: 'Banco', role: 'BANCO', branch: 'NORTE', doc: '1000000010' },
+  { email: '333@valetparking.local', name: 'Beto', lastName: 'Banco', role: 'BANCO', branch: 'NORTE', doc: '333' },
   { email: 'key@valetparking.local', name: 'Karla', lastName: 'Key', role: 'KEY', branch: 'NORTE', doc: '1000000011' },
   { email: 'valet1@valetparking.local', name: 'Valentina', lastName: 'Valet', role: 'VALET', branch: 'NORTE', doc: '1000000004' },
   { email: 'valet2@valetparking.local', name: 'Victor', lastName: 'Valet', role: 'VALET', branch: 'NORTE', doc: '1000000005' },
