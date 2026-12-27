@@ -11,6 +11,18 @@
 
 ---
 
+## Capturas
+
+Vistas del **modo demo** (sin Supabase) con datos de ejemplo:
+
+| Resumen | Recepción |
+|---|---|
+| ![Resumen del negocio](docs/screenshots/resumen.png) | ![Recepción de vehículo](docs/screenshots/recepcion.png) |
+| **Órdenes** | **KPIs** |
+| ![Órdenes](docs/screenshots/ordenes.png) | ![Catálogo de KPIs](docs/screenshots/kpis.png) |
+
+---
+
 ## Qué resuelve
 
 ValetParking cubre el flujo operativo completo de un parqueadero con valet:
