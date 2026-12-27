@@ -8,6 +8,7 @@
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%C2%B7%20Auth%20%C2%B7%20RLS-3ecf8e?logo=supabase&logoColor=white)
 ![Capacitor](https://img.shields.io/badge/Capacitor-8-119eff?logo=capacitor&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-instalable-5a0fc8)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 ---
 
