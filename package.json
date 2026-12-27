@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Sistema de Parking & Valet - monorepo Vue 3 + NestJS + Supabase",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "workspaces": [
     "packages/*",
     "apps/*"
